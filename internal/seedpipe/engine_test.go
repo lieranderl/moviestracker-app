@@ -28,6 +28,7 @@ type fake struct {
 	status   map[string]string // /api/v1/torrents/{ih}/status
 	files    map[string]string // /api/v1/torrents/{ih}/files
 	addReply int
+	busy     bool // a 503 for a busy engine: no add job, no Location
 	mu       sync.Mutex
 	requests []*http.Request
 	bodies   []string
@@ -81,7 +82,7 @@ func (f *fake) start() *httptest.Server {
 			}
 			_, _ = w.Write([]byte(f.pages[page]))
 		case r.URL.Path == "/api/v1/torrents" && r.Method == http.MethodPost:
-			if f.addReply == http.StatusServiceUnavailable {
+			if f.addReply == http.StatusServiceUnavailable && !f.busy {
 				w.Header().Set("Location", "/api/v1/adds/aaaa")
 				w.Header().Set("Retry-After", "5")
 			}
@@ -265,6 +266,14 @@ func TestAMagnetSeedpipeIsStillResolvingIsAdded(t *testing.T) {
 	f.addReply = http.StatusServiceUnavailable
 	if err := engineFor(t, f).Add(context.Background(), torrents.Add{Link: "magnet:?xt=urn:btih:aaaa"}); err != nil {
 		t.Errorf("err = %v: seedpipe keeps resolving the magnet, which the list shows", err)
+	}
+}
+
+func TestABusySeedpipeRefusingAnAddIsAnError(t *testing.T) {
+	f := newFake(t)
+	f.addReply, f.busy = http.StatusServiceUnavailable, true
+	if err := engineFor(t, f).Add(context.Background(), torrents.Add{Link: "https://tracker.example/a.torrent"}); err == nil {
+		t.Error("seedpipe added nothing and keeps no add job, yet no error")
 	}
 }
 

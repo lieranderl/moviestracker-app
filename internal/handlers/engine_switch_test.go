@@ -169,3 +169,56 @@ func TestTheAddResultNamesTheEngineInUse(t *testing.T) {
 		t.Errorf("got %q (%s), want %q (warning)", msg, kind, want)
 	}
 }
+
+func TestAnEngineWhoseAddressTheEnvironmentFixesCanStillBeChosen(t *testing.T) {
+	sp, spAdds := fakeSeedpipe(t)
+	ts, tsAdds := fakeTorrServer(t)
+	cfg := validTestConfig(t)
+	cfg.Details = &fakeTMDBDetails{movies: map[int]*tmdb.MovieDetails{27205: inception}}
+	cfg.Torrents = &fakeJacRed{}
+	cfg.Env.TorrServerURL = ts.URL
+	cfg.Env.SeedpipeURL, cfg.Env.SeedpipeToken = sp.URL, seedpipeTestToken
+	cfg.TorrServer = nil
+	server := newTestServerWithConfig(t, cfg)
+	add := func() {
+		t.Helper()
+		postSignals(t, server, "/api/torrents/add?type=movie&id=27205", `{"torrMagnet":"magnet:?xt=urn:btih:911F37B11FDC42B79A0C77AEF2F9289E9D73ECD9"}`)
+	}
+
+	page := get(t, server, "/settings/sources", true).Body.String()
+	if !strings.Contains(page, "@post('/api/settings/sources/engine'") {
+		t.Fatal("Sources offers no way to choose an engine whose address is fixed")
+	}
+	rec := postSignals(t, server, "/api/settings/sources/engine", `{"engineKind":"seedpipe"}`)
+	if !strings.Contains(rec.Body.String(), "Moviestracker now uses seedpipe 0.2.0 at "+sp.URL+".") {
+		t.Fatalf("choose seedpipe: %d %s", rec.Code, rec.Body.String())
+	}
+	add()
+	if len(*spAdds) != 1 || len(*tsAdds) != 0 {
+		t.Fatalf("after choosing seedpipe: seedpipe %d adds, TorrServer %d", len(*spAdds), len(*tsAdds))
+	}
+	rec = postSignals(t, server, "/api/settings/sources/engine", `{"engineKind":"torrserver"}`)
+	if !strings.Contains(rec.Body.String(), "Moviestracker now uses TorrServer") {
+		t.Fatalf("choose TorrServer back: %d %s", rec.Code, rec.Body.String())
+	}
+	add()
+	if len(*spAdds) != 1 || len(*tsAdds) != 1 {
+		t.Errorf("after choosing TorrServer: seedpipe %d adds, TorrServer %d", len(*spAdds), len(*tsAdds))
+	}
+	if st := cfg.Store.State(); st.Engine != config.EngineTorrServer || st.Seedpipe != (config.Seedpipe{}) || st.TorrServer.URL == ts.URL {
+		t.Errorf("choosing an engine saved more than the choice: %+v", st)
+	}
+}
+
+func TestOnlyAnEngineWhoseAddressTheEnvironmentFixesIsChosenWithoutItsSettings(t *testing.T) {
+	server := newTestServerWithConfig(t, validTestConfig(t))
+	if rec := postSignals(t, server, "/api/settings/sources/engine", `{"engineKind":"seedpipe"}`); rec.Code != http.StatusConflict {
+		t.Errorf("choosing seedpipe without its settings = %d, want 409", rec.Code)
+	}
+	cfg := validTestConfig(t)
+	cfg.Env.Engine = config.EngineTorrServer
+	cfg.Env.SeedpipeURL = "http://127.0.0.1:1"
+	if rec := postSignals(t, newTestServerWithConfig(t, cfg), "/api/settings/sources/engine", `{"engineKind":"seedpipe"}`); rec.Code != http.StatusConflict {
+		t.Errorf("choosing seedpipe against MT_ENGINE = %d, want 409", rec.Code)
+	}
+}

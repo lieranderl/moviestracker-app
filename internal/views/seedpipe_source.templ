@@ -18,6 +18,7 @@ templ seedpipeForm(v SourcesView) {
 		</p>
 		if v.Seedpipe.Env != "" {
 			@envNote(v.Seedpipe.Env)
+			@chooseFixedEngine(v, "seedpipe", "seedpipe")
 		} else {
 			<form
 				class="space-y-4"

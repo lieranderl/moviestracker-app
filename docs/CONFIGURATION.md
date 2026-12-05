@@ -46,9 +46,9 @@ Everything is set in the browser under Settings → Sources and kept in the data
 | `MT_GSTREAMER_SCRIPT` | *(empty)* | macOS: the GStreamer install script for development runs; the app uses the one in its bundle |
 | `TMDB_API_KEY`, `JACRED_URL`, `JACRED_APIKEY`, `IMDB_SERVICE_URL`, `TORRSERVER_URL` | *(empty)* | Override the matching Sources setting and make it read-only |
 | `TORRSERVER_USER`, `TORRSERVER_PASSWORD` | *(empty)* | Login for an existing TorrServer started with `--httpauth` (also settable in Sources) |
-| `MT_ENGINE` | *(empty)* | `torrserver` or `seedpipe`: fixes the torrent engine (otherwise chosen in Sources; TorrServer until then) |
+| `MT_ENGINE` | *(empty)* | `torrserver` or `seedpipe`: fixes the torrent engine (otherwise chosen in Sources, even when `TORRSERVER_URL` or `SEEDPIPE_URL` fixes an address; TorrServer until then) |
 | `MT_SEEDPIPE_BIN` | *(empty)* | seedpipe program for managed mode; otherwise `seedpipe` (`seedpipe.exe` on Windows) next to Moviestracker or `<data dir>/seedpipe/bin/seedpipe` |
-| `SEEDPIPE_URL`, `SEEDPIPE_TOKEN` | *(empty)* | An existing seedpipe and its token; fixes the seedpipe address in Sources. A seedpipe on another machine must run with `--lan-control` and a `--token` |
+| `SEEDPIPE_URL`, `SEEDPIPE_TOKEN` | *(empty)* | An existing seedpipe and its token; fixes the seedpipe address in Sources, where **Use seedpipe** still switches to it. A seedpipe on another machine must run with `--lan-control` and a `--token` |
 | `TRUSTED_PROXY_CIDRS` | *(empty)* | Comma-separated trusted reverse proxy CIDRs (e.g. `127.0.0.1/32`) |
 
 ## External services

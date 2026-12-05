@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/lieranderl/moviestracker-app/internal/config"
@@ -82,4 +84,56 @@ func (s *Server) engineURL() string {
 		return url
 	}
 	return s.torrServer.ActiveURL()
+}
+
+// fixedAddress is the address the environment fixes for an engine kind, or
+// "" when its settings are saved in Sources.
+func (s *Server) fixedAddress(kind string) string {
+	switch kind {
+	case config.EngineTorrServer:
+		return s.env.TorrServerURL
+	case config.EngineSeedpipe:
+		return s.env.SeedpipeURL
+	}
+	return ""
+}
+
+// handleChooseEngine switches to an engine whose address the environment
+// fixes (TORRSERVER_URL, SEEDPIPE_URL): its form cannot be saved, yet the
+// choice of engine is the admin's unless MT_ENGINE makes it.
+func (s *Server) handleChooseEngine(w http.ResponseWriter, r *http.Request) {
+	var sig struct {
+		Kind string `json:"engineKind"`
+	}
+	if !s.sourceAction(w, r, s.sourcesView().EngineKindEnv, &sig) {
+		return
+	}
+	address := s.fixedAddress(sig.Kind)
+	if address == "" {
+		http.Error(w, "Save the engine's settings to use it.", http.StatusConflict)
+		return
+	}
+	eng, name := s.tsEngine, "TorrServer"
+	if sig.Kind == config.EngineSeedpipe {
+		eng, name = s.spEngine, "seedpipe"
+	}
+	status := func(st views.SourceStatus) {
+		patchSource(w, r, views.EngineSource(s.sourcesView(), st), nil)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), sourceCheckTimeout)
+	defer cancel()
+	info, err := eng.Info(ctx)
+	if err != nil || !info.Online() {
+		status(failed("No %s answered at %s. Check that it is running and the address is right.", name, address))
+		return
+	}
+	if err := s.saveSources(func(st *config.State) { st.Engine = sig.Kind }); err != nil {
+		slog.Error("save engine failed", "error", err)
+		status(failed(saveFailed))
+		return
+	}
+	s.stopTorrServer()
+	s.stopSeedpipe()
+	s.useEngine(sig.Kind)
+	status(succeeded("Moviestracker now uses %s %s at %s.", name, info.Version, address))
 }

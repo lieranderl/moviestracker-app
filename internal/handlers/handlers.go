@@ -339,6 +339,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/settings/sources/imdb", s.handleSaveIMDb)
 	s.mux.HandleFunc("POST /api/settings/sources/torrserver", s.handleSaveTorrServer)
 	s.mux.HandleFunc("POST /api/settings/sources/seedpipe", s.handleSaveSeedpipe)
+	s.mux.HandleFunc("POST /api/settings/sources/engine", s.handleChooseEngine)
 	s.mux.HandleFunc("POST /api/settings/seedpipe/restart", s.handleRestartSeedpipe)
 	s.mux.HandleFunc("POST /api/settings/engine/restart", s.torrServerOnly(s.handleRestartEngine))
 	s.mux.HandleFunc("POST /api/settings/https/certificate", s.torrServerOnly(s.handleUploadCertificate))

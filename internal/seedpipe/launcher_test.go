@@ -2,6 +2,7 @@ package seedpipe_test
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -39,6 +40,9 @@ func runFake() {
 		}
 	}
 	token := os.Getenv("SEEDPIPE_TOKEN")
+	if d, err := time.ParseDuration(os.Getenv("SEEDPIPE_TEST_DELAY")); err == nil {
+		time.Sleep(d) // a seedpipe slow to start
+	}
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		os.Exit(2)
@@ -167,6 +171,57 @@ func TestStoppingSeedpipeEndsIt(t *testing.T) {
 	}
 	if code := statusCode(url, token); code != 0 {
 		t.Errorf("seedpipe still answers %d after Stop", code)
+	}
+	if st := l.Status(); st.State != seedpipe.Stopped {
+		t.Errorf("state %v", st.State)
+	}
+}
+
+func TestOnlyOneStartRunsSeedpipeAndStopEndsIt(t *testing.T) {
+	l := newLauncher(t, t.TempDir(), freePort(t), nil)
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() { errs <- l.Start(context.Background()) }()
+	}
+	var started int
+	for range 2 {
+		if err := <-errs; err == nil {
+			started++
+		}
+	}
+	if started != 1 {
+		t.Fatalf("%d of two concurrent Starts ran seedpipe, want 1", started)
+	}
+	url, token := l.Endpoint()
+	if err := l.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if code := statusCode(url, token); code != 0 {
+		t.Errorf("a seedpipe still answers %d after Stop", code)
+	}
+}
+
+func TestStoppingASeedpipeStillStartingEndsIt(t *testing.T) {
+	port := freePort(t)
+	l := seedpipe.NewLauncher(seedpipe.LaunchConfig{
+		Binary: os.Args[0], Dir: t.TempDir(), Port: port, Env: []string{fakeEnv + "=1", "SEEDPIPE_TEST_DELAY=400ms"},
+		ReadyTimeout: 10 * time.Second, MinBackoff: 20 * time.Millisecond, MaxBackoff: 200 * time.Millisecond,
+	})
+	t.Cleanup(func() { _ = l.Stop() })
+	errs := make(chan error, 1)
+	go func() { errs <- l.Start(context.Background()) }()
+	for l.Status().State != seedpipe.Starting {
+		time.Sleep(time.Millisecond)
+	}
+	if err := l.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errs; err == nil {
+		t.Error("Start reported success after Stop")
+	}
+	time.Sleep(600 * time.Millisecond) // past the stand-in's delay
+	if code := statusCode(fmt.Sprintf("http://127.0.0.1:%d", port), ""); code != 0 {
+		t.Errorf("a seedpipe answers %d after Stop ended its start", code)
 	}
 	if st := l.Status(); st.State != seedpipe.Stopped {
 		t.Errorf("state %v", st.State)

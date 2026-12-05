@@ -3,6 +3,7 @@ package seedpipe
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"mime/multipart"
 	"net/http"
@@ -361,7 +362,13 @@ func (e *Engine) Add(ctx context.Context, add torrents.Add) error {
 			body[k] = v
 		}
 	}
-	_, err = c.sendJSON(ctx, http.MethodPost, "/api/v1/torrents", body, http.StatusServiceUnavailable)
+	header, err := c.sendJSON(ctx, http.MethodPost, "/api/v1/torrents", body)
+	// A 503 pointing at an add job is a magnet seedpipe keeps resolving, which
+	// the list shows; without one seedpipe was busy and added nothing.
+	var p *problem
+	if errors.As(err, &p) && p.Status == http.StatusServiceUnavailable && strings.HasPrefix(header.Get("Location"), "/api/v1/adds/") {
+		return nil
+	}
 	return err
 }
 

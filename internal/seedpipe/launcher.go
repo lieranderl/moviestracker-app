@@ -76,10 +76,16 @@ type Launcher struct {
 	cfg  LaunchConfig
 	http *http.Client
 
-	mu     sync.Mutex
-	token  string
-	status LaunchStatus
-	run    *run
+	mu       sync.Mutex
+	token    string
+	status   LaunchStatus
+	run      *run
+	starting *startJob // a Start under way: one at a time, and Stop ends it
+}
+
+// startJob is a Start under way: Stop closes cancel and waits for done.
+type startJob struct {
+	cancel, done chan struct{}
 }
 
 type run struct {
@@ -128,18 +134,35 @@ func (l *Launcher) Endpoint() (url, token string) {
 // starting before it gives up.
 const startAttempts = 3
 
-var errExited = errors.New("seedpipe exited while starting")
+var (
+	errExited          = errors.New("seedpipe exited while starting")
+	errStoppedStarting = errors.New("seedpipe was stopped while starting")
+)
 
 // Start launches seedpipe and returns once it answers. A crash after that is
 // handled by restarting it until Stop.
 func (l *Launcher) Start(ctx context.Context) error {
 	l.mu.Lock()
-	if l.run != nil {
+	switch {
+	case l.run != nil:
 		l.mu.Unlock()
 		return errors.New("seedpipe already started")
+	case l.starting != nil:
+		l.mu.Unlock()
+		return errors.New("seedpipe is already starting")
 	}
+	job := &startJob{cancel: make(chan struct{}), done: make(chan struct{})}
+	l.starting = job
 	l.status = LaunchStatus{State: Starting}
 	l.mu.Unlock()
+	defer close(job.done)
+	defer func() {
+		l.mu.Lock()
+		if l.starting == job {
+			l.starting = nil
+		}
+		l.mu.Unlock()
+	}()
 
 	fail := func(err error) error {
 		l.mu.Lock()
@@ -166,33 +189,48 @@ func (l *Launcher) Start(ctx context.Context) error {
 	l.token = token
 	l.mu.Unlock()
 
-	r, err := l.launch(ctx, nil)
+	r, err := l.launch(ctx, job.cancel)
 	for backoff, try := l.cfg.MinBackoff, 1; errors.Is(err, errExited) && try < startAttempts; backoff, try = min(backoff*2, l.cfg.MaxBackoff), try+1 {
 		slog.Warn("seedpipe exited while starting; trying again", "in", backoff, "error", err)
 		select {
 		case <-ctx.Done():
 			return fail(ctx.Err())
+		case <-job.cancel:
+			return fail(errStoppedStarting)
 		case <-time.After(backoff):
 		}
-		r, err = l.launch(ctx, nil)
+		r, err = l.launch(ctx, job.cancel)
 	}
 	if err != nil {
 		return fail(err)
 	}
 	l.mu.Lock()
+	select {
+	case <-job.cancel: // Stop came as seedpipe answered
+		l.mu.Unlock()
+		l.terminate(r)
+		return fail(errStoppedStarting)
+	default:
+	}
 	l.run = r
 	l.mu.Unlock()
 	go l.watch(r) // #nosec G118 -- the watcher outlives Start's context: seedpipe runs until Stop
 	return nil
 }
 
-// Stop ends seedpipe: SIGTERM (a shutdown request on Windows), then a kill
-// after 10 seconds.
+// Stop ends seedpipe, or a Start under way: SIGTERM (a shutdown request on
+// Windows), then a kill after 10 seconds.
 func (l *Launcher) Stop() error {
 	l.mu.Lock()
-	r := l.run
-	l.run = nil
+	r, job := l.run, l.starting
+	l.run, l.starting = nil, nil
+	if job != nil {
+		close(job.cancel)
+	}
 	l.mu.Unlock()
+	if job != nil {
+		<-job.done
+	}
 	if r == nil {
 		return nil
 	}
@@ -290,7 +328,7 @@ func (l *Launcher) waitReady(ctx context.Context, port int, exited, stop <-chan 
 		case <-exited:
 			return "", fmt.Errorf("%w; see %s", errExited, filepath.Join(l.cfg.Dir, "seedpipe.out"))
 		case <-stop:
-			return "", errors.New("stopped while starting")
+			return "", errStoppedStarting
 		case <-ctx.Done():
 			return "", fmt.Errorf("seedpipe did not answer within %s", l.cfg.ReadyTimeout)
 		case <-tick.C:
