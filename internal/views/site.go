@@ -75,7 +75,7 @@ var cloudLinks = []navLink{
 	{Href: "/", Label: "Home", Icon: "house"},
 	{Href: "/search", Label: "Search", Icon: "search"},
 	{Href: "/favorites", Label: "My lists", Icon: "library"},
-	{Href: "/torrserver", Label: "TorrServer", Icon: "server"},
+	{Href: "/torrents", Label: "TorrServer", Icon: "server"},
 }
 
 // navLinks are the navbar's destinations on ctx's site.
@@ -83,7 +83,16 @@ func navLinks(ctx context.Context) []navLink {
 	if siteOf(ctx).Cloud {
 		return cloudLinks
 	}
-	return appLinks
+	if torrServerInUse(ctx) {
+		return appLinks
+	}
+	links := slices.Clone(appLinks)
+	for i := range links {
+		if links[i].Href == torrServerHref {
+			links[i].Label = engineName(ctx)
+		}
+	}
+	return links
 }
 
 // homeHref is where the brand leads a signed-in user; signInHref is where

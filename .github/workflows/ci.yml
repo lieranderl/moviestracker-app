@@ -109,6 +109,10 @@ jobs:
         run: |
           make torrserver
           TORRSERVER_BIN="$PWD/bin/torrserver" go test -count=1 -run TestTheClientSpeaksTheRealTorrServerAPI ./internal/engine/
+      - name: The engine speaks the pinned seedpipe's API
+        run: |
+          make seedpipe
+          SEEDPIPE_BIN="$PWD/bin/seedpipe" go test -count=1 -run TestTheEngineSpeaksTheRealSeedpipeAPI ./internal/seedpipe/
       - name: Save the Go cache (main only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

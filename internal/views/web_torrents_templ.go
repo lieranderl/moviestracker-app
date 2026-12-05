@@ -13,7 +13,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 // Browser transport delegates the shared card's declared actions.
@@ -115,7 +115,7 @@ func webTorrentsBox() templ.Component {
 // Only request wiring differs; both apps render TorrAddForm.
 func torrentAddTransport(browser bool) templ.Attributes {
 	if !browser {
-		return templ.Attributes{"data-indicator:adding": true, "data-on:submit": `@post('/api/torrserver/add', {contentType: 'form'})`}
+		return templ.Attributes{"data-indicator:adding": true, "data-on:submit": `@post('/api/torrents/import', {contentType: 'form'})`}
 	}
 	return templ.Attributes{
 		"data-signals":     `{_tsAddResult:{adding:false,ok:false,problem:'',status:0}}`,
@@ -128,21 +128,21 @@ func torrentAddTransport(browser bool) templ.Attributes {
 // webStreamLinks describes relative TorrServer paths, resolved by the browser.
 // A torrent opens its title's page from its data, else from page (the
 // app's own match of a hash to a title, nil if none).
-func webStreamLinks(torrents []torrserver.Torrent, page func(hash string) string) StreamLinks {
+func webStreamLinks(list []torrents.Torrent, page func(hash string) string) StreamLinks {
 	pages := map[string]string{}
-	for _, t := range torrents {
-		if kind, id := t.TMDB(); kind != "" {
-			pages[t.Hash] = fmt.Sprintf("/%s/%d", kind, id)
+	for _, t := range list {
+		if t.TMDB.Valid() {
+			pages[t.Hash] = fmt.Sprintf("/%s/%d", t.TMDB.Kind, t.TMDB.ID)
 		} else if page != nil {
 			pages[t.Hash] = page(t.Hash)
 		}
 	}
 	return StreamLinks{Browser: true,
-		Direct: func(hash string, f torrserver.FileStat) string {
-			return fmt.Sprintf("stream?link=%s&index=%d&play", hash, f.ID)
+		Direct: func(hash string, f torrents.File) string {
+			return fmt.Sprintf("stream?link=%s&index=%d&play", hash, f.Number)
 		},
-		HLS: func(hash string, f torrserver.FileStat) string {
-			return fmt.Sprintf("gst/%s/master.m3u8?index=%d", hash, f.ID)
+		HLS: func(hash string, f torrents.File) string {
+			return fmt.Sprintf("gst/%s/master.m3u8?index=%d", hash, f.Number)
 		},
 		Page: func(hash string) string { return pages[hash] },
 	}
@@ -150,7 +150,7 @@ func webStreamLinks(torrents []torrserver.Torrent, page func(hash string) string
 
 // WebTorrents is the TorrServer page's list of the browser's torrents; page
 // is as for webStreamLinks.
-func WebTorrents(torrents []torrserver.Torrent, page func(hash string) string) templ.Component {
+func WebTorrents(list []torrents.Torrent, page func(hash string) string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -167,11 +167,11 @@ func WebTorrents(torrents []torrserver.Torrent, page func(hash string) string) t
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = TorrServerListFragment(webStreamLinks(torrents, page), torrents).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = TorrServerListFragment(webStreamLinks(list, page), list).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = torrCount(len(torrents)).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = torrCount(len(list)).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -179,7 +179,7 @@ func WebTorrents(torrents []torrserver.Torrent, page func(hash string) string) t
 	})
 }
 
-func WebTorrent(t *torrserver.Torrent, page func(hash string) string) templ.Component {
+func WebTorrent(t *torrents.Torrent, page func(hash string) string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -196,7 +196,7 @@ func WebTorrent(t *torrserver.Torrent, page func(hash string) string) templ.Comp
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = torrentCard(webStreamLinks([]torrserver.Torrent{*t}, page), *t).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = torrentCard(webStreamLinks([]torrents.Torrent{*t}, page), *t).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

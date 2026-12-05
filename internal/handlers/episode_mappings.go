@@ -15,7 +15,7 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
 	"github.com/lieranderl/moviestracker-app/internal/store"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
 
@@ -24,12 +24,12 @@ type EpisodeMappings struct {
 	store   store.EpisodeMappingStore
 	user    func(*http.Request) (string, bool)
 	catalog *Catalog
-	torrent func(context.Context, string) (torrserver.Torrent, bool)
+	torrent func(context.Context, string) (torrents.Torrent, bool)
 	guard   *sync.RWMutex
 }
 
 // NewEpisodeMappings connects each transport's account, metadata and persistence.
-func NewEpisodeMappings(s store.EpisodeMappingStore, user func(*http.Request) (string, bool), catalog *Catalog, torrent func(context.Context, string) (torrserver.Torrent, bool)) *EpisodeMappings {
+func NewEpisodeMappings(s store.EpisodeMappingStore, user func(*http.Request) (string, bool), catalog *Catalog, torrent func(context.Context, string) (torrents.Torrent, bool)) *EpisodeMappings {
 	return &EpisodeMappings{store: s, user: user, catalog: catalog, torrent: torrent}
 }
 
@@ -88,7 +88,7 @@ func (m *EpisodeMappings) target(w http.ResponseWriter, r *http.Request) (string
 	tv, e2 := strconv.Atoi(p.Get("tv"))
 	key, e3 := strconv.ParseInt(p.Get("key"), 10, 53)
 	file, hash := p.Get("file"), strings.ToLower(p.Get("hash"))
-	if e1 != nil || e2 != nil || e3 != nil || index < 1 || tv < 1 || key < 1 || !infoHash.MatchString(hash) || file == "" || len(file) > 4096 || !torrserver.IsVideoFile(file) {
+	if e1 != nil || e2 != nil || e3 != nil || index < 1 || tv < 1 || key < 1 || !infoHash.MatchString(hash) || file == "" || len(file) > 4096 || !torrents.IsVideoFile(file) {
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return "", views.EpisodeMappingView{}, nil, false
 	}
@@ -104,12 +104,9 @@ func (m *EpisodeMappings) load(r *http.Request, uid string, v views.EpisodeMappi
 	defer cancel()
 	if m.torrent != nil {
 		torrent, found := m.torrent(ctx, v.Context.Hash)
-		kind, tv := torrent.TMDB()
-		fileOK := false
-		for _, file := range torrent.FileStats {
-			fileOK = fileOK || (file.ID == v.Context.Index && file.Path == v.Context.File)
-		}
-		if !found || !strings.EqualFold(torrent.Hash, v.Context.Hash) || kind != "tv" || tv != v.Context.TMDBID || !fileOK {
+		file, fileOK := torrent.File(v.Context.Index)
+		fileOK = fileOK && file.Path == v.Context.File
+		if !found || !strings.EqualFold(torrent.Hash, v.Context.Hash) || !torrent.TMDB.Valid() || torrent.TMDB.Kind != "tv" || torrent.TMDB.ID != v.Context.TMDBID || !fileOK {
 			v.Problem = i18n.T(r.Context(), "File details are unavailable. Refresh TorrServer and try again.")
 			v.Blocked = true
 			return v
@@ -153,7 +150,7 @@ func (m *EpisodeMappings) load(r *http.Request, uid string, v views.EpisodeMappi
 		if v.Saved != nil {
 			v.SelectedSeason, v.First, v.Last = v.Saved.Season, v.Saved.First, v.Saved.Last
 		} else if !found {
-			season, first, last, exact := torrserver.ExactEpisodes(v.Context.File)
+			season, first, last, exact := torrents.ExactEpisodes(v.Context.File)
 			if exact {
 				v.SelectedSeason, v.First, v.Last, v.FromFilename = season, first, last, true
 			}

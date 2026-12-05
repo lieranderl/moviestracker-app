@@ -184,7 +184,7 @@ func progressPoster(p store.Progress) string {
 
 // progressPlay opens the TorrServer page's player on the entry's file.
 func progressPlay(p store.Progress) templ.SafeURL {
-	return templ.SafeURL(fmt.Sprintf("/torrserver?play=%s&file=%d", p.Hash, p.Index))
+	return templ.SafeURL(fmt.Sprintf("/torrents?play=%s&file=%d", p.Hash, p.Index))
 }
 
 func progressPercent(p store.Progress) int {
@@ -654,7 +654,7 @@ func ProgressResetNotice(failed bool) templ.Component {
 }
 
 // PlayRequest is a file a link asks the TorrServer page to play
-// (/torrserver?play=<hash>&file=<id>), titled as the user last watched it.
+// (/torrents?play=<hash>&file=<id>), titled as the user last watched it.
 type PlayRequest struct {
 	Hash  string
 	Index int

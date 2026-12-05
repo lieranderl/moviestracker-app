@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
@@ -50,12 +51,12 @@ func TestEveryControlHasAnAccessibleName(t *testing.T) {
 	ctx := views.WithEpisodeMarks(context.Background(), views.EpisodeMarks{Track: true})
 	series := &tmdb.TVDetails{MediaItem: tmdb.MediaItem{ID: 2, Title: "Severance", MediaType: "tv", TrailerKey: "abc"}, Seasons: []tmdb.SeasonSummary{{Number: 1, EpisodeCount: 2, AirDate: "2022-02-18"}}}
 	season := &tmdb.Season{ShowID: 2, Number: 1, Episodes: []tmdb.Episode{{Number: 1, SeasonNumber: 1, Name: "Good News", AirDate: "2022-02-18"}}}
-	torrents := []torrserver.Torrent{{Hash: "hash1", Title: "Show", FileStats: []torrserver.FileStat{{ID: 1, Path: "Show/S01E01.mkv"}, {ID: 2, Path: "Show/S01E02.mkv"}}}}
+	list := []torrents.Torrent{{Hash: "hash1", Title: "Show", Files: []torrents.File{{Number: 1, Path: "Show/S01E01.mkv"}, {Number: 2, Path: "Show/S01E02.mkv"}}}}
 	pages := map[string]string{
 		"home":       renderIn(t, ctx, views.Movies(testUser, []tmdb.MediaItem{{ID: 1, Title: "Dune", MediaType: "movie"}}, []tmdb.MediaItem{{ID: 1, Title: "Dune", MediaType: "movie"}}, nil, true, nil)),
 		"movie":      renderIn(t, ctx, views.MoviePage(testUser, &tmdb.MovieDetails{MediaItem: tmdb.MediaItem{ID: 1, Title: "Dune", MediaType: "movie", TrailerKey: "abc"}})),
 		"series":     renderIn(t, ctx, views.TVPage(testUser, series, season, 1)),
-		"torrserver": renderIn(t, ctx, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrserver.EchoInfo{Version: "1.0", GSTAvailable: true, GSTKnown: true}, torrents, views.GStreamerSetup{})),
+		"torrserver": renderIn(t, ctx, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrserver.InfoOf(torrserver.EchoInfo{Version: "1.0", GSTAvailable: true, GSTKnown: true}), list, views.GStreamerSetup{})),
 	}
 	for page, out := range pages {
 		for _, m := range controlTag.FindAllStringSubmatch(out, -1) {

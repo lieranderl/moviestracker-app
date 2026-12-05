@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
-	"github.com/lieranderl/moviestracker-app/internal/config"
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 
@@ -20,7 +20,7 @@ const topicGStreamer = "gstreamer"
 // gstCan reports whether Moviestracker can download GStreamer: in the macOS
 // app, for the TorrServer it runs itself.
 func (s *Server) gstCan() bool {
-	return s.gst != nil && s.engine != nil && s.engineMode() == config.EngineManaged
+	return s.gst != nil && s.managed()
 }
 
 // gstSetup is the GStreamer card for user, with echo telling whether
@@ -53,8 +53,8 @@ func (s *Server) gstNow(ctx context.Context, user *auth.User) views.GStreamerSet
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	echo, _ := s.torrServer.Client().Echo(ctx)
-	return s.gstSetup(user, s.gstStatus(), echo)
+	info, _ := s.torrentEngine().Info(ctx)
+	return s.gstSetup(user, s.gstStatus(), torrserver.EchoOf(info))
 }
 
 // handleGStreamerInstall starts the GStreamer download.
@@ -119,7 +119,7 @@ func (s *Server) handleGStreamerStream(w http.ResponseWriter, r *http.Request) {
 		case <-sub.C:
 		}
 		st := liveValue[gstinstall.Status](sub, topicGStreamer)
-		echo := liveValue[torrserver.EchoInfo](sub, topicEngine)
+		echo := torrserver.EchoOf(liveValue[torrents.Info](sub, topicEngine))
 		if err := patchIfChanged(ctx, sse, views.GStreamerCard(s.gstSetup(user, st, echo), compact), &last); err != nil {
 			logSSEError(r, "patch gstreamer", err)
 			return

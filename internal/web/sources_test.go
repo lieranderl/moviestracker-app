@@ -56,7 +56,7 @@ func TestTitlePagesOfferBrowserSideSourcesAndTheUsersTorrServers(t *testing.T) {
 				t.Errorf("%s lacks %q", path, want)
 			}
 		}
-		if strings.Contains(page.Body.String(), `/api/torrserver/status`) || strings.Contains(page.Body.String(), `/api/torrents/add`) {
+		if strings.Contains(page.Body.String(), `/api/torrents/status`) || strings.Contains(page.Body.String(), `/api/torrents/add`) {
 			t.Errorf("%s contains local-app TorrServer actions", path)
 		}
 	}
@@ -72,7 +72,7 @@ func TestPagesLoadTheirBrowserHelpersBeforeDatastar(t *testing.T) {
 	g := newGoogle(t)
 	h := web.New(withTMDB(t, g.config()))
 	session := signIn(t, h)
-	for _, path := range []string{"/movie/438631", "/tv/95396", "/torrserver"} {
+	for _, path := range []string{"/movie/438631", "/tv/95396", "/torrents"} {
 		body := getWith(t, h, path, session).Body.String()
 		helpers, datastar := strings.Index(body, `src="/static/torrserver.js?v=`), strings.Index(body, `src="/static/datastar.js?v=`)
 		if helpers < 0 || datastar < 0 || helpers > datastar {

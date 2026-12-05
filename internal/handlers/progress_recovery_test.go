@@ -42,7 +42,7 @@ func goneServer(t *testing.T) (*Server, *atomic.Bool) {
 func TestContinuingAFileTorrServerNoLongerHasLeadsBackToItsSources(t *testing.T) {
 	s, gone := goneServer(t)
 	gone.Store(true)
-	page := html.UnescapeString(get(t, s, "/torrserver?play="+duneHash+"&file=2", true).Body.String())
+	page := html.UnescapeString(get(t, s, "/torrents?play="+duneHash+"&file=2", true).Body.String())
 	if strings.Contains(page, `id="torr-autoplay"`) {
 		t.Error("the player opens on a file TorrServer does not have")
 	}
@@ -57,7 +57,7 @@ func TestContinuingAFileTorrServerNoLongerHasLeadsBackToItsSources(t *testing.T)
 func TestContinuingAnUnknownMissingFileSearchesForIt(t *testing.T) {
 	s, gone := goneServer(t)
 	gone.Store(true)
-	page := html.UnescapeString(get(t, s, "/torrserver?play="+duneHash+"&file=5", true).Body.String())
+	page := html.UnescapeString(get(t, s, "/torrents?play="+duneHash+"&file=5", true).Body.String())
 	if strings.Contains(page, `id="torr-autoplay"`) || !strings.Contains(page, `id="resume-missing"`) || !strings.Contains(page, `href="/search"`) {
 		t.Error("a missing file with no title should offer search, not the player")
 	}
@@ -80,7 +80,7 @@ func TestContinuingATorrentListedWithoutFilesStillPlays(t *testing.T) {
 	cfg := validTestConfig(t)
 	cfg.TorrServer = torrserver.NewManager(ts.URL)
 	s := newTestServerWithConfig(t, cfg)
-	page := html.UnescapeString(get(t, s, "/torrserver?play="+duneHash+"&file=2", true).Body.String())
+	page := html.UnescapeString(get(t, s, "/torrents?play="+duneHash+"&file=2", true).Body.String())
 	if strings.Contains(page, `id="resume-missing"`) || !strings.Contains(page, `id="torr-autoplay"`) {
 		t.Error("a torrent listed without file metadata was called gone")
 	}

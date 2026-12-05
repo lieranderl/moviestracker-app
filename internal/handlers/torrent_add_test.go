@@ -78,7 +78,7 @@ func addForm(t *testing.T, l *local, cookie *http.Cookie, links, title string, f
 		_, _ = io.WriteString(fw, content)
 	}
 	_ = mw.Close()
-	req := httptest.NewRequest(http.MethodPost, "/api/torrserver/add", &body)
+	req := httptest.NewRequest(http.MethodPost, "/api/torrents/import", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("Datastar-Request", "true")
 	return l.do(t, req, cookie)
@@ -101,7 +101,7 @@ func TestTorrentsCanBeAddedFromLinksAndTorrentFilesAtOnce(t *testing.T) {
 	if len(engine.uploads) != 2 || !engine.saved {
 		t.Errorf("uploads = %v (saved %v), want both .torrent files kept by TorrServer", engine.uploads, engine.saved)
 	}
-	if !strings.Contains(rr.Body.String(), "Added 6 torrents") {
+	if !strings.Contains(rr.Body.String(), "Added to TorrServer: 6 torrents.") {
 		t.Errorf("response does not report 6 added:\n%s", rr.Body)
 	}
 }

@@ -1,0 +1,353 @@
+// Package torrents is Moviestracker's own model of the torrent engine it
+// streams through: the torrents it holds, their files and live stats, and the
+// Engine contract every engine adapter implements. It knows no engine: each
+// adapter (internal/torrserver, later internal/seedpipe) maps its engine's
+// API into these types, so the pages, the live views and the dashboard work
+// the same whichever engine is in use, and an engine can be dropped by
+// deleting its package.
+package torrents
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// ErrUnauthorized is the engine refusing the login (or asking for one).
+var ErrUnauthorized = errors.New("the torrent engine refused the login")
+
+// ErrNotFound is a torrent the engine does not hold.
+var ErrNotFound = errors.New("torrent not found")
+
+// Engine is a torrent engine as Moviestracker uses it. Listing and stats
+// must never wake a torrent the engine keeps idle: the live pollers call
+// them every few seconds. File numbers are Moviestracker's own, 1-based;
+// an adapter converts them to its engine's.
+type Engine interface {
+	// Info says whether the engine answers, its name and version and what
+	// it can do.
+	Info(ctx context.Context) (Info, error)
+	// List returns every torrent the engine holds, with the files it knows.
+	List(ctx context.Context) ([]Torrent, error)
+	// Torrent returns one torrent's live stats; ErrNotFound when the engine
+	// does not hold it.
+	Torrent(ctx context.Context, hash string) (Torrent, error)
+	// Files loads a torrent's files, asking peers for its metadata when
+	// needed, and leaves it idle again.
+	Files(ctx context.Context, hash string) (Torrent, error)
+	// Add adds a torrent by magnet, http(s) .torrent link or info hash.
+	Add(ctx context.Context, add Add) error
+	// Upload adds a .torrent file; title names it when not empty.
+	Upload(ctx context.Context, filename string, data []byte, title string) error
+	// Remove deletes a torrent from the engine.
+	Remove(ctx context.Context, hash string) error
+	// CacheSize is the engine's read-ahead cache in bytes (0 when unknown),
+	// which Torrent.BufferPercent measures against.
+	CacheSize(ctx context.Context) (int64, error)
+	// StreamRequest builds the request for a file's bytes on the engine,
+	// with the engine's credentials; Range and the other player headers are
+	// copied from player when given.
+	StreamRequest(ctx context.Context, hash string, file int, player *http.Request) (*http.Request, error)
+	// SaveResume records where a file was left, for the engine's other
+	// players; engines that keep no positions ignore it.
+	SaveResume(ctx context.Context, hash string, file int, at time.Duration) error
+	// Resume is where the engine says a file was left; 0 when it keeps none.
+	Resume(ctx context.Context, hash string, file int) (time.Duration, error)
+}
+
+// Add is a torrent to add, with what Moviestracker knows about it.
+type Add struct {
+	Link   string
+	Title  string
+	Poster string
+	// Category is "movie" or "tv" for a TMDB title, else empty.
+	Category string
+	// TMDB is the title it was added for, when known.
+	TMDB TitleRef
+}
+
+// Info is the engine's health and capabilities.
+type Info struct {
+	// Name names the engine for people ("TorrServer").
+	Name    string
+	Version string
+	// HLS is whether the engine converts files to HLS for browsers.
+	HLS Capability
+	// Detail is the engine's own report, for its own pages only.
+	Detail any
+}
+
+// Online says the engine answered.
+func (i Info) Online() bool { return i.Version != "" }
+
+// Capability is something an engine may be able to do: Known is false until
+// the engine said whether it can.
+type Capability struct {
+	Known, Available bool
+}
+
+// TitleRef is the TMDB title a torrent was added for: Kind "movie" or "tv"
+// and its id; zero when none.
+type TitleRef struct {
+	Kind string
+	ID   int
+}
+
+// Valid says the reference names a title.
+func (r TitleRef) Valid() bool { return r.ID > 0 && (r.Kind == "movie" || r.Kind == "tv") }
+
+// State is where a torrent is in the engine's life cycle.
+type State int
+
+const (
+	// StateUnknown is a state the engine did not say.
+	StateUnknown State = iota
+	// StateAdded is a torrent just added.
+	StateAdded
+	// StateResolving is a torrent asking peers for its info.
+	StateResolving
+	// StatePreloading is a torrent filling its read-ahead before playing.
+	StatePreloading
+	// StateActive is a torrent connected and moving data.
+	StateActive
+	// StateClosed is a torrent the engine closed.
+	StateClosed
+	// StateIdle is a torrent kept by the engine but not connected.
+	StateIdle
+)
+
+// Torrent is a torrent the engine holds, with its live stats.
+type Torrent struct {
+	Hash   string
+	Title  string
+	Name   string
+	Poster string
+	// Category is "movie" or "tv" for a TMDB title, the engine's own
+	// category otherwise, or empty.
+	Category string
+	TMDB     TitleRef
+	Size     int64
+	State    State
+	// Loaded is how much of the torrent the engine has read.
+	Loaded int64
+	// Buffered is how much the engine holds read ahead of the player.
+	Buffered int64
+	// DownloadRate and UploadRate are bytes per second.
+	DownloadRate float64
+	UploadRate   float64
+	Seeders      int
+	ActivePeers  int
+	TotalPeers   int
+	// Downloaded and Uploaded are the torrent's data since the engine
+	// connected it.
+	Downloaded int64
+	Uploaded   int64
+	Files      []File
+	// Added is when the torrent was added; zero when unknown.
+	Added time.Time
+}
+
+// File is a file of a torrent. Number is Moviestracker's, 1-based.
+type File struct {
+	Number int
+	Path   string
+	Size   int64
+}
+
+// FormattedSize returns formatted human-readable file size.
+func (f File) FormattedSize() string { return FormatBytes(f.Size) }
+
+// DisplayName returns Title if available, otherwise Name, otherwise Hash.
+func (t Torrent) DisplayName() string {
+	if t.Title != "" {
+		return t.Title
+	}
+	if t.Name != "" {
+		return t.Name
+	}
+	return t.Hash
+}
+
+// FormattedSize returns a human-readable size for the torrent.
+func (t Torrent) FormattedSize() string { return FormatBytes(t.Size) }
+
+// FormattedDownloadSpeed returns formatted download rate (e.g. "0 B/s" or "4.25 MB/s").
+func (t Torrent) FormattedDownloadSpeed() string { return formatRate(t.DownloadRate) }
+
+// FormattedUploadSpeed returns formatted upload rate (e.g. "0 B/s" or "250 KB/s").
+func (t Torrent) FormattedUploadSpeed() string { return formatRate(t.UploadRate) }
+
+func formatRate(rate float64) string {
+	if rate <= 0 {
+		return "0 B/s"
+	}
+	return FormatBytes(int64(rate)) + "/s"
+}
+
+// FormattedPeers returns seeders / total peers (e.g. "0", "12 / 48").
+func (t Torrent) FormattedPeers() string {
+	if t.Seeders > 0 || t.TotalPeers > 0 {
+		return fmt.Sprintf("%d / %d", t.Seeders, t.TotalPeers)
+	}
+	return "0"
+}
+
+// BufferPercent is how full the engine's read-ahead cache is, 0–100.
+func (t Torrent) BufferPercent(cacheSize int64) int {
+	if cacheSize <= 0 || t.Buffered <= 0 {
+		return 0
+	}
+	return int(min(100, t.Buffered*100/cacheSize))
+}
+
+// GettingInfo reports whether the engine is still getting the torrent's
+// info. An engine keeps a torrent only once it has it, so stopping one
+// before then removes it.
+func (t Torrent) GettingInfo() bool {
+	return t.State == StateAdded || t.State == StateResolving
+}
+
+// Active says the torrent is running or moving data.
+func (t Torrent) Active() bool {
+	return t.State == StatePreloading || t.State == StateActive || t.DownloadRate > 0 || t.UploadRate > 0
+}
+
+// StatusLabel is the torrent's state for people, in English (pages
+// translate it).
+func (t Torrent) StatusLabel() string {
+	switch t.State {
+	case StateAdded:
+		return "Added"
+	case StateResolving:
+		return "Getting Info"
+	case StatePreloading:
+		return "Preload"
+	case StateActive:
+		return "Working"
+	case StateClosed:
+		return "Closed"
+	case StateIdle:
+		return "Idle · saved"
+	default:
+		return "Dropped"
+	}
+}
+
+// StatusBadgeClass returns a DaisyUI badge class for the torrent status.
+func (t Torrent) StatusBadgeClass() string {
+	switch t.State {
+	case StateActive:
+		return "badge-success badge-soft text-success"
+	case StateResolving, StatePreloading:
+		return "badge-warning badge-soft text-warning"
+	case StateIdle:
+		return "badge-neutral badge-soft text-base-content/70"
+	default:
+		return "badge-ghost text-base-content/60"
+	}
+}
+
+// MagnetLink generates a standard magnet URI with BTIH hash and display name.
+func (t Torrent) MagnetLink() string {
+	if t.Hash == "" {
+		return ""
+	}
+	dn := t.DisplayName()
+	if dn != "" && dn != t.Hash {
+		return fmt.Sprintf("magnet:?xt=urn:btih:%s&dn=%s", t.Hash, url.QueryEscape(dn))
+	}
+	return fmt.Sprintf("magnet:?xt=urn:btih:%s", t.Hash)
+}
+
+// VideoFiles returns only the video files within the torrent.
+func (t Torrent) VideoFiles() []File {
+	var out []File
+	for _, f := range t.Files {
+		if IsVideoFile(f.Path) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// File returns the torrent's file numbered n.
+func (t Torrent) File(n int) (File, bool) {
+	for _, f := range t.Files {
+		if f.Number == n {
+			return f, true
+		}
+	}
+	return File{}, false
+}
+
+// Video file extensions commonly streamed.
+var videoExtensions = map[string]bool{
+	".mp4":  true,
+	".mkv":  true,
+	".avi":  true,
+	".webm": true,
+	".mov":  true,
+	".wmv":  true,
+	".flv":  true,
+	".m4v":  true,
+	".ts":   true,
+	".m2ts": true,
+}
+
+// IsVideoFile returns true if the filename has a known video extension.
+func IsVideoFile(filename string) bool {
+	return videoExtensions[strings.ToLower(filepath.Ext(filename))]
+}
+
+// FormatBytes formats byte sizes in human-readable units (B, KB, MB, GB, TB).
+func FormatBytes(bytes int64) string {
+	if bytes <= 0 {
+		return "0 B"
+	}
+	const unit = 1024
+	if bytes < unit {
+		return fmt.Sprintf("%d B", bytes)
+	}
+	div, exp := int64(unit), 0
+	for n := bytes / unit; n >= unit; n /= unit {
+		div *= unit
+		exp++
+	}
+	units := []string{"KB", "MB", "GB", "TB", "PB"}
+	return fmt.Sprintf("%.2f %s", float64(bytes)/float64(div), units[exp])
+}
+
+// StreamFileName is the name a stream link ends with, which players show:
+// the file's base name, or the hash for a nameless file.
+func StreamFileName(hash string, f File) string {
+	name := path.Base(f.Path)
+	if name == "." || name == "/" || name == "" {
+		name = hash
+	}
+	return name
+}
+
+// GenerateM3UPlaylist creates an M3U playlist for external players (VLC,
+// IINA…) with one entry per video file (every file when there is only one).
+// link returns the absolute URL of a file's entry.
+func GenerateM3UPlaylist(title string, files []File, link func(File) string) string {
+	var b strings.Builder
+	b.WriteString("#EXTM3U\n")
+	for _, f := range files {
+		if !IsVideoFile(f.Path) && len(files) > 1 {
+			continue
+		}
+		displayName := f.Path
+		if displayName == "" {
+			displayName = title
+		}
+		fmt.Fprintf(&b, "#EXTINF:-1,%s\n%s\n", displayName, link(f))
+	}
+	return b.String()
+}

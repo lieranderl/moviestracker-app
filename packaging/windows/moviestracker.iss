@@ -56,6 +56,7 @@ Name: desktopicon; Description: "Add a shortcut to the desktop"; Flags: unchecke
 Source: "{#Stage}\Moviestracker.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\moviestracker-server.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\torrserver.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\seedpipe.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion

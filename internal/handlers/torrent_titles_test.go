@@ -49,7 +49,7 @@ func titleLinks(t *testing.T, server *Server, want ...string) string {
 	var page string
 	cookie := signedIn(t, server)
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		req := httptest.NewRequest(http.MethodGet, "/torrserver", nil)
+		req := httptest.NewRequest(http.MethodGet, "/torrents", nil)
 		req.AddCookie(cookie)
 		rec := httptest.NewRecorder()
 		server.ServeHTTP(rec, req)

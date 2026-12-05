@@ -14,7 +14,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 func webStartPlay() string {
@@ -51,7 +51,7 @@ func confirmRemove(browser bool) string {
 	if browser {
 		return `tsTorrentAction($_list, $tsSelected, 'rem', $confirmHash); $confirmOpen = false`
 	}
-	return `@post('/api/torrserver/action?op=rem&hash=' + encodeURIComponent($confirmHash), {filterSignals: {include: /^$/}}); $confirmOpen = false`
+	return `@post('/api/torrents/action?op=rem&hash=' + encodeURIComponent($confirmHash), {filterSignals: {include: /^$/}}); $confirmOpen = false`
 }
 
 func webPlayer() templ.Component {
@@ -235,7 +235,7 @@ func webPlayback() string {
 }
 
 // WebPlayerControls guards late relay responses against a newer file or server.
-func WebPlayerControls(hash string, index, nonce int, files []torrserver.FileStat) templ.Component {
+func WebPlayerControls(hash string, index, nonce int, files []torrents.File) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -254,7 +254,7 @@ func WebPlayerControls(hash string, index, nonce int, files []torrserver.FileSta
 		ctx = templ.ClearChildren(ctx)
 		queue := make([]QueuedFile, len(files))
 		for i, f := range files {
-			queue[i] = QueuedFile{Index: f.ID, Title: fileLabel(f)}
+			queue[i] = QueuedFile{Index: f.Number, Title: fileLabel(f)}
 		}
 		data, _ := json.Marshal(queue)
 		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<div id=\"ts-player-controls\" class=\"contents\" data-hash=\"")

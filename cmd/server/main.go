@@ -27,6 +27,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/gateway"
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
 	"github.com/lieranderl/moviestracker-app/internal/handlers"
+	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
 	"github.com/lieranderl/moviestracker-app/internal/sources"
 	"github.com/lieranderl/moviestracker-app/internal/streams"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
@@ -105,7 +106,17 @@ func main() {
 	if err := settleEngineMode(store, sup); err != nil {
 		slog.Error("cannot save the engine mode", "error", err)
 	}
-	if managedEngine(env, store.State().TorrServer, sup) {
+	spEngine := seedpipe.NewEngine(effective.Seedpipe.URL, effective.Seedpipe.Token)
+	spLauncher := newSeedpipe(dataDir, spEngine)
+	// One engine runs at a time: the one chosen in Sources (or MT_ENGINE).
+	switch kind := effective.EngineKind(); {
+	case kind == config.EngineSeedpipe && managedSeedpipe(env, store.State().Seedpipe, spLauncher):
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		if err := spLauncher.Start(ctx); err != nil {
+			slog.Error("seedpipe did not start; see Settings → Sources", "error", err)
+		}
+		cancel()
+	case kind == config.EngineTorrServer && managedEngine(env, store.State().TorrServer, sup):
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		if err := sup.Start(ctx); err != nil {
 			slog.Error("TorrServer did not start; see Settings → Sources", "error", err)
@@ -114,7 +125,12 @@ func main() {
 		}
 		cancel()
 	}
-	slog.Info("sources", "jacred", effective.Sources.JacRedURL, "torrserver", torrMgr.ActiveURL())
+	if effective.EngineKind() == config.EngineSeedpipe {
+		url, _ := spEngine.Endpoint()
+		slog.Info("sources", "jacred", effective.Sources.JacRedURL, "seedpipe", url)
+	} else {
+		slog.Info("sources", "jacred", effective.Sources.JacRedURL, "torrserver", torrMgr.ActiveURL())
+	}
 
 	// Until the first admin exists, another device needs this code to create
 	// it; a browser on this machine does not.
@@ -172,6 +188,8 @@ func main() {
 		IMDb:              clients.IMDb,
 		TorrServer:        torrMgr,
 		Engine:            sup,
+		Seedpipe:          spEngine,
+		SeedpipeLauncher:  spLauncher,
 		GStreamer:         newGStreamerInstaller(dataDir, torrMgr, sup),
 		Version:           version,
 		Updates:           releases,
@@ -252,6 +270,9 @@ func main() {
 		if sup != nil {
 			_ = sup.Stop()
 		}
+		if spLauncher != nil {
+			_ = spLauncher.Stop()
+		}
 		serverStopCtx()
 	}()
 
@@ -308,6 +329,35 @@ func newEngine(dataDir string, torrMgr *torrserver.Manager, startup config.Engin
 			}
 		},
 	})
+}
+
+// newSeedpipe returns the launcher of a managed seedpipe, or nil when no
+// seedpipe program is installed. Whenever seedpipe (re)starts, eng is pointed
+// at it.
+func newSeedpipe(dataDir string, eng *seedpipe.Engine) *seedpipe.Launcher {
+	executable, _ := os.Executable()
+	binary := seedpipe.FindBinary(os.Getenv, executable, dataDir)
+	if binary == "" {
+		slog.Info("no seedpipe program found; managed seedpipe is unavailable")
+		return nil
+	}
+	slog.Info("seedpipe program", "path", binary)
+	return seedpipe.NewLauncher(seedpipe.LaunchConfig{
+		Binary: binary,
+		Dir:    filepath.Join(dataDir, "seedpipe"),
+		OnReady: func(url, token string) {
+			if err := eng.SetEndpoint(url, token); err != nil {
+				slog.Error("cannot use the seedpipe address", "error", err)
+			}
+		},
+	})
+}
+
+// managedSeedpipe reports whether Moviestracker should run seedpipe: chosen
+// in Sources (or never chosen otherwise) with a program available, and not
+// overridden by SEEDPIPE_URL.
+func managedSeedpipe(env config.Env, sp config.Seedpipe, l *seedpipe.Launcher) bool {
+	return l != nil && env.SeedpipeURL == "" && (sp.Mode == config.EngineManaged || sp.Mode == "")
 }
 
 // gstRoot is where the macOS app's GStreamer downloads go.

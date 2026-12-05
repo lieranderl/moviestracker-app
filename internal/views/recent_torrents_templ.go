@@ -10,11 +10,10 @@ import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 // maxRecentTorrents is how many of the last added torrents home shows.
@@ -74,7 +73,7 @@ func RecentTorrentsSlot(load templ.Attributer) templ.Component {
 // RecentTorrents is the row of the torrents added last, newest first;
 // nothing when the TorrServer has none. Each opens its title's page when
 // known (page is the app's own match of a hash to a title, nil if none).
-func RecentTorrents(torrents []torrserver.Torrent, page func(hash string) string) templ.Component {
+func RecentTorrents(list []torrents.Torrent, page func(hash string) string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -95,7 +94,7 @@ func RecentTorrents(torrents []torrserver.Torrent, page func(hash string) string
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if recent := recentTorrents(torrents); len(recent) > 0 {
+		if recent := recentTorrents(list); len(recent) > 0 {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<div class=\"space-y-4\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -116,7 +115,7 @@ func RecentTorrents(torrents []torrserver.Torrent, page func(hash string) string
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = rowLink("/torrserver", tr(ctx, "Open TorrServer"), "").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = rowLink("/torrents", tr(ctx, "Open TorrServer"), "").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -146,7 +145,7 @@ func RecentTorrents(torrents []torrserver.Torrent, page func(hash string) string
 					var templ_7745c5c3_Var5 string
 					templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(recentTorrentHref(t, page))).ResolveURL(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/recent_torrents.templ`, Line: 38, Col: 58}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/recent_torrents.templ`, Line: 37, Col: 58}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
 					if templ_7745c5c3_Err != nil {
@@ -164,7 +163,7 @@ func RecentTorrents(torrents []torrserver.Torrent, page func(hash string) string
 						var templ_7745c5c3_Var6 string
 						templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression(t.Poster).ResolveURL(ctx)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/recent_torrents.templ`, Line: 41, Col: 29}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/recent_torrents.templ`, Line: 40, Col: 29}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 						if templ_7745c5c3_Err != nil {
@@ -187,7 +186,7 @@ func RecentTorrents(torrents []torrserver.Torrent, page func(hash string) string
 					var templ_7745c5c3_Var7 string
 					templ_7745c5c3_Var7, templ_7745c5c3_Err = templruntime.NewAttributeExpression(t.DisplayName()).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/recent_torrents.templ`, Line: 47, Col: 118}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/recent_torrents.templ`, Line: 46, Col: 118}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
 					if templ_7745c5c3_Err != nil {
@@ -200,7 +199,7 @@ func RecentTorrents(torrents []torrserver.Torrent, page func(hash string) string
 					var templ_7745c5c3_Var8 string
 					templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(t.DisplayName())
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/recent_torrents.templ`, Line: 47, Col: 138}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/recent_torrents.templ`, Line: 46, Col: 138}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 					if templ_7745c5c3_Err != nil {
@@ -253,7 +252,7 @@ func RecentTorrents(torrents []torrserver.Torrent, page func(hash string) string
 					var templ_7745c5c3_Var11 string
 					templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, t.StatusLabel()))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/recent_torrents.templ`, Line: 48, Col: 90}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/recent_torrents.templ`, Line: 47, Col: 90}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 					if templ_7745c5c3_Err != nil {
@@ -285,22 +284,22 @@ func RecentTorrents(torrents []torrserver.Torrent, page func(hash string) string
 
 // recentTorrentHref is the page of the torrent's title: from its data,
 // else from page, else the TorrServer page.
-func recentTorrentHref(t torrserver.Torrent, page func(string) string) string {
-	if kind, id := t.TMDB(); kind != "" {
-		return fmt.Sprintf("/%s/%d", kind, id)
+func recentTorrentHref(t torrents.Torrent, page func(string) string) string {
+	if t.TMDB.Valid() {
+		return fmt.Sprintf("/%s/%d", t.TMDB.Kind, t.TMDB.ID)
 	}
 	if page != nil {
 		if href := page(t.Hash); href != "" {
 			return href
 		}
 	}
-	return "/torrserver"
+	return "/torrents"
 }
 
 // recentTorrents are the torrents added last, newest first.
-func recentTorrents(torrents []torrserver.Torrent) []torrserver.Torrent {
-	out := slices.Clone(torrents)
-	slices.SortStableFunc(out, func(a, b torrserver.Torrent) int { return cmp.Compare(b.Timestamp, a.Timestamp) })
+func recentTorrents(list []torrents.Torrent) []torrents.Torrent {
+	out := slices.Clone(list)
+	slices.SortStableFunc(out, func(a, b torrents.Torrent) int { return b.Added.Compare(a.Added) })
 	return out[:min(len(out), maxRecentTorrents)]
 }
 

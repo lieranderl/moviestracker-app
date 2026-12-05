@@ -21,7 +21,7 @@ func TestThePlayerGetsTheTorrentsVideosAsItsPlaylist(t *testing.T) {
 	srv, sessions, ts := setupTestServerWithTorrServer(t, season)
 	defer ts.Close()
 	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrserver/queue?hash=56f590f136968628d49fe8047c9664f01296eeb1", nil)))
+	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/queue?hash=56f590f136968628d49fe8047c9664f01296eeb1", nil)))
 	body := rr.Body.String()
 	for _, want := range []string{`"_queueHash":"56f590f136968628d49fe8047c9664f01296eeb1"`, `"index":1`, `"index":3`, `"title":"E02 · e02.mkv"`, `id="torr-playlist"`, `data-at="1"`} {
 		if !strings.Contains(body, want) {
@@ -37,7 +37,7 @@ func TestAnUnknownTorrentHasNoPlaylist(t *testing.T) {
 	srv, sessions, ts := setupTestServerWithTorrServer(t, http.NotFoundHandler())
 	defer ts.Close()
 	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrserver/queue?hash=56f590f136968628d49fe8047c9664f01296eeb1", nil)))
+	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/queue?hash=56f590f136968628d49fe8047c9664f01296eeb1", nil)))
 	if body := rr.Body.String(); !strings.Contains(body, `"_queue":[]`) || strings.Contains(body, "data-at=") {
 		t.Errorf("want an empty playlist, got:\n%s", body)
 	}

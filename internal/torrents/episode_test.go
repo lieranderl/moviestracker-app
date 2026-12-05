@@ -1,9 +1,9 @@
-package torrserver_test
+package torrents_test
 
 import (
 	"testing"
 
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 func TestEpisodeFilesAreRecognisedByTheirCode(t *testing.T) {
@@ -27,7 +27,7 @@ func TestEpisodeFilesAreRecognisedByTheirCode(t *testing.T) {
 		"Season 1/featurette.mkv":                "",
 	}
 	for path, want := range cases {
-		if got := torrserver.EpisodeCode(path); got != want {
+		if got := torrents.EpisodeCode(path); got != want {
 			t.Errorf("EpisodeCode(%q) = %q, want %q", path, got, want)
 		}
 	}
@@ -49,7 +49,7 @@ func TestOnlyFilesNamingTheirSeasonGiveExactEpisodes(t *testing.T) {
 		{"Movie.2021.1080p.mkv", 0, 0, 0, false},
 	}
 	for _, c := range cases {
-		season, from, to, exact := torrserver.ExactEpisodes(c.path)
+		season, from, to, exact := torrents.ExactEpisodes(c.path)
 		if season != c.season || from != c.from || to != c.to || exact != c.exact {
 			t.Errorf("ExactEpisodes(%q) = %d, %d, %d, %v; want %d, %d, %d, %v", c.path, season, from, to, exact, c.season, c.from, c.to, c.exact)
 		}

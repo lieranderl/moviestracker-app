@@ -2,10 +2,9 @@ package views
 
 import (
 	"fmt"
-	"cmp"
 	"slices"
 
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 // maxRecentTorrents is how many of the last added torrents home shows.
@@ -24,13 +23,13 @@ templ RecentTorrentsSlot(load templ.Attributer) {
 // RecentTorrents is the row of the torrents added last, newest first;
 // nothing when the TorrServer has none. Each opens its title's page when
 // known (page is the app's own match of a hash to a title, nil if none).
-templ RecentTorrents(torrents []torrserver.Torrent, page func(hash string) string) {
+templ RecentTorrents(list []torrents.Torrent, page func(hash string) string) {
 	<div id="recent-torrents-row">
-		if recent := recentTorrents(torrents); len(recent) > 0 {
+		if recent := recentTorrents(list); len(recent) > 0 {
 			<div class="space-y-4">
 				@rowHeader() {
 					@rowTitle("", "server", true, tr(ctx, "Recently added to TorrServer"))
-					@rowLink("/torrserver", tr(ctx, "Open TorrServer"), "")
+					@rowLink("/torrents", tr(ctx, "Open TorrServer"), "")
 				}
 				@carousel() {
 					for _, t := range recent {
@@ -58,21 +57,21 @@ templ RecentTorrents(torrents []torrserver.Torrent, page func(hash string) strin
 
 // recentTorrentHref is the page of the torrent's title: from its data,
 // else from page, else the TorrServer page.
-func recentTorrentHref(t torrserver.Torrent, page func(string) string) string {
-	if kind, id := t.TMDB(); kind != "" {
-		return fmt.Sprintf("/%s/%d", kind, id)
+func recentTorrentHref(t torrents.Torrent, page func(string) string) string {
+	if t.TMDB.Valid() {
+		return fmt.Sprintf("/%s/%d", t.TMDB.Kind, t.TMDB.ID)
 	}
 	if page != nil {
 		if href := page(t.Hash); href != "" {
 			return href
 		}
 	}
-	return "/torrserver"
+	return "/torrents"
 }
 
 // recentTorrents are the torrents added last, newest first.
-func recentTorrents(torrents []torrserver.Torrent) []torrserver.Torrent {
-	out := slices.Clone(torrents)
-	slices.SortStableFunc(out, func(a, b torrserver.Torrent) int { return cmp.Compare(b.Timestamp, a.Timestamp) })
+func recentTorrents(list []torrents.Torrent) []torrents.Torrent {
+	out := slices.Clone(list)
+	slices.SortStableFunc(out, func(a, b torrents.Torrent) int { return b.Added.Compare(a.Added) })
 	return out[:min(len(out), maxRecentTorrents)]
 }

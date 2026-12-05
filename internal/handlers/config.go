@@ -14,6 +14,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
 	"github.com/lieranderl/moviestracker-app/internal/imdb"
 	"github.com/lieranderl/moviestracker-app/internal/jacred"
+	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
 	"github.com/lieranderl/moviestracker-app/internal/sources"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
@@ -49,6 +50,11 @@ type Config struct {
 	// Engine runs TorrServer for managed mode; nil when no TorrServer
 	// program is available.
 	Engine *engine.Supervisor
+	// Seedpipe is the seedpipe engine; nil builds one from the saved
+	// Sources. SeedpipeLauncher runs seedpipe for managed mode; nil when no
+	// seedpipe program is available.
+	Seedpipe         *seedpipe.Engine
+	SeedpipeLauncher *seedpipe.Launcher
 	// GStreamer downloads GStreamer for the managed TorrServer (the macOS
 	// app); nil where Moviestracker cannot.
 	GStreamer *gstinstall.Installer

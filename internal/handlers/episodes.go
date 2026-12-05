@@ -11,7 +11,7 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/store"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
 
@@ -209,7 +209,7 @@ func (e *Episodes) markFinished(ctx context.Context, uid string, p store.Progres
 	if p.TMDBID <= 0 {
 		return nil
 	}
-	season, from, to, exact := torrserver.ExactEpisodes(p.File)
+	season, from, to, exact := torrents.ExactEpisodes(p.File)
 	if e.mappings != nil {
 		m, found, err := e.mappings.EpisodeMapping(ctx, uid, p.Hash, p.Index)
 		if err != nil {

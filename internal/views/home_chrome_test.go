@@ -6,10 +6,11 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/store"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
 
@@ -73,17 +74,17 @@ func TestHomeRowsShareOneHeader(t *testing.T) {
 	watching := []store.Progress{{Hash: "abc", Index: 1, Title: "Severance", Position: 60e9, Duration: 3000e9}}
 	home := html.UnescapeString(render(t, views.Movies(testUser, nil, nil, nil, true, watching)))
 	recs := html.UnescapeString(render(t, views.RecommendationRows([]views.RecommendationRow{{Title: "Because you watched Dune", Items: []tmdb.MediaItem{{ID: 2, Title: "Arrival", MediaType: "movie"}}}}, views.RecommendationFeedback{})))
-	torrents := html.UnescapeString(render(t, views.RecentTorrents([]torrserver.Torrent{{Hash: "a", Title: "Dune", Timestamp: 1}}, nil)))
+	recent := html.UnescapeString(render(t, views.RecentTorrents([]torrents.Torrent{{Hash: "a", Title: "Dune", Added: time.Unix(1, 0)}}, nil)))
 
 	header := regexp.MustCompile(`<header[^>]*>`)
-	for name, out := range map[string]string{"up next": home[strings.Index(home, `id="up-next"`):], "movies": home[strings.Index(home, `id="home-movies"`):], "recommendations": recs, "torrents": torrents} {
+	for name, out := range map[string]string{"up next": home[strings.Index(home, `id="up-next"`):], "movies": home[strings.Index(home, `id="home-movies"`):], "recommendations": recs, "torrents": recent} {
 		if got, want := header.FindString(out), header.FindString(home[strings.Index(home, `id="home-movies"`):]); got != want {
 			t.Errorf("the %s row's header is %q, the movies one %q", name, got, want)
 		}
 	}
 	heading := regexp.MustCompile(`<h2[^>]*class="([^"]*)"[^>]*>\s*<svg[^>]*class="([^"]*)"`)
 	headings := map[string][]string{}
-	for name, out := range map[string]string{"up next": home[strings.Index(home, `id="up-next"`):], "movies": home[strings.Index(home, `id="home-movies"`):], "recommendations": recs, "torrents": torrents} {
+	for name, out := range map[string]string{"up next": home[strings.Index(home, `id="up-next"`):], "movies": home[strings.Index(home, `id="home-movies"`):], "recommendations": recs, "torrents": recent} {
 		m := heading.FindStringSubmatch(out)
 		if m == nil {
 			t.Fatalf("the %s row has no heading with an icon", name)
@@ -105,12 +106,12 @@ func TestHomeRowsShareOneHeader(t *testing.T) {
 
 	link := regexp.MustCompile(`<a href="([^"]*)" class="([^"]*)"[^>]*>\s*(?:<span[^>]*>[^<]*</span>)?\s*<svg[^>]*><path d="M5 12h14"/>`)
 	classes := map[string]string{}
-	for _, out := range []string{home, torrents} {
+	for _, out := range []string{home, recent} {
 		for _, m := range link.FindAllStringSubmatch(out, -1) {
 			classes[m[1]] = m[2]
 		}
 	}
-	for _, href := range []string{"/calendar", "/torrserver", "/browse/trending-movies"} {
+	for _, href := range []string{"/calendar", "/torrents", "/browse/trending-movies"} {
 		if classes[href] == "" {
 			t.Errorf("the link to %s is not a row link with an arrow", href)
 		} else if classes[href] != classes["/calendar"] {
@@ -172,10 +173,10 @@ func TestTheBillboardLeavesRoomForTheFirstRow(t *testing.T) {
 // the title is known (from the torrent's data, or the app's own match),
 // and TorrServer when it is not.
 func TestARecentTorrentOpensItsTitle(t *testing.T) {
-	torrents := []torrserver.Torrent{
-		{Hash: "a", Title: "Dune", Timestamp: 3, Data: `{"tmdb":{"id":438631,"type":"movie"}}`},
-		{Hash: "b", Title: "Andor", Timestamp: 2},
-		{Hash: "c", Title: "Unknown", Timestamp: 1},
+	list := []torrents.Torrent{
+		{Hash: "a", Title: "Dune", Added: time.Unix(3, 0), TMDB: torrents.TitleRef{Kind: "movie", ID: 438631}},
+		{Hash: "b", Title: "Andor", Added: time.Unix(2, 0)},
+		{Hash: "c", Title: "Unknown", Added: time.Unix(1, 0)},
 	}
 	page := func(hash string) string {
 		if hash == "b" {
@@ -183,13 +184,13 @@ func TestARecentTorrentOpensItsTitle(t *testing.T) {
 		}
 		return ""
 	}
-	out := html.UnescapeString(render(t, views.RecentTorrents(torrents, page)))
+	out := html.UnescapeString(render(t, views.RecentTorrents(list, page)))
 	got := regexp.MustCompile(`<li class="carousel-item"><a href="([^"]*)"`).FindAllStringSubmatch(out, -1)
 	var hrefs []string
 	for _, m := range got {
 		hrefs = append(hrefs, m[1])
 	}
-	if want := []string{"/movie/438631", "/tv/83867", "/torrserver"}; strings.Join(hrefs, " ") != strings.Join(want, " ") {
+	if want := []string{"/movie/438631", "/tv/83867", "/torrents"}; strings.Join(hrefs, " ") != strings.Join(want, " ") {
 		t.Errorf("recent torrents link to %v, want %v", hrefs, want)
 	}
 }

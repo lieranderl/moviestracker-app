@@ -11,6 +11,7 @@ import (
 
 	"github.com/starfederation/datastar-go/datastar"
 
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
@@ -29,13 +30,13 @@ const (
 // TorrServer (tsList), into #ts-torrents. The server itself never reaches
 // the TorrServer.
 func (a *app) handleTorrents(w http.ResponseWriter, r *http.Request) {
-	torrents, ok := a.readTorrents(w, r)
+	list, ok := a.readTorrents(w, r)
 	if !ok {
 		return
 	}
-	page, matching := a.titlePages(torrents)
+	page, matching := a.titlePages(list)
 	sse := datastar.NewSSE(w, r)
-	if err := sse.PatchElementTempl(views.WebTorrents(torrents, page)); err != nil {
+	if err := sse.PatchElementTempl(views.WebTorrents(list, page)); err != nil {
 		slog.Warn("patching torrents failed", "error", err)
 		return
 	}
@@ -47,13 +48,13 @@ func (a *app) handleTorrents(w http.ResponseWriter, r *http.Request) {
 // handleRecentTorrents renders home's row of the torrents last added to the
 // TorrServer the browser listed.
 func (a *app) handleRecentTorrents(w http.ResponseWriter, r *http.Request) {
-	torrents, ok := a.readTorrents(w, r)
+	list, ok := a.readTorrents(w, r)
 	if !ok {
 		return
 	}
-	page, matching := a.titlePages(torrents)
+	page, matching := a.titlePages(list)
 	sse := datastar.NewSSE(w, r)
-	if err := sse.PatchElementTempl(views.RecentTorrents(torrents, page)); err != nil {
+	if err := sse.PatchElementTempl(views.RecentTorrents(list, page)); err != nil {
 		slog.Warn("patching recent torrents failed", "error", err)
 		return
 	}
@@ -63,8 +64,9 @@ func (a *app) handleRecentTorrents(w http.ResponseWriter, r *http.Request) {
 }
 
 // readTorrents is the signed-in visitor's torrent list the browser posted,
-// within bounds; otherwise it answers the request and returns false.
-func (a *app) readTorrents(w http.ResponseWriter, r *http.Request) ([]torrserver.Torrent, bool) {
+// within bounds; otherwise it answers the request and returns false. The
+// browser posts the list as its TorrServer sends it.
+func (a *app) readTorrents(w http.ResponseWriter, r *http.Request) ([]torrents.Torrent, bool) {
 	if _, ok := a.currentUser(r); !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return nil, false
@@ -86,7 +88,7 @@ func (a *app) readTorrents(w http.ResponseWriter, r *http.Request) ([]torrserver
 		http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
 		return nil, false
 	}
-	return list.Torrents, true
+	return torrserver.ToTorrents(list.Torrents), true
 }
 
 // maxSSLStatus bounds a posted certificate status: a few names and paths.

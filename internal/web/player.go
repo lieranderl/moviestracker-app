@@ -13,6 +13,7 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 	"github.com/starfederation/datastar-go/datastar"
@@ -20,6 +21,8 @@ import (
 
 var playerHash = regexp.MustCompile(`^[a-fA-F0-9]{40}$`)
 
+// playerData is what the browser relays: the torrent as its TorrServer
+// sends it (Torrent), and as Moviestracker shows it (torrent).
 type playerData struct {
 	Hash      string                  `json:"hash"`
 	Index     int                     `json:"index"`
@@ -30,6 +33,7 @@ type playerData struct {
 	Audio     int                     `json:"audio"`
 	Master    string                  `json:"master"`
 	CacheSize int64                   `json:"cacheSize"`
+	torrent   *torrents.Torrent
 }
 
 func (a *app) readPlayer(w http.ResponseWriter, r *http.Request) (playerData, bool) {
@@ -52,6 +56,8 @@ func (a *app) readPlayer(w http.ResponseWriter, r *http.Request) (playerData, bo
 		http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
 		return data, false
 	}
+	t := torrserver.ToTorrent(*data.Torrent)
+	data.torrent = &t
 	w.Header().Set("Cache-Control", "no-store")
 	return data, true
 }
@@ -75,7 +81,7 @@ func (a *app) handlePlayer(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err := sse.PatchElementTempl(views.WebPlayerControls(data.Hash, data.Index, data.Nonce, data.Torrent.VideoFiles()), datastar.WithModeReplace()); err != nil {
+	if err := sse.PatchElementTempl(views.WebPlayerControls(data.Hash, data.Index, data.Nonce, data.torrent.VideoFiles()), datastar.WithModeReplace()); err != nil {
 		slog.Warn("patching player failed", "error", err)
 		return
 	}
@@ -85,7 +91,7 @@ func (a *app) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	for _, component := range []templ.Component{
 		slot("ts-player-audio", views.TorrAudioPicker(audio, 0)),
 		slot("ts-player-subtitles", views.TorrSubtitleMenu(subs)),
-		slot("ts-player-playlist", views.TorrPlaylist(data.Torrent.VideoFiles(), true)),
+		slot("ts-player-playlist", views.TorrPlaylist(data.torrent.VideoFiles(), true)),
 		slot("ts-player-media-info", playerMediaInfo(data)),
 	} {
 		if err := sse.PatchElementTempl(component, datastar.WithModeReplace()); err != nil {
@@ -93,7 +99,7 @@ func (a *app) handlePlayer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := sse.PatchElementTempl(views.TorrPlayerStats(data.Torrent, data.CacheSize)); err != nil {
+	if err := sse.PatchElementTempl(views.TorrPlayerStats(data.torrent, data.CacheSize)); err != nil {
 		slog.Warn("patching player stats failed", "error", err)
 	}
 }
@@ -108,7 +114,7 @@ func (a *app) handlePlayerStats(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("patching media info failed", "error", err)
 		return
 	}
-	if err := sse.PatchElementTempl(views.TorrPlayerStats(data.Torrent, data.CacheSize)); err != nil {
+	if err := sse.PatchElementTempl(views.TorrPlayerStats(data.torrent, data.CacheSize)); err != nil {
 		slog.Warn("patching player stats failed", "error", err)
 	}
 }
@@ -118,7 +124,7 @@ func (a *app) handlePlayerFiles(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := datastar.NewSSE(w, r).PatchElementTempl(views.WebTorrent(data.Torrent, a.titles.pagesOf([]torrserver.Torrent{*data.Torrent}))); err != nil {
+	if err := datastar.NewSSE(w, r).PatchElementTempl(views.WebTorrent(data.torrent, a.titles.pagesOf([]torrents.Torrent{*data.torrent}))); err != nil {
 		slog.Warn("patching torrent files failed", "error", err)
 	}
 }
@@ -180,11 +186,12 @@ func (a *app) handleBrowserPlaylist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	origin := strings.TrimRight(base.String(), "/") + "/"
-	playlist := torrserver.GenerateM3UPlaylist(data.Torrent.DisplayName(), data.Torrent.FileStats, func(f torrserver.FileStat) string {
+	torrent := torrserver.ToTorrent(*data.Torrent)
+	playlist := torrents.GenerateM3UPlaylist(torrent.DisplayName(), torrent.Files, func(f torrents.File) string {
 		if data.Kind == "hls" {
-			return fmt.Sprintf("%sgst/%s/master.m3u8?index=%d", origin, data.Torrent.Hash, f.ID)
+			return fmt.Sprintf("%sgst/%s/master.m3u8?index=%d", origin, torrent.Hash, f.Number)
 		}
-		return fmt.Sprintf("%sstream?link=%s&index=%d&play", origin, data.Torrent.Hash, f.ID)
+		return fmt.Sprintf("%sstream?link=%s&index=%d&play", origin, torrent.Hash, f.Number)
 	})
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Set("Cache-Control", "no-store")

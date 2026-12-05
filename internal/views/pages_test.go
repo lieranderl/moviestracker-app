@@ -13,6 +13,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
 	"github.com/lieranderl/moviestracker-app/internal/jacred"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 
@@ -94,8 +95,8 @@ func allPages() map[string]templ.Component {
 		{ID: 1, Title: "Cosmic Horizons", MediaType: "movie", TrailerKey: "abc123", ImdbID: "tt1234567", VoteAverage: 8.1, VoteCount: 1500},
 		{ID: 2, Title: "Cyberpunk Legacy", MediaType: "tv", VoteAverage: 7.2},
 	}
-	torrents := []torrserver.Torrent{
-		{Hash: "hash1", Title: hostileName, FileStats: []torrserver.FileStat{{ID: 1, Path: "movie.mkv", Length: 1 << 30}, {ID: 2, Path: "notes.txt", Length: 10}}},
+	list := []torrents.Torrent{
+		{Hash: "hash1", Title: hostileName, Files: []torrents.File{{Number: 1, Path: "movie.mkv", Size: 1 << 30}, {Number: 2, Path: "notes.txt", Size: 10}}},
 		{Hash: "hash2", Title: "No Files Yet"},
 	}
 	return map[string]templ.Component{
@@ -122,7 +123,7 @@ func allPages() map[string]templ.Component {
 			MediaItem: tmdb.MediaItem{ID: 1396, Title: hostileName, MediaType: "tv", ReleaseDate: "2008-01-20"},
 			Seasons:   []tmdb.SeasonSummary{{Number: 1}, {Number: 0}},
 		}, &tmdb.Season{Number: 1, Episodes: []tmdb.Episode{{SeasonNumber: 1, Number: 1, Name: hostileName}}}, 1),
-		"torrserver": views.TorrServer(testUser, "http://localhost:8090", "http://192.168.1.20:8095", testLinks, torrserver.EchoInfo{Version: "1.0"}, torrents, views.GStreamerSetup{}),
+		"torrserver": views.TorrServer(testUser, "http://localhost:8090", "http://192.168.1.20:8095", testLinks, torrserver.InfoOf(torrserver.EchoInfo{Version: "1.0"}), list, views.GStreamerSetup{}),
 	}
 }
 
@@ -217,7 +218,7 @@ func TestTorrServerModalsAreNativeDialogs(t *testing.T) {
 }
 
 func TestTorrentSearchLivesOutsideStreamedFragment(t *testing.T) {
-	fragment := render(t, views.TorrServerLiveFragment(nil, torrserver.EchoInfo{}, "http://a", testLinks, false))
+	fragment := render(t, views.TorrServerLiveFragment(nil, torrserver.InfoOf(torrserver.EchoInfo{}), "http://a", testLinks, false))
 	if strings.Contains(fragment, "data-bind:filter-query") {
 		t.Fatalf("search input must not be part of the streamed fragment")
 	}

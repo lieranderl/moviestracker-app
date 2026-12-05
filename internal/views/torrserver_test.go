@@ -7,24 +7,25 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
 
 // testLinks stands in for the signed share links the server makes.
 var testLinks = views.StreamLinks{
-	Direct: func(hash string, f torrserver.FileStat) string {
-		return fmt.Sprintf("/s/%s.%d/%s", hash, f.ID, torrserver.StreamFileName(hash, f))
+	Direct: func(hash string, f torrents.File) string {
+		return fmt.Sprintf("/s/%s.%d/%s", hash, f.Number, torrents.StreamFileName(hash, f))
 	},
-	HLS: func(hash string, f torrserver.FileStat) string {
-		return fmt.Sprintf("/s/%s.%d/hls/master.m3u8", hash, f.ID)
+	HLS: func(hash string, f torrents.File) string {
+		return fmt.Sprintf("/s/%s.%d/hls/master.m3u8", hash, f.Number)
 	},
 }
 
 func torrPage(t *testing.T, gst bool) string {
 	t.Helper()
-	torrents := []torrserver.Torrent{{Hash: "hash1", Title: "Movie", FileStats: []torrserver.FileStat{{ID: 1, Path: "dir/movie.mkv", Length: 1 << 30}}}}
-	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrserver.EchoInfo{Version: "1.0", GSTAvailable: gst}, torrents, views.GStreamerSetup{})))
+	list := []torrents.Torrent{{Hash: "hash1", Title: "Movie", Files: []torrents.File{{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}}}}
+	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrserver.InfoOf(torrserver.EchoInfo{Version: "1.0", GSTAvailable: gst}), list, views.GStreamerSetup{})))
 }
 
 func TestDirectAndHLSLinksAreLabelledAndKeptApart(t *testing.T) {
@@ -38,7 +39,7 @@ func TestDirectAndHLSLinksAreLabelledAndKeptApart(t *testing.T) {
 		}
 	}
 	for _, kind := range []string{"direct", "hls"} {
-		if !strings.Contains(out, "'/api/torrserver/playlist?hash=' + encodeURIComponent($activeHash) + '&kind="+kind) {
+		if !strings.Contains(out, "'/api/torrents/playlist?hash=' + encodeURIComponent($activeHash) + '&kind="+kind) {
 			t.Errorf("the player lacks the %s playlist download", kind)
 		}
 	}
@@ -74,7 +75,7 @@ func TestHLSControlsShowOnlyWithGStreamer(t *testing.T) {
 }
 
 func TestTorrentListUsesTwoColumnsOnXL(t *testing.T) {
-	out := render(t, views.TorrServerLiveFragment(nil, torrserver.EchoInfo{}, "http://a", testLinks, false))
+	out := render(t, views.TorrServerLiveFragment(nil, torrserver.InfoOf(torrserver.EchoInfo{}), "http://a", testLinks, false))
 	if !regexp.MustCompile(`id="torr-list-container" class="[^"]*xl:grid-cols-2`).MatchString(out) {
 		t.Fatalf("torrent list should render two columns on xl screens")
 	}
@@ -100,7 +101,7 @@ func TestPlayerStatsStreamOnlyWhileThePlayerIsOpen(t *testing.T) {
 		t.Errorf("player modal should hold the stats row")
 	}
 	if !strings.Contains(out, `data-effect="$playerOpen && $activeHash`) ||
-		!strings.Contains(out, `@get('/api/torrserver/player-stats?stop=1'`) {
+		!strings.Contains(out, `@get('/api/torrents/player-stats?stop=1'`) {
 		t.Errorf("the stats stream should run only while the player is open and end when it closes")
 	}
 }
@@ -157,7 +158,7 @@ func TestLiveStreamsReconnectAfterAServerRestart(t *testing.T) {
 }
 
 func TestSetupGuideExplainsHowToInstallTorrServerWhenItIsOffline(t *testing.T) {
-	out := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.EchoInfo{}, "http://127.0.0.1:8090", false)))
+	out := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.InfoOf(torrserver.EchoInfo{}), "http://127.0.0.1:8090", false)))
 	for _, want := range []string{
 		"bash ./installTorrServerMac.sh --install --gst", // macOS, GStreamer build
 		"brew install gstreamer",                         // macOS GStreamer runtime
@@ -173,7 +174,7 @@ func TestSetupGuideExplainsHowToInstallTorrServerWhenItIsOffline(t *testing.T) {
 }
 
 func TestSetupGuideSuggestsTheGStreamerBuildWhenMissing(t *testing.T) {
-	out := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.EchoInfo{Version: "MatriX.145"}, "http://nas:8090", false)))
+	out := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.InfoOf(torrserver.EchoInfo{Version: "MatriX.145"}), "http://nas:8090", false)))
 	for _, want := range []string{"GStreamer build", "--install --gst", "TorrServer-gst-windows-amd64.exe", "VLC"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no-GStreamer hint lacks %q", want)
@@ -185,7 +186,7 @@ func TestSetupGuideSuggestsTheGStreamerBuildWhenMissing(t *testing.T) {
 }
 
 func TestSetupGuideIsHiddenWhenGStreamerWorks(t *testing.T) {
-	out := render(t, views.TorrServerGuide(torrserver.EchoInfo{Version: "MatriX.145", GSTAvailable: true}, "http://nas:8090", false))
+	out := render(t, views.TorrServerGuide(torrserver.InfoOf(torrserver.EchoInfo{Version: "MatriX.145", GSTAvailable: true}), "http://nas:8090", false))
 	if strings.Contains(out, "install") || !strings.Contains(out, `id="torr-setup-guide"`) {
 		t.Errorf("want only the empty guide anchor, got:\n%s", out)
 	}
@@ -194,11 +195,11 @@ func TestSetupGuideIsHiddenWhenGStreamerWorks(t *testing.T) {
 // Cards side by side share a row height, and their titles, action buttons and
 // file rows line up however long each title is.
 func TestTorrentCardsInARowLineUp(t *testing.T) {
-	torrents := []torrserver.Torrent{
+	list := []torrents.Torrent{
 		{Hash: "a", Title: "Short"},
-		{Hash: "b", Title: "A much longer release title that wraps onto a second line", FileStats: []torrserver.FileStat{{ID: 1, Path: "v.mkv"}}},
+		{Hash: "b", Title: "A much longer release title that wraps onto a second line", Files: []torrents.File{{Number: 1, Path: "v.mkv"}}},
 	}
-	out := render(t, views.TorrServerListFragment(testLinks, torrents))
+	out := render(t, views.TorrServerListFragment(testLinks, list))
 	if regexp.MustCompile(`id="torr-list-container" class="[^"]*items-start`).MatchString(out) {
 		t.Error("list grid must stretch cards to the row height, not items-start")
 	}
@@ -218,7 +219,7 @@ func TestThePlayerNoLongerPollsFromTheBrowser(t *testing.T) {
 			t.Errorf("the TorrServer page still polls the server: %s", timer)
 		}
 	}
-	if !strings.Contains(out, "/api/torrserver/player-stats?stream=true") {
+	if !strings.Contains(out, "/api/torrents/player-stats?stream=true") {
 		t.Error("the player does not open a stats stream")
 	}
 }
@@ -335,11 +336,11 @@ func TestEachStreamKindHasItsOwnPlayButtonAndThePlayerSwitchesBetweenThem(t *tes
 
 func TestTheMacAppsTorrServerOffersGStreamerInsteadOfAnotherBuild(t *testing.T) {
 	gst := views.GStreamerSetup{Can: true, Admin: true, Pinned: "1.28.7", Size: "146 MB"}
-	guide := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.EchoInfo{Version: "MatriX.145"}, "http://127.0.0.1:18090", true)))
+	guide := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.InfoOf(torrserver.EchoInfo{Version: "MatriX.145"}), "http://127.0.0.1:18090", true)))
 	if strings.Contains(guide, "GStreamer build") || strings.Contains(guide, "brew install") {
 		t.Errorf("Moviestracker's own TorrServer is the GStreamer build: no install advice, got:\n%s", guide)
 	}
-	page := html.UnescapeString(render(t, views.TorrServer(testUser, "http://127.0.0.1:18090", "http://192.168.1.20:8095", testLinks, torrserver.EchoInfo{Version: "MatriX.145"}, nil, gst)))
+	page := html.UnescapeString(render(t, views.TorrServer(testUser, "http://127.0.0.1:18090", "http://192.168.1.20:8095", testLinks, torrserver.InfoOf(torrserver.EchoInfo{Version: "MatriX.145"}), nil, gst)))
 	if !strings.Contains(page, "Install GStreamer (146 MB)") || !strings.Contains(page, "/api/gstreamer?compact=1") {
 		t.Error("the TorrServer page should offer GStreamer, kept current by its own stream")
 	}
@@ -378,10 +379,10 @@ func TestThePlayerExplainsAStreamThisBrowserCannotPlay(t *testing.T) {
 	}
 }
 
-func torrPageWith(t *testing.T, files ...torrserver.FileStat) string {
+func torrPageWith(t *testing.T, files ...torrents.File) string {
 	t.Helper()
-	torrents := []torrserver.Torrent{{Hash: "hash1", Title: "Show", FileStats: files}}
-	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrserver.EchoInfo{Version: "1.0", GSTAvailable: true}, torrents, views.GStreamerSetup{})))
+	list := []torrents.Torrent{{Hash: "hash1", Title: "Show", Files: files}}
+	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrserver.InfoOf(torrserver.EchoInfo{Version: "1.0", GSTAvailable: true}), list, views.GStreamerSetup{})))
 }
 
 // A torrent is played from its files: the card itself has no second set of
@@ -404,16 +405,16 @@ func TestTorrentsArePlayedFromTheirFiles(t *testing.T) {
 // playlists of all files download and the browser can play them in a row.
 func TestSeveralVideosCanBePlayedInARowOrAsAPlaylist(t *testing.T) {
 	one := torrPage(t, true)
-	if strings.Contains(one, "/api/torrserver/playlist?hash=hash1&kind=direct\" download aria-label") || strings.Contains(one, `data-action="playall"`) {
+	if strings.Contains(one, "/api/torrents/playlist?hash=hash1&kind=direct\" download aria-label") || strings.Contains(one, `data-action="playall"`) {
 		t.Error("a single video offers a playlist of all files")
 	}
 	out := torrPageWith(t,
-		torrserver.FileStat{ID: 1, Path: "Show/e01.mkv", Length: 1 << 30},
-		torrserver.FileStat{ID: 2, Path: "Show/e01.srt", Length: 1 << 10},
-		torrserver.FileStat{ID: 3, Path: "Show/e02.mkv", Length: 1 << 30},
+		torrents.File{Number: 1, Path: "Show/e01.mkv", Size: 1 << 30},
+		torrents.File{Number: 2, Path: "Show/e01.srt", Size: 1 << 10},
+		torrents.File{Number: 3, Path: "Show/e02.mkv", Size: 1 << 30},
 	)
 	for _, kind := range []string{"direct", "hls"} {
-		if !strings.Contains(out, "/api/torrserver/playlist?hash=hash1&kind="+kind) {
+		if !strings.Contains(out, "/api/torrents/playlist?hash=hash1&kind="+kind) {
 			t.Errorf("no %s playlist of all files", kind)
 		}
 	}
@@ -426,7 +427,7 @@ func TestSeveralVideosCanBePlayedInARowOrAsAPlaylist(t *testing.T) {
 	}
 	for _, want := range []string{
 		"data-on:ended=", `aria-label="Next file"`,
-		"@get('/api/torrserver/queue?hash=' + encodeURIComponent($activeHash)",
+		"@get('/api/torrents/queue?hash=' + encodeURIComponent($activeHash)",
 		`id="torr-playlist"`,
 	} {
 		if !strings.Contains(out, want) {
@@ -437,13 +438,13 @@ func TestSeveralVideosCanBePlayedInARowOrAsAPlaylist(t *testing.T) {
 
 // The playlist menu lists the torrent's videos, marking the one playing.
 func TestThePlaylistMenuListsTheVideos(t *testing.T) {
-	out := html.UnescapeString(render(t, views.TorrPlaylist([]torrserver.FileStat{{ID: 1, Path: "Show/e01.mkv"}, {ID: 3, Path: "Show/e02.mkv"}})))
+	out := html.UnescapeString(render(t, views.TorrPlaylist([]torrents.File{{Number: 1, Path: "Show/e01.mkv"}, {Number: 3, Path: "Show/e02.mkv"}})))
 	for _, want := range []string{`aria-label="Playlist"`, `data-at="0"`, `data-at="1"`, "$activeFileIndex === 3", "2.", ">E02</span>", ">e02.mkv</span>"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("playlist menu lacks %q:\n%s", want, out)
 		}
 	}
-	if one := render(t, views.TorrPlaylist([]torrserver.FileStat{{ID: 1, Path: "movie.mkv"}})); strings.Contains(one, "data-at") {
+	if one := render(t, views.TorrPlaylist([]torrents.File{{Number: 1, Path: "movie.mkv"}})); strings.Contains(one, "data-at") {
 		t.Error("one video needs no playlist menu")
 	}
 }
@@ -556,9 +557,9 @@ func TestTheFileMenuOpensExternalPlayersAndCopiesLinks(t *testing.T) {
 func TestFileRowsShowTheEpisodeAndFileNameBeforeTheReleasePath(t *testing.T) {
 	const root = "Breaking.Bad.S01-S02.2160p.WEB-DL.DDP5.1.Atmos.HDR.HEVC-GROUP/"
 	out := torrPageWith(t,
-		torrserver.FileStat{ID: 1, Path: root + "Season 1/Breaking.Bad.S01E02.Cats.in.the.Bag.2160p.mkv", Length: 1 << 30},
-		torrserver.FileStat{ID: 2, Path: root + "Season 2/Серия 07.mkv", Length: 1 << 30},
-		torrserver.FileStat{ID: 3, Path: root + "Season 2/Breaking.Bad.S02.Extras.txt", Length: 1 << 10},
+		torrents.File{Number: 1, Path: root + "Season 1/Breaking.Bad.S01E02.Cats.in.the.Bag.2160p.mkv", Size: 1 << 30},
+		torrents.File{Number: 2, Path: root + "Season 2/Серия 07.mkv", Size: 1 << 30},
+		torrents.File{Number: 3, Path: root + "Season 2/Breaking.Bad.S02.Extras.txt", Size: 1 << 10},
 	)
 	rows := regexp.MustCompile(`(?s)<li class="py-2.5.*?</li>`).FindAllString(out, -1)
 	if len(rows) != 3 {
@@ -595,8 +596,8 @@ func TestFileRowsShowTheEpisodeAndFileNameBeforeTheReleasePath(t *testing.T) {
 // A release whose files share one folder needs no folder on each row.
 func TestFilesOfOneFolderShowNoFolder(t *testing.T) {
 	out := torrPageWith(t,
-		torrserver.FileStat{ID: 1, Path: "Show.S01/Show.S01E01.mkv", Length: 1 << 30},
-		torrserver.FileStat{ID: 2, Path: "Show.S01/Show.S01E02.mkv", Length: 1 << 30},
+		torrents.File{Number: 1, Path: "Show.S01/Show.S01E01.mkv", Size: 1 << 30},
+		torrents.File{Number: 2, Path: "Show.S01/Show.S01E02.mkv", Size: 1 << 30},
 	)
 	if strings.Contains(out, "Show.S01 ·") || regexp.MustCompile(`>\s*Show\.S01\s*<`).MatchString(out) {
 		t.Error("the shared release folder is repeated on each row")
@@ -605,8 +606,8 @@ func TestFilesOfOneFolderShowNoFolder(t *testing.T) {
 
 func torrPageEcho(t *testing.T, echo torrserver.EchoInfo) string {
 	t.Helper()
-	torrents := []torrserver.Torrent{{Hash: "hash1", Title: "Movie", FileStats: []torrserver.FileStat{{ID: 1, Path: "dir/movie.mkv", Length: 1 << 30}}}}
-	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, echo, torrents, views.GStreamerSetup{})))
+	list := []torrents.Torrent{{Hash: "hash1", Title: "Movie", Files: []torrents.File{{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}}}}
+	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrserver.InfoOf(echo), list, views.GStreamerSetup{})))
 }
 
 // Without HLS, Direct's help never sends people to HLS: it names VLC instead.
@@ -726,9 +727,9 @@ func TestPickingThePlayingAudioTrackKeepsTheRememberedLanguage(t *testing.T) {
 // empty peers and speeds, and the hash stays out of the text.
 func TestATorrentCardKeepsRedForRemovingAndHidesWhatIsEmpty(t *testing.T) {
 	hash := "acf60056170cf53b38411412335b9aaaaaaaaaaa"
-	idle := torrserver.Torrent{Hash: hash, Title: "Resident Evil (2026)", Stat: 5, StatString: "Torrent in db"}
-	working := torrserver.Torrent{Hash: "bb" + hash[2:], Title: "Top Gun", Stat: 3, Download: 2048, Connected: 3, TotalPeers: 9}
-	out := html.UnescapeString(render(t, views.TorrServerListFragment(testLinks, []torrserver.Torrent{idle, working})))
+	idle := torrents.Torrent{Hash: hash, Title: "Resident Evil (2026)", State: torrents.StateIdle}
+	working := torrents.Torrent{Hash: "bb" + hash[2:], Title: "Top Gun", State: torrents.StateActive, DownloadRate: 2048, Seeders: 3, TotalPeers: 9}
+	out := html.UnescapeString(render(t, views.TorrServerListFragment(testLinks, []torrents.Torrent{idle, working})))
 	card := func(h string) string {
 		c, _, _ := strings.Cut(out[strings.Index(out, `id="torr-card-`+h+`"`):], "</article>")
 		return c
@@ -781,7 +782,7 @@ func TestTheStreamKindsAreExplainedUntilDismissed(t *testing.T) {
 // On a touch screen a file's play buttons and its menu are finger-sized;
 // with a mouse they stay compact.
 func TestAFilesPlayButtonsAreFingerSizedOnTouchScreens(t *testing.T) {
-	out := html.UnescapeString(torrPageWith(t, torrserver.FileStat{ID: 1, Path: "Dune.2021.2160p.mkv", Length: 9e9}))
+	out := html.UnescapeString(torrPageWith(t, torrents.File{Number: 1, Path: "Dune.2021.2160p.mkv", Size: 9e9}))
 	for _, re := range []string{
 		`<button[^>]*data-action="play"[^>]*data-kind="direct"[^>]*>`,
 		`<button[^>]*data-action="play"[^>]*data-kind="hls"[^>]*>`,
@@ -794,5 +795,54 @@ func TestAFilesPlayButtonsAreFingerSizedOnTouchScreens(t *testing.T) {
 		if !strings.Contains(b, "btn-xs") || !strings.Contains(b, "pointer-coarse:btn-md") {
 			t.Errorf("a file's button is not finger-sized on touch screens: %s", b)
 		}
+	}
+}
+
+func TestTheTorrentsPageSpeaksOfSeedpipeWhileItIsTheEngine(t *testing.T) {
+	ctx := views.WithEngineKind(t.Context(), "seedpipe")
+	page := func(info torrents.Info) string {
+		var b strings.Builder
+		if err := views.TorrServer(testUser, "seedpipe", "", testLinks, info, nil, views.GStreamerSetup{}).Render(ctx, &b); err != nil {
+			t.Fatal(err)
+		}
+		return html.UnescapeString(b.String())
+	}
+	online := page(torrents.Info{Name: "seedpipe", Version: "0.2.0", HLS: torrents.Capability{Known: true}})
+	if !strings.Contains(online, ">0.2.0<") {
+		t.Error("the status line lacks seedpipe's version")
+	}
+	offline := page(torrents.Info{Name: "seedpipe"})
+	if !strings.Contains(offline, "seedpipe does not answer yet. Check it in Settings → Sources.") {
+		t.Error("an offline seedpipe should point to Sources")
+	}
+	for name, out := range map[string]string{"online": online, "offline": offline} {
+		// HLS parts stay hidden: seedpipe never turns $gst on.
+		if !strings.Contains(out, "gst: false") {
+			t.Errorf("%s seedpipe page turns HLS on", name)
+		}
+		for _, gone := range []string{"Set up TorrServer", "Couldn't check GStreamer", "GStreamer v", "GStreamer Inactive", "TorrServer address", "In-browser HLS streaming"} {
+			if strings.Contains(out, gone) {
+				t.Errorf("%s seedpipe page shows %q", name, gone)
+			}
+		}
+	}
+}
+
+func TestLivePatchesFollowAnEngineSwitchMidStream(t *testing.T) {
+	kind := "torrserver"
+	ctx := views.WithEngineKindOf(t.Context(), func() string { return kind })
+	patch := func() string {
+		var b strings.Builder
+		if err := views.TorrServerLiveFragment(nil, torrents.Info{Name: "seedpipe", Version: "0.2.0"}, "seedpipe", testLinks, false).Render(ctx, &b); err != nil {
+			t.Fatal(err)
+		}
+		return html.UnescapeString(b.String())
+	}
+	if !strings.Contains(patch(), "Couldn't check GStreamer") {
+		t.Fatal("TorrServer's patch lacks its GStreamer status")
+	}
+	kind = "seedpipe" // an admin switches engines while the page streams
+	if out := patch(); strings.Contains(out, "GStreamer") || strings.Contains(out, "Set up TorrServer") {
+		t.Error("a patch after the switch still speaks of TorrServer")
 	}
 }

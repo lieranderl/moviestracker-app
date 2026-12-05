@@ -11,6 +11,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/live"
 	"github.com/lieranderl/moviestracker-app/internal/sources"
 	"github.com/lieranderl/moviestracker-app/internal/stats"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 
@@ -34,13 +35,13 @@ const sparkSamples = 60
 
 // torrentsState is the torrent list with its recent total speeds.
 type torrentsState struct {
-	List     []torrserver.Torrent
+	List     []torrents.Torrent
 	Down, Up []float64 // total download/upload speed per poll, oldest first
 }
 
 // playerState is what the player's stats row shows.
 type playerState struct {
-	Stats     *torrserver.Torrent
+	Stats     *torrents.Torrent
 	CacheSize int64
 }
 
@@ -53,19 +54,20 @@ func playerTopic(hash string, gst bool) string {
 	return topic
 }
 
-// liveTopic resolves live topics to their pollers. Each reads the TorrServer
-// in use at the time of the poll, so switching engines needs no restart.
+// liveTopic resolves live topics to their pollers. Each reads the engine in
+// use at the time of the poll, so switching engines needs no restart. The
+// engine topic holds torrents.Info.
 func (s *Server) liveTopic(every LivePolling) live.Source {
 	return func(topic string) (live.Poller, bool) {
 		switch topic {
 		case topicEngine:
 			return live.Poller{Interval: every.Engine, Fetch: func(ctx context.Context) (any, error) {
-				return s.torrServer.Client().Echo(ctx)
+				return s.torrentEngine().Info(ctx)
 			}}, true
 		case topicTorrents:
 			down, up := stats.NewHistory(sparkSamples), stats.NewHistory(sparkSamples)
 			return live.Poller{Interval: every.Torrents, Fetch: func(ctx context.Context) (any, error) {
-				list, err := s.torrServer.Client().ListTorrents(ctx)
+				list, err := s.torrentEngine().List(ctx)
 				if err != nil {
 					return nil, err
 				}
@@ -101,16 +103,16 @@ func (s *Server) liveTopic(every LivePolling) live.Source {
 			return live.Poller{}, false
 		}
 		return live.Poller{Interval: every.Player, Fetch: func(ctx context.Context) (any, error) {
-			client := s.torrServer.Client()
-			if gst {
+			engine := s.torrentEngine()
+			if client, ok := s.torrServerClient(); ok && gst {
 				_ = client.Heartbeat(ctx, hash) // keeps TorrServer's pipeline for this stream alive
 			}
-			stats, err := client.TorrentStats(ctx, hash)
+			stats, err := engine.Torrent(ctx, hash)
 			if err != nil {
 				return nil, err
 			}
-			cacheSize, _ := client.CacheSize(ctx)
-			return playerState{Stats: stats, CacheSize: cacheSize}, nil
+			cacheSize, _ := engine.CacheSize(ctx)
+			return playerState{Stats: &stats, CacheSize: cacheSize}, nil
 		}}, true
 	}
 }
@@ -176,7 +178,7 @@ func (s *Server) streamPlayerStats(w http.ResponseWriter, r *http.Request, hash 
 		if probe == nil && time.Since(probedAt) > probeRetry {
 			probedAt = time.Now()
 			probeCtx, probeCancel := context.WithTimeout(ctx, 10*time.Second)
-			probe, _ = s.torrServer.Client().Probe(probeCtx, hash, index)
+			probe, _ = s.probe(probeCtx, hash, index)
 			probeCancel()
 		}
 		var output *torrserver.HLSOutput

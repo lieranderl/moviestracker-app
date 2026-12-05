@@ -10,21 +10,22 @@ import (
 // settingsNavItem is one entry of the settings menu.
 type settingsNavItem struct {
 	ID, Title, Icon string
+	TorrServer      bool // only while TorrServer is the engine
 }
 
 var settingsNav = []settingsNavItem{
-	{"sources", "Sources", "plug"},
-	{"engine", "Torrent engine", "cpu"},
-	{"streaming", "Streaming", "monitor-play"},
-	{"storage", "Storage", "hard-drive"},
-	{"network", "Network", "network"},
-	{"sharing", "Other devices", "cast"},
-	{"https", "HTTPS", "lock"},
-	{"apps", "Other apps", "tv"},
-	{"gstreamer", "GStreamer", "film"},
-	{"users", "Users", "users"},
-	{"security", "Security", "shield"},
-	{"updates", "Updates", "circle-arrow-up"},
+	{"sources", "Sources", "plug", false},
+	{"engine", "Torrent engine", "cpu", true},
+	{"streaming", "Streaming", "monitor-play", true},
+	{"storage", "Storage", "hard-drive", true},
+	{"network", "Network", "network", true},
+	{"sharing", "Other devices", "cast", true},
+	{"https", "HTTPS", "lock", true},
+	{"apps", "Other apps", "tv", true},
+	{"gstreamer", "GStreamer", "film", true},
+	{"users", "Users", "users", false},
+	{"security", "Security", "shield", false},
+	{"updates", "Updates", "circle-arrow-up", false},
 }
 
 // settingsShell is the settings layout: the menu and the active page.
@@ -36,12 +37,14 @@ templ settingsShell(user *auth.User, active, title string) {
 				<p class="text-xs font-semibold uppercase tracking-[0.2em] text-primary mb-3">{ tr(ctx, "Settings") }</p>
 				<ul class="menu menu-sm lg:menu-md bg-base-200/60 rounded-box w-full border border-base-content/10">
 					for _, item := range settingsNav {
-						<li>
-							<a href={ templ.SafeURL("/settings/" + item.ID) } class={ templ.KV("menu-active", item.ID == active) } aria-current?={ item.ID == active }>
-								@Icon(item.Icon, "size-4")
-								{ tr(ctx, item.Title) }
-							</a>
-						</li>
+						if !item.TorrServer || torrServerInUse(ctx) {
+							<li>
+								<a href={ templ.SafeURL("/settings/" + item.ID) } class={ templ.KV("menu-active", item.ID == active) } aria-current?={ item.ID == active }>
+									@Icon(item.Icon, "size-4")
+									{ tr(ctx, item.Title) }
+								</a>
+							</li>
+						}
 					}
 				</ul>
 			</nav>

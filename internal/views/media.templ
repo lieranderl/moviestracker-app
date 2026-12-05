@@ -9,7 +9,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/auth"
 	"github.com/lieranderl/moviestracker-app/internal/jacred"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"fmt"
 	"strings"
 )
@@ -478,7 +478,7 @@ templ sourcesSection(mediaType string, item tmdb.MediaItem, seasons []tmdb.Seaso
 			if siteOf(ctx).Cloud {
 				<div id="ts-source-selector" data-init="@get('/api/ts/selector', {filterSignals: {include: /^$/}})"></div>
 			} else {
-				<div data-init="@get('/api/torrserver/status')">
+				<div data-init="@get('/api/torrents/status')">
 					@TorrServerStatus(false, "", "")
 				</div>
 			}
@@ -605,19 +605,19 @@ templ searchFilters(search string) {
 	</div>
 }
 
-// TorrServerStatus is patched by /api/torrserver/status. version == "" and
+// TorrServerStatus is patched by /api/torrents/status. version == "" and
 // !online renders the pending state.
 templ TorrServerStatus(online bool, version, endpoint string) {
-	<a id="torrserver-status" href="/torrserver" class="badge badge-lg gap-2 shrink-0 whitespace-nowrap bg-base-200 border-base-content/10 hover:border-primary" title={ endpoint }>
+	<a id="torrserver-status" href="/torrents" class="badge badge-lg gap-2 shrink-0 whitespace-nowrap bg-base-200 border-base-content/10 hover:border-primary" title={ endpoint }>
 		if online {
 			<span class="status status-success" aria-hidden="true"></span>
-			TorrServer { version }
+			{ engineName(ctx) } { version }
 		} else if endpoint != "" {
 			<span class="status status-error" aria-hidden="true"></span>
-			{ tr(ctx, "TorrServer Offline") }
+			{ aboutEngine(ctx, "TorrServer Offline", "%s offline") }
 		} else {
 			<span class="loading loading-ring loading-xs" aria-hidden="true"></span>
-			{ tr(ctx, "Checking TorrServer…") }
+			{ aboutEngine(ctx, "Checking TorrServer…", "Checking %s…") }
 		}
 	</a>
 }
@@ -990,7 +990,7 @@ templ torrentRow(gen string, i int, r jacred.Result) {
 				if siteOf(ctx).Cloud {
 					<span class="truncate max-w-32" data-text={ "$_tsSelectedName ? " + sendLabel(ctx) + " : 'TorrServer'" }>TorrServer</span>
 				} else {
-					<span>TorrServer</span>
+					<span>{ engineName(ctx) }</span>
 				}
 			</button>
 			@comparePick(gen, i, r)
@@ -1016,7 +1016,7 @@ templ TorrActivity(hash, title string) {
 				<p class="font-semibold truncate">{ title }</p>
 				@TorrActivityStats(nil)
 			</div>
-			<a href="/torrserver" class="btn btn-sm btn-primary gap-1.5">
+			<a href="/torrents" class="btn btn-sm btn-primary gap-1.5">
 				@Icon("tv-minimal-play", "size-4")
 				{ tr(ctx, "Open player") }
 			</a>
@@ -1026,10 +1026,10 @@ templ TorrActivity(hash, title string) {
 
 // TorrentStatsURL streams live stats for one torrent.
 func TorrentStatsURL(hash string) string {
-	return "/api/torrserver/torrent-stats?hash=" + hash + "&stream=true"
+	return "/api/torrents/torrent-stats?hash=" + hash + "&stream=true"
 }
 
-templ TorrActivityStats(t *torrserver.Torrent) {
+templ TorrActivityStats(t *torrents.Torrent) {
 	<div id="torr-activity-stats" class="text-xs text-base-content/70 flex flex-wrap items-center gap-x-4 gap-y-1">
 		if t == nil {
 			<span class="inline-flex items-center gap-2">
@@ -1046,10 +1046,10 @@ templ TorrActivityStats(t *torrserver.Torrent) {
 				@Icon("arrow-down", "size-3.5")
 				{ t.FormattedDownloadSpeed() }
 			</span>
-			if t.TorrentSize > 0 {
+			if t.Size > 0 {
 				<span class="inline-flex items-center gap-2 grow min-w-40 max-w-80">
-					<progress class="progress progress-primary w-full" value={ fmt.Sprint(t.LoadedSize) } max={ fmt.Sprint(t.TorrentSize) }></progress>
-					<span class="font-mono whitespace-nowrap">{ torrserver.FormatBytes(t.LoadedSize) } / { t.FormattedSize() }</span>
+					<progress class="progress progress-primary w-full" value={ fmt.Sprint(t.Loaded) } max={ fmt.Sprint(t.Size) }></progress>
+					<span class="font-mono whitespace-nowrap">{ torrents.FormatBytes(t.Loaded) } / { t.FormattedSize() }</span>
 				</span>
 			}
 		}

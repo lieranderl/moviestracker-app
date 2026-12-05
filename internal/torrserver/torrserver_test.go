@@ -228,109 +228,7 @@ func TestTorrServerClient_Probe(t *testing.T) {
 	}
 }
 
-func TestTorrServerHelpers(t *testing.T) {
-	if torrserver.FormatBytes(0) != "0 B" {
-		t.Errorf("expected 0 B, got %s", torrserver.FormatBytes(0))
-	}
-	if !strings.Contains(torrserver.FormatBytes(1048576), "1.00 MB") {
-		t.Errorf("expected 1.00 MB, got %s", torrserver.FormatBytes(1048576))
-	}
-
-	if !torrserver.IsVideoFile("test.mkv") || !torrserver.IsVideoFile("movie.mp4") {
-		t.Errorf("expected video files to be recognized")
-	}
-	if torrserver.IsVideoFile("image.jpg") || torrserver.IsVideoFile("sub.srt") {
-		t.Errorf("expected non-video files to not be recognized")
-	}
-
-	files := []torrserver.FileStat{
-		{ID: 1, Path: "sample.mkv", Length: 100},
-		{ID: 2, Path: "movie.mkv", Length: 5000},
-		{ID: 3, Path: "sub.srt", Length: 10},
-	}
-	torr := torrserver.Torrent{
-		Hash:       "abc123hash",
-		Title:      "Dune Part Two",
-		Connected:  15,
-		TotalPeers: 50,
-		Download:   5242880,
-		Upload:     131072,
-		FileStats:  files,
-	}
-
-	if torr.FormattedPeers() != "15 / 50" {
-		t.Errorf("expected '15 / 50', got %q", torr.FormattedPeers())
-	}
-	if torr.FormattedDownloadSpeed() != "5.00 MB/s" {
-		t.Errorf("expected '5.00 MB/s', got %q", torr.FormattedDownloadSpeed())
-	}
-	if torr.FormattedUploadSpeed() != "128.00 KB/s" {
-		t.Errorf("expected '128.00 KB/s', got %q", torr.FormattedUploadSpeed())
-	}
-	if !strings.HasPrefix(torr.MagnetLink(), "magnet:?xt=urn:btih:abc123hash") {
-		t.Errorf("expected valid magnet link, got %q", torr.MagnetLink())
-	}
-	vFiles := torr.VideoFiles()
-	if len(vFiles) != 2 {
-		t.Errorf("expected 2 video files, got %d", len(vFiles))
-	}
-
-	// Test zero values
-	emptyTorr := torrserver.Torrent{}
-	if emptyTorr.FormattedPeers() != "0" {
-		t.Errorf("expected '0', got %q", emptyTorr.FormattedPeers())
-	}
-	if emptyTorr.FormattedDownloadSpeed() != "0 B/s" {
-		t.Errorf("expected '0 B/s', got %q", emptyTorr.FormattedDownloadSpeed())
-	}
-	if emptyTorr.FormattedUploadSpeed() != "0 B/s" {
-		t.Errorf("expected '0 B/s', got %q", emptyTorr.FormattedUploadSpeed())
-	}
-	if emptyTorr.MagnetLink() != "" {
-		t.Errorf("expected empty magnet link, got %q", emptyTorr.MagnetLink())
-	}
-}
-
 func TestTorrServerDisplayNameAndDataEnrichment(t *testing.T) {
-	// Test DisplayName and MagnetLink fallbacks
-	t1 := torrserver.Torrent{
-		Hash:  "fc6ff111339de219fec8631c1aa1df472739ffb2",
-		Title: "Custom Title",
-		Name:  "Lanterns.S01",
-	}
-	if t1.DisplayName() != "Custom Title" {
-		t.Errorf("expected 'Custom Title', got %q", t1.DisplayName())
-	}
-
-	t2 := torrserver.Torrent{
-		Hash: "fc6ff111339de219fec8631c1aa1df472739ffb2",
-		Name: "Lanterns.S01",
-	}
-	if t2.DisplayName() != "Lanterns.S01" {
-		t.Errorf("expected 'Lanterns.S01', got %q", t2.DisplayName())
-	}
-	if !strings.Contains(t2.MagnetLink(), "dn=Lanterns.S01") {
-		t.Errorf("expected magnet link to contain dn=Lanterns.S01, got %q", t2.MagnetLink())
-	}
-
-	t3 := torrserver.Torrent{
-		Hash: "fc6ff111339de219fec8631c1aa1df472739ffb2",
-	}
-	if t3.DisplayName() != "fc6ff111339de219fec8631c1aa1df472739ffb2" {
-		t.Errorf("expected hash as fallback, got %q", t3.DisplayName())
-	}
-
-	d := torrserver.TorrentDetails{
-		Hash: "fc6ff111339de219fec8631c1aa1df472739ffb2",
-		Name: "Lanterns.S01",
-	}
-	if d.DisplayName() != "Lanterns.S01" {
-		t.Errorf("expected 'Lanterns.S01', got %q", d.DisplayName())
-	}
-	if !strings.Contains(d.MagnetLink(), "dn=Lanterns.S01") {
-		t.Errorf("expected details magnet link to contain dn=Lanterns.S01, got %q", d.MagnetLink())
-	}
-
 	// Test Data JSON decoding for dropped torrents in ListTorrents
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -354,8 +252,8 @@ func TestTorrServerDisplayNameAndDataEnrichment(t *testing.T) {
 	if len(list) != 1 {
 		t.Fatalf("expected 1 torrent, got %d", len(list))
 	}
-	if list[0].DisplayName() != "Lanterns.S01" {
-		t.Errorf("expected display name 'Lanterns.S01', got %q", list[0].DisplayName())
+	if got := torrserver.ToTorrent(list[0]).DisplayName(); got != "Lanterns.S01" {
+		t.Errorf("expected display name 'Lanterns.S01', got %q", got)
 	}
 	if len(list[0].FileStats) != 1 || list[0].FileStats[0].Path != "Lanterns.S01E01.mkv" {
 		t.Errorf("expected file Lanterns.S01E01.mkv parsed from data, got %+v", list[0].FileStats)
@@ -391,13 +289,13 @@ func TestListingTorrentsLeavesIdleTorrentsFreeToDisconnect(t *testing.T) {
 	if len(list) != 2 {
 		t.Fatalf("got %d torrents, want 2", len(list))
 	}
-	w := list[0]
+	w := torrserver.ToTorrent(list[0])
 	if w.FormattedDownloadSpeed() != "4.00 MB/s" || w.FormattedUploadSpeed() != "64.00 KB/s" || w.FormattedPeers() != "8 / 40" {
 		t.Errorf("live stats = %s down, %s up, %s peers; want 4.00 MB/s, 64.00 KB/s, 8 / 40",
 			w.FormattedDownloadSpeed(), w.FormattedUploadSpeed(), w.FormattedPeers())
 	}
-	if len(w.FileStats) != 1 || w.FileStats[0].Path != "movie.mkv" {
-		t.Errorf("files = %+v, want movie.mkv from the list", w.FileStats)
+	if len(w.Files) != 1 || w.Files[0].Path != "movie.mkv" {
+		t.Errorf("files = %+v, want movie.mkv from the list", w.Files)
 	}
 }
 
@@ -421,8 +319,8 @@ func TestWatchingOneTorrentsStatsDoesNotWakeIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TorrentStats(): %v", err)
 	}
-	if stats.Title != "Dune" || stats.FormattedPeers() != "5 / 30" || stats.FormattedDownloadSpeed() != "545.27 KB/s" {
-		t.Errorf("stats = %q, %s peers, %s; want Dune, 5 / 30, 545.27 KB/s", stats.Title, stats.FormattedPeers(), stats.FormattedDownloadSpeed())
+	if got := torrserver.ToTorrent(*stats); got.Title != "Dune" || got.FormattedPeers() != "5 / 30" || got.FormattedDownloadSpeed() != "545.27 KB/s" {
+		t.Errorf("stats = %q, %s peers, %s; want Dune, 5 / 30, 545.27 KB/s", got.Title, got.FormattedPeers(), got.FormattedDownloadSpeed())
 	}
 	if _, err := client.TorrentStats(context.Background(), "cccc"); !errors.Is(err, torrserver.ErrTorrentNotFound) {
 		t.Errorf("TorrentStats(unknown) error = %v, want ErrTorrentNotFound", err)
@@ -662,28 +560,5 @@ func TestEchoTellsAnHLSCheckThatFailedFromATorrServerThatCannotConvert(t *testin
 				t.Errorf("available=%v known=%v, want %v %v", info.GSTAvailable, info.GSTKnown, c.available, c.known)
 			}
 		})
-	}
-}
-
-// A torrent TorrServer keeps but is not running is idle, said plainly; only
-// one preloading or working (or moving data) is active.
-func TestATorrentSaysPlainlyWhetherItIsIdleOrActive(t *testing.T) {
-	for _, c := range []struct {
-		t      torrserver.Torrent
-		label  string
-		active bool
-	}{
-		{torrserver.Torrent{Stat: 5, StatString: "Torrent in db"}, "Idle · saved", false},
-		{torrserver.Torrent{Stat: 3}, "Working", true},
-		{torrserver.Torrent{Stat: 2}, "Preload", true},
-		{torrserver.Torrent{Stat: 4, Download: 1024}, "Closed", true},
-		{torrserver.Torrent{Stat: 4}, "Closed", false},
-	} {
-		if got := c.t.StatusLabel(); got != c.label {
-			t.Errorf("stat %d label = %q, want %q", c.t.Stat, got, c.label)
-		}
-		if got := c.t.Active(); got != c.active {
-			t.Errorf("stat %d (down %v) active = %t, want %t", c.t.Stat, c.t.Download, got, c.active)
-		}
 	}
 }

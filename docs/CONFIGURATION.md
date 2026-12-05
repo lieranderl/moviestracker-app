@@ -20,7 +20,7 @@ for running it from source, on a server, or in a container.
 | `/movie/{id}`, `/tv/{id}` | signed in | Title pages: hero, credits, seasons & episodes (TV), JacRed sources (quality and HDR picked before searching; tracker and voice filters), trailers, recommendations |
 | `/person/{id}` | signed in | Biography, known-for rail, movie/TV filmography |
 | `/search?q=` | signed in | Live multi-search across movies, TV and people; trending discovery when blank |
-| `/torrserver` | signed in | TorrServer torrent manager and player (in the web app, once the picked TorrServer answers, the page opens on its torrents under a one-line bar; its Servers and Settings buttons unfold the server list, connection details and settings; Direct or HLS per file, Play all and a playlist for torrents of several videos); Add Torrents takes magnet, http(s) `.torrent` and `torrs://` links, info-hashes and `.torrent` files |
+| `/torrents` | signed in | TorrServer torrent manager and player (in the web app, once the picked TorrServer answers, the page opens on its torrents under a one-line bar; its Servers and Settings buttons unfold the server list, connection details and settings; Direct or HLS per file, Play all and a playlist for torrents of several videos); Add Torrents takes magnet, http(s) `.torrent` and `torrs://` links, info-hashes and `.torrent` files |
 | `/s/<token>/…` | anyone with the link | Signed 7-day stream links for VLC, TVs and `.m3u` playlists; one file each |
 
 `/` sends signed-in users to `/movies` and everyone else to `/login`.
@@ -46,6 +46,9 @@ Everything is set in the browser under Settings → Sources and kept in the data
 | `MT_GSTREAMER_SCRIPT` | *(empty)* | macOS: the GStreamer install script for development runs; the app uses the one in its bundle |
 | `TMDB_API_KEY`, `JACRED_URL`, `JACRED_APIKEY`, `IMDB_SERVICE_URL`, `TORRSERVER_URL` | *(empty)* | Override the matching Sources setting and make it read-only |
 | `TORRSERVER_USER`, `TORRSERVER_PASSWORD` | *(empty)* | Login for an existing TorrServer started with `--httpauth` (also settable in Sources) |
+| `MT_ENGINE` | *(empty)* | `torrserver` or `seedpipe`: fixes the torrent engine (otherwise chosen in Sources, even when `TORRSERVER_URL` or `SEEDPIPE_URL` fixes an address; TorrServer until then) |
+| `MT_SEEDPIPE_BIN` | *(empty)* | seedpipe program for managed mode; otherwise `seedpipe` (`seedpipe.exe` on Windows) next to Moviestracker or `<data dir>/seedpipe/bin/seedpipe` |
+| `SEEDPIPE_URL`, `SEEDPIPE_TOKEN` | *(empty)* | An existing seedpipe and its token; fixes the seedpipe address in Sources, where **Use seedpipe** still switches to it. A seedpipe on another machine must run with `--lan-control` and a `--token` |
 | `TRUSTED_PROXY_CIDRS` | *(empty)* | Comma-separated trusted reverse proxy CIDRs (e.g. `127.0.0.1/32`) |
 
 ## External services
@@ -68,14 +71,15 @@ The image (`ghcr.io/lieranderl/moviestracker`, linux/amd64 and linux/arm64) is h
 - **Setup:** a browser reaching the container through Docker's network is never "this machine", so the first account needs the setup code from `docker compose logs moviestracker`.
 - **Links for TVs:** the image sets `MT_LAN_ADDRESS=off`, because the container's own address is not one other devices can reach; set it to the host's address if you open Moviestracker as `localhost`.
 - **External TorrServer:** `TORRSERVER_URL` (with `TORRSERVER_USER` and `TORRSERVER_PASSWORD` if it uses `--httpauth`) or Settings → Sources; the bundled one then does not run.
-- **Licences:** `/usr/share/doc/moviestracker/` holds Moviestracker's AGPL-3.0 licence and NOTICE, TorrServer's GPL-3.0 licence and source link, and `GSTREAMER.txt`; every Debian package's licence is in `/usr/share/doc/<package>/copyright`.
+- **seedpipe:** the image also holds seedpipe (pinned in `scripts/seedpipe.lock`). Choose it in Settings → Sources, or set `MT_ENGINE=seedpipe`; Moviestracker then runs it on `127.0.0.1` with its own token and state in `/data/seedpipe`, and TorrServer does not run. `SEEDPIPE_URL` and `SEEDPIPE_TOKEN` use an existing seedpipe instead. GStreamer, HTTPS and Other apps belong to TorrServer and are not offered with seedpipe; Lampa connects to seedpipe with seedpipe's own plugin.
+- **Licences:** `/usr/share/doc/moviestracker/` holds Moviestracker's AGPL-3.0 licence and NOTICE, TorrServer's GPL-3.0 licence and source link, seedpipe's Apache-2.0 licence, NOTICE and third-party licences, and `GSTREAMER.txt`; every Debian package's licence is in `/usr/share/doc/<package>/copyright`.
 
 `make docker-build` builds it locally (with Docker, or Apple's `container` CLI; `make container-run` runs it that way), and `make docker-smoke` runs `scripts/ci/docker-e2e.sh`, the end-to-end test CI runs.
 
 ## Building releases
 
-`make dmg VERSION=v0.1.0` builds the Mac app and its DMG (`scripts/macapp.sh`): universal `moviestracker-server` and `torrserver` joined with `lipo`, the Swift menu bar app from `macos/Moviestracker/main.swift` (Command Line Tools are enough), icons drawn from Lucide's clapperboard by `macos/icon.swift`, all signed ad hoc. Each TorrServer build is downloaded and checked against the SHA-256 in `scripts/torrserver.lock`; its GPL-3.0 license and source link travel with it.
+`make dmg VERSION=v0.1.0` builds the Mac app and its DMG (`scripts/macapp.sh`): universal `moviestracker-server` and `torrserver` joined with `lipo`, the Swift menu bar app from `macos/Moviestracker/main.swift` (Command Line Tools are enough), icons drawn from Lucide's clapperboard by `macos/icon.swift`, all signed ad hoc. Each TorrServer build is downloaded and checked against the SHA-256 in `scripts/torrserver.lock`; its GPL-3.0 license and source link travel with it. seedpipe's universal build is checked against `scripts/seedpipe.lock` (`scripts/fetch-seedpipe.sh`) and ships with its licences.
 
-`make winapp VERSION=v0.1.0` builds the Windows installer (`scripts/winapp.sh`, in Git Bash on Windows): `moviestracker-server.exe`, the tray app `Moviestracker.exe` from `cmd/tray` (Go, [fyne.io/systray](https://github.com/fyne-io/systray); its portable part is `internal/tray`), and TorrServer's `TorrServer-gst-windows-amd64.exe`, which carries GStreamer inside. [Inno Setup 7](https://jrsoftware.org/isinfo.php) packs them with `packaging/windows/moviestracker.iss` into `Moviestracker-Setup-<version>-x64.exe`, a per-user install without administrator rights. The programs build anywhere (`GOOS=windows`); only the installer needs Windows. `scripts/windows-icon.sh` redraws the tray and program icon, `cmd/tray/moviestracker.ico`, on a Mac.
+`make winapp VERSION=v0.1.0` builds the Windows installer (`scripts/winapp.sh`, in Git Bash on Windows): `moviestracker-server.exe`, the tray app `Moviestracker.exe` from `cmd/tray` (Go, [fyne.io/systray](https://github.com/fyne-io/systray); its portable part is `internal/tray`), TorrServer's `TorrServer-gst-windows-amd64.exe`, which carries GStreamer inside, and `seedpipe.exe` with its licences. [Inno Setup 7](https://jrsoftware.org/isinfo.php) packs them with `packaging/windows/moviestracker.iss` into `Moviestracker-Setup-<version>-x64.exe`, a per-user install without administrator rights. The programs build anywhere (`GOOS=windows`); only the installer needs Windows. `scripts/windows-icon.sh` redraws the tray and program icon, `cmd/tray/moviestracker.ico`, on a Mac.
 
 Official releases are built by GitHub Actions when a version tag is pushed; see [MAINTAINING.md](MAINTAINING.md).

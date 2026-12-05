@@ -146,7 +146,7 @@ func sessionCookieFrom(rr *httptest.ResponseRecorder) *http.Cookie {
 
 func TestAFreshInstallSendsEveryPageToSetup(t *testing.T) {
 	l := newLocal(t, nil)
-	for _, path := range []string{"/", "/movies", "/login", "/torrserver", "/settings/sources"} {
+	for _, path := range []string{"/", "/movies", "/login", "/torrents", "/settings/sources"} {
 		rr := l.do(t, httptest.NewRequest(http.MethodGet, path, nil), nil)
 		if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/setup" {
 			t.Errorf("GET %s = %d → %q, want 303 → /setup", path, rr.Code, rr.Header().Get("Location"))
@@ -404,7 +404,7 @@ func TestTheTorrServerAddressIsCheckedBeforeItIsUsed(t *testing.T) {
 	if got := l.store.State().TorrServer.URL; got != fakeTorrServer.URL || !strings.Contains(rr.Body.String(), "MatriX.145") {
 		t.Fatalf("working TorrServer not saved (%q):\n%s", got, rr.Body.String())
 	}
-	status := l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrserver/status", nil), admin)
+	status := l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/status", nil), admin)
 	if !strings.Contains(status.Body.String(), "MatriX.145") {
 		t.Errorf("TorrServer status after switching does not use the new address:\n%s", status.Body.String())
 	}
@@ -463,7 +463,7 @@ func TestTheStreamProxyReachesAnEngineThatRequiresCredentials(t *testing.T) {
 	}
 	l := newLocal(t, withAdmin(t), func(c *handlers.Config) { c.TorrServer = mgr })
 
-	rr := l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrserver/stream/stream/movie.mkv?link="+duneHash+"&index=1&play", nil), l.admin(t))
+	rr := l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/stream/stream/movie.mkv?link="+duneHash+"&index=1&play", nil), l.admin(t))
 	if rr.Code != http.StatusOK || rr.Body.String() != "video bytes" {
 		t.Fatalf("proxied stream = %d %q, want 200 with the engine's bytes", rr.Code, rr.Body.String())
 	}

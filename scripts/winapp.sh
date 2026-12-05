@@ -61,6 +61,14 @@ else
   TS_TARGET=windows/amd64 "$root/scripts/fetch-torrserver.sh" "$stage/torrserver.exe"
   "$root/scripts/fetch-torrserver.sh" --license "$stage/licenses/TorrServer-LICENSE.txt"
 fi
+if [ -n "${SEEDPIPE_FROM:-}" ]; then
+  install -m 0755 "$SEEDPIPE_FROM/seedpipe.exe" "$stage/seedpipe.exe"
+  install -m 0644 "$SEEDPIPE_FROM/LICENSE" "$stage/licenses/seedpipe-LICENSE"
+  install -m 0644 "$SEEDPIPE_FROM/NOTICE" "$stage/licenses/seedpipe-NOTICE"
+  install -m 0644 "$SEEDPIPE_FROM/THIRD-PARTY-LICENSES.txt" "$stage/licenses/seedpipe-THIRD-PARTY-LICENSES.txt"
+else
+  SP_TARGET=windows/amd64 "$root/scripts/fetch-seedpipe.sh" "$stage/seedpipe.exe" "$stage/licenses"
+fi
 install -m 0644 "$root/LICENSE" "$stage/LICENSE.txt"
 install -m 0644 "$root/NOTICE" "$stage/NOTICE.txt"
 cat > "$stage/licenses/TorrServer-SOURCE.txt" <<SOURCE

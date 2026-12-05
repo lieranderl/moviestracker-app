@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
@@ -50,9 +51,17 @@ if (b) (navigator.clipboard ? navigator.clipboard.writeText(b.dataset.copy) : Pr
 // own as soon as TorrServer answers.
 // canInstallGStreamer means Moviestracker runs the GStreamer build itself
 // and offers GStreamer in its own card, so no other build is suggested.
-templ TorrServerGuide(echo torrserver.EchoInfo, engine string, canInstallGStreamer bool) {
+templ TorrServerGuide(info torrents.Info, engine string, canInstallGStreamer bool) {
+	{{ echo := torrserver.EchoOf(info) }}
 	<div id="torr-setup-guide" data-on:click={ copyCommand(ctx) }>
-		if echo.Version == "" {
+		if !torrServerInUse(ctx) {
+			if !info.Online() {
+				<div role="alert" class="alert alert-soft alert-warning text-sm">
+					@Icon("plug", "size-5")
+					<span>{ trf(ctx, "%s does not answer yet. Check it in Settings → Sources.", engineName(ctx)) }</span>
+				</div>
+			}
+		} else if echo.Version == "" {
 			<section class="card bg-base-200/60 border border-warning/30 shadow-sm" aria-labelledby="torr-setup-title">
 				<div class="card-body gap-5 p-6 sm:p-8">
 					<header class="space-y-2">

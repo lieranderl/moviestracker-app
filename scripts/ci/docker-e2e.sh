@@ -85,8 +85,12 @@ if [ -z "${IMAGE:-}" ]; then
   docker history --no-trunc "$image" | grep "$key" >/dev/null && fail "the image history holds the shared TMDB key"
 fi
 
+step "The image carries the pinned seedpipe"
+[ "$(docker run --rm --entrypoint /usr/local/bin/seedpipe "$image" --version | awk '{print $2}')" = "$(awk '$1 == "version" {print $2}' "$root/scripts/seedpipe.lock")" ] ||
+  fail "/usr/local/bin/seedpipe is not the pinned seedpipe"
+
 step "Licences travel with the image"
-for f in LICENSE NOTICE TorrServer-LICENSE TorrServer-SOURCE.txt GSTREAMER.txt; do
+for f in LICENSE NOTICE TorrServer-LICENSE TorrServer-SOURCE.txt GSTREAMER.txt seedpipe-LICENSE seedpipe-NOTICE seedpipe-THIRD-PARTY-LICENSES.txt; do
   docker run --rm --entrypoint test "$image" -s "/usr/share/doc/moviestracker/$f" || fail "no /usr/share/doc/moviestracker/$f"
 done
 for pkg in libgstreamer1.0-0 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav; do

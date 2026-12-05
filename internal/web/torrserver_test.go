@@ -46,24 +46,24 @@ func TestTheTorrServerPageListsTheUsersServers(t *testing.T) {
 	if _, err := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Home", URL: "http://localhost:8090"}); err != nil {
 		t.Fatal(err)
 	}
-	page := getWith(t, h, "/torrserver", session)
+	page := getWith(t, h, "/torrents", session)
 	body := page.Body.String()
 	if page.Code != http.StatusOK || !strings.Contains(body, "http://localhost:8090") || !strings.Contains(body, "Home") {
-		t.Fatalf("GET /torrserver = %d, want Ann's Home TorrServer listed", page.Code)
+		t.Fatalf("GET /torrents = %d, want Ann's Home TorrServer listed", page.Code)
 	}
 	if !strings.Contains(body, `src="/static/torrserver.js?v=`) {
 		t.Error("the TorrServer page does not load the browser's TorrServer client")
 	}
-	if !strings.Contains(getWith(t, h, "/", session).Body.String(), `href="/torrserver"`) {
+	if !strings.Contains(getWith(t, h, "/", session).Body.String(), `href="/torrents"`) {
 		t.Error("the navbar does not link to the TorrServer page")
 	}
 }
 
 func TestAUserCanAddALinkOrTorrentFileFromTheBrowser(t *testing.T) {
 	h, session, _ := torrServers(t)
-	page := getWith(t, h, "/torrserver", session)
+	page := getWith(t, h, "/torrents", session)
 	if page.Code != http.StatusOK {
-		t.Fatalf("GET /torrserver = %d, want 200", page.Code)
+		t.Fatalf("GET /torrents = %d, want 200", page.Code)
 	}
 	for _, want := range []string{
 		`id="torr-add-form"`, `name="addLinks"`, `name="addFiles"`, `multiple`, `name="addTitle"`,
@@ -114,8 +114,8 @@ func TestAUserRemovesATorrServer(t *testing.T) {
 
 func TestTorrServersNeedASignedInUser(t *testing.T) {
 	h, _, _ := torrServers(t)
-	if res := get(t, h, "/torrserver"); res.Code != http.StatusSeeOther {
-		t.Errorf("GET /torrserver signed out = %d, want 303", res.Code)
+	if res := get(t, h, "/torrents"); res.Code != http.StatusSeeOther {
+		t.Errorf("GET /torrents signed out = %d, want 303", res.Code)
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/torrservers", strings.NewReader(`{"tsUrl":"http://x"}`))
 	rec := httptest.NewRecorder()
@@ -154,9 +154,18 @@ func TestRemovingATorrServerThatIsNotPickedKeepsThePick(t *testing.T) {
 func TestBrowserBatchesReportPartialProgressWithTheAppAlert(t *testing.T) {
 	h, session, _ := torrServers(t)
 	res := postPlayer(t, h, "/api/ts/add-result", `{"added":2,"refused":["invalid.txt"],"failed":["failed.torrent"]}`, session)
-	for _, want := range []string{`id="torr-alert-container"`, `id="torr-add-result"`, "Added 2 torrents to TorrServer.", "invalid.txt", "TorrServer could not add: failed.torrent."} {
+	for _, want := range []string{`id="torr-alert-container"`, `id="torr-add-result"`, "Added to TorrServer: 2 torrents.", "invalid.txt", "TorrServer could not add: failed.torrent."} {
 		if !strings.Contains(res.Body.String(), want) {
 			t.Errorf("batch result lacks %q: %s", want, res.Body)
 		}
+	}
+}
+
+// The torrents page moved from /torrserver; old links keep their query.
+func TestTheOldTorrServerAddressLeadsToTheTorrentsPage(t *testing.T) {
+	h, _, _ := torrServers(t)
+	res := get(t, h, "/torrserver?play=aaaa&file=2")
+	if res.Code != http.StatusMovedPermanently || res.Header().Get("Location") != "/torrents?play=aaaa&file=2" {
+		t.Errorf("GET /torrserver = %d to %q, want 301 to /torrents with the query", res.Code, res.Header().Get("Location"))
 	}
 }

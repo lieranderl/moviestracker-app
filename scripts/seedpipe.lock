@@ -1,0 +1,8 @@
+# seedpipe release Moviestracker is tested with, and the SHA-256 its
+# SHA256SUMS publishes for each archive. Update all lines together.
+version 0.2.0
+seedpipe-0.2.0-macos-universal.tar.gz 2c23151a95ff3b76f280be242cd5a3d9d467f2ad2337ce91524a23c16478a64c
+seedpipe-0.2.0-linux-x86_64.tar.gz 3c7538df60c761c816c75c555a4d01c72854e22f4421dd0a33f6d6f4e7a6d394
+seedpipe-0.2.0-linux-aarch64.tar.gz a4747ff647d2fe6d108ba3fb3676cef658f772da5dff31aba0f2b05877660a65
+seedpipe-0.2.0-windows-x86_64.zip eb6c65cd51397a7eb31ea2e2f450c893859c5334a7ed328fc23a9da5b96121ae
+seedpipe-0.2.0-windows-arm64.zip 7c5df0ee8ed95e2c0959f9dbe52474335b71c8bc5777447db8a9121027470e32

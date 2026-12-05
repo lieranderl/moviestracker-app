@@ -1,4 +1,4 @@
-package torrserver
+package torrents
 
 import (
 	"fmt"

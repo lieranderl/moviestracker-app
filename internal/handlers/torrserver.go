@@ -22,6 +22,7 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
 	playback "github.com/lieranderl/moviestracker-app/internal/streams"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 
@@ -40,24 +41,24 @@ func (s *Server) handleTorrServerPage(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	client := s.torrServer.Client()
-	echo, _ := client.Echo(ctx)
-	torrents, listErr := client.ListTorrents(ctx)
-	s.matchTitles(torrents)
+	engine := s.torrentEngine()
+	info, _ := engine.Info(ctx)
+	list, listErr := engine.List(ctx)
+	s.matchTitles(list)
 
 	page := r.Context()
 	if play, ok := s.progress.PlayRequest(r); ok {
 		// The file is gone when TorrServer answered without its torrent, or
 		// listed the torrent's files without it; a torrent listed without
 		// file metadata may still have it.
-		gone := listErr == nil && echo.Version != ""
-		for _, t := range torrents {
+		gone := listErr == nil && info.Online()
+		for _, t := range list {
 			if !strings.EqualFold(t.Hash, play.Hash) {
 				continue
 			}
-			gone = gone && len(t.FileStats) > 0
-			for _, f := range t.FileStats {
-				if f.ID == play.Index {
+			gone = gone && len(t.Files) > 0
+			for _, f := range t.Files {
+				if f.Number == play.Index {
 					play.Clean, play.HLS = s.shareLink(t.Hash, f), s.hlsShareLink(t.Hash, f)
 					play.Title = cmp.Or(play.Title, t.DisplayName())
 					gone = false
@@ -68,7 +69,7 @@ func (s *Server) handleTorrServerPage(w http.ResponseWriter, r *http.Request) {
 		page = views.WithPlayRequest(page, play)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.TorrServer(user, s.engineLabel(), s.linkOrigin(r), s.streamLinks(), echo, torrents, s.gstSetup(user, s.gstStatus(), echo)).Render(page, w); err != nil {
+	if err := views.TorrServer(user, s.engineLabel(), s.linkOrigin(r), s.streamLinks(), info, list, s.gstSetup(user, s.gstStatus(), torrserver.EchoOf(info))).Render(page, w); err != nil {
 		slog.Error("failed to render TorrServer view", "error", err)
 	}
 }
@@ -95,10 +96,10 @@ func (s *Server) handleTorrServerTorrents(w http.ResponseWriter, r *http.Request
 	if !stream {
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 		defer cancel()
-		client := s.torrServer.Client()
-		torrents, _ := client.ListTorrents(ctx)
-		echo, _ := client.Echo(ctx)
-		if _, err := s.patchTorrLiveIfChanged(r.Context(), sse, "", torrents, echo); err != nil {
+		engine := s.torrentEngine()
+		list, _ := engine.List(ctx)
+		info, _ := engine.Info(ctx)
+		if _, err := s.patchTorrLiveIfChanged(r.Context(), sse, "", list, info); err != nil {
 			logSSEError(r, "patch torrserver list snapshot", err)
 		}
 		return
@@ -122,9 +123,9 @@ func (s *Server) handleTorrServerTorrents(w http.ResponseWriter, r *http.Request
 			continue // not both known yet: rendering now would flash "offline"
 		}
 		tList := liveValue[torrentsState](sub, topicTorrents).List
-		echoInfo := liveValue[torrserver.EchoInfo](sub, topicEngine)
+		info := liveValue[torrents.Info](sub, topicEngine)
 		var err error
-		if last, err = s.patchTorrLiveIfChanged(streamCtx, sse, last, tList, echoInfo); err != nil {
+		if last, err = s.patchTorrLiveIfChanged(streamCtx, sse, last, tList, info); err != nil {
 			logSSEError(r, "patch torrserver list stream", err)
 			return
 		}
@@ -132,29 +133,29 @@ func (s *Server) handleTorrServerTorrents(w http.ResponseWriter, r *http.Request
 }
 
 // torrLiveFragment renders every server-owned region of the TorrServer page.
-func (s *Server) torrLiveFragment(torrents []torrserver.Torrent, echo torrserver.EchoInfo) templ.Component {
-	s.matchTitles(torrents)
-	return views.TorrServerLiveFragment(torrents, echo, s.engineLabel(), s.streamLinks(), s.gstCan())
+func (s *Server) torrLiveFragment(list []torrents.Torrent, info torrents.Info) templ.Component {
+	s.matchTitles(list)
+	return views.TorrServerLiveFragment(list, info, s.engineLabel(), s.streamLinks(), s.gstCan())
 }
 
 // patchTorrLive patches every server-owned region plus the $gst capability
 // signal that shows/hides GStreamer-only controls.
-func (s *Server) patchTorrLive(sse *datastar.ServerSentEventGenerator, torrents []torrserver.Torrent, echo torrserver.EchoInfo) error {
-	if err := sse.PatchElementTempl(s.torrLiveFragment(torrents, echo)); err != nil {
+func (s *Server) patchTorrLive(sse *datastar.ServerSentEventGenerator, list []torrents.Torrent, info torrents.Info) error {
+	if err := sse.PatchElementTempl(s.torrLiveFragment(list, info)); err != nil {
 		return err
 	}
-	return patchGSTSignal(sse, echo)
+	return patchGSTSignal(sse, info)
 }
 
-func patchGSTSignal(sse *datastar.ServerSentEventGenerator, echo torrserver.EchoInfo) error {
-	return sse.MarshalAndPatchSignals(map[string]any{"gst": echo.GSTAvailable, "gstKnown": echo.GSTKnown, "torrConnected": echo.Version != ""})
+func patchGSTSignal(sse *datastar.ServerSentEventGenerator, info torrents.Info) error {
+	return sse.MarshalAndPatchSignals(map[string]any{"gst": info.HLS.Available, "gstKnown": info.HLS.Known, "torrConnected": info.Online()})
 }
 
 // patchTorrLiveIfChanged renders the live fragment and patches it only when it
 // differs from the previously sent HTML. It returns the HTML now on the client.
-func (s *Server) patchTorrLiveIfChanged(ctx context.Context, sse *datastar.ServerSentEventGenerator, last string, torrents []torrserver.Torrent, echo torrserver.EchoInfo) (string, error) {
+func (s *Server) patchTorrLiveIfChanged(ctx context.Context, sse *datastar.ServerSentEventGenerator, last string, list []torrents.Torrent, info torrents.Info) (string, error) {
 	var buf strings.Builder
-	if err := s.torrLiveFragment(torrents, echo).Render(ctx, &buf); err != nil {
+	if err := s.torrLiveFragment(list, info).Render(ctx, &buf); err != nil {
 		return last, err
 	}
 	html := buf.String()
@@ -164,7 +165,7 @@ func (s *Server) patchTorrLiveIfChanged(ctx context.Context, sse *datastar.Serve
 	if err := sse.PatchElements(html); err != nil {
 		return last, err
 	}
-	if err := patchGSTSignal(sse, echo); err != nil {
+	if err := patchGSTSignal(sse, info); err != nil {
 		return last, err
 	}
 	return html, nil
@@ -253,21 +254,21 @@ func (s *Server) handleTorrServerAdd(w http.ResponseWriter, r *http.Request) {
 	if len(links)+len(files) == 1 {
 		title = strings.TrimSpace(r.FormValue("addTitle"))
 	}
-	client := s.torrServer.Client()
+	engine := s.torrentEngine()
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	added := 0
 	var failed []string
 	for _, link := range links {
-		if err := client.AddTorrent(ctx, link, title, "", ""); err != nil {
-			slog.Warn("TorrServer did not add a torrent link", "error", err)
+		if err := engine.Add(ctx, torrents.Add{Link: link, Title: title}); err != nil {
+			slog.Warn("the engine did not add a torrent link", "error", logError(err))
 			failed = append(failed, link)
 			continue
 		}
 		added++
 	}
 	for _, f := range files {
-		if err := client.UploadTorrent(ctx, f.name, f.data, title); err != nil {
+		if err := engine.Upload(ctx, f.name, f.data, title); err != nil {
 			slog.Warn("TorrServer did not add a torrent file", "file", logValue(f.name), "error", logError(err))
 			failed = append(failed, f.name)
 			continue
@@ -276,15 +277,15 @@ func (s *Server) handleTorrServerAdd(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Header.Get("Datastar-Request") != "true" {
-		http.Redirect(w, r, "/torrserver", http.StatusSeeOther)
+		http.Redirect(w, r, "/torrents", http.StatusSeeOther)
 		return
 	}
-	msg, kind := TorrentAddResult(r.Context(), added, refused, failed)
+	msg, kind := TorrentAddResult(r.Context(), s.engineName(), added, refused, failed)
 	sse := datastar.NewSSE(w, r)
 	if added > 0 {
-		list, _ := client.ListTorrents(ctx)
-		echo, _ := client.Echo(ctx)
-		_ = s.patchTorrLive(sse, list, echo)
+		list, _ := engine.List(ctx)
+		info, _ := engine.Info(ctx)
+		_ = s.patchTorrLive(sse, list, info)
 	}
 	inline := msg
 	if kind == "success" {
@@ -318,11 +319,11 @@ func readTorrentFile(fh *multipart.FileHeader) ([]byte, error) {
 }
 
 // TorrentAddResult tells what an Add Torrents form did, in one sentence or two.
-func TorrentAddResult(ctx context.Context, added int, refused, failed []string) (string, string) {
+func TorrentAddResult(ctx context.Context, engine string, added int, refused, failed []string) (string, string) {
 	var parts []string
 	switch {
 	case added > 0:
-		parts = append(parts, i18n.N(ctx, added, "Added %d torrent to TorrServer.", "Added %d torrents to TorrServer."))
+		parts = append(parts, i18n.Tf(ctx, "Added to %s: %s.", engine, i18n.N(ctx, added, "%d torrent", "%d torrents")))
 	default:
 		parts = append(parts, i18n.T(ctx, "Nothing was added."))
 	}
@@ -330,7 +331,7 @@ func TorrentAddResult(ctx context.Context, added int, refused, failed []string) 
 		parts = append(parts, i18n.Tf(ctx, "Not torrent links or .torrent files: %s. Use magnet, http(s) or torrs links, info-hashes or .torrent files.", strings.Join(refused, ", ")))
 	}
 	if len(failed) > 0 {
-		parts = append(parts, i18n.Tf(ctx, "TorrServer could not add: %s.", strings.Join(failed, ", ")))
+		parts = append(parts, i18n.Tf(ctx, "%s could not add: %s.", engine, strings.Join(failed, ", ")))
 	}
 	switch {
 	case added > 0 && len(refused)+len(failed) == 0:
@@ -361,23 +362,28 @@ func (s *Server) handleTorrServerAction(w http.ResponseWriter, r *http.Request) 
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	client := s.torrServer.Client()
+	engine := s.torrentEngine()
 
 	var err error
 	var failure string
 	switch op {
 	case "drop":
-		if gettingInfo(ctx, client, hash) {
+		client, ok := s.torrServerClient()
+		if !ok {
+			http.Error(w, "This torrent engine cannot stop torrents.", http.StatusNotImplemented)
+			return
+		}
+		if gettingInfo(ctx, engine, hash) {
 			patchTorrAlert(r, datastar.NewSSE(w, r), i18n.T(r.Context(), "This torrent is still getting its info from peers: stopping it now would remove it. To get rid of it, an administrator can remove it."), "warning")
 			return
 		}
-		err, failure = client.DropTorrent(ctx, hash), i18n.T(ctx, "TorrServer could not stop this torrent. Check that it is running.")
+		err, failure = client.DropTorrent(ctx, hash), i18n.Tf(ctx, "%s could not stop this torrent. Check that it is running.", s.engineName())
 	case "rem":
 		if !user.IsAdmin() {
 			http.Error(w, "Only an administrator can remove a torrent.", http.StatusForbidden)
 			return
 		}
-		err, failure = client.RemoveTorrent(ctx, hash), i18n.T(ctx, "TorrServer could not remove this torrent. Check that it is running.")
+		err, failure = engine.Remove(ctx, hash), i18n.Tf(ctx, "%s could not remove this torrent. Check that it is running.", s.engineName())
 		if err == nil {
 			s.forgetTitle(hash)
 		}
@@ -392,22 +398,22 @@ func (s *Server) handleTorrServerAction(w http.ResponseWriter, r *http.Request) 
 		patchTorrAlert(r, sse, failure, "error")
 		return
 	}
-	tList, _ := client.ListTorrents(ctx)
-	echoInfo, _ := client.Echo(ctx)
-	if err := s.patchTorrLive(sse, tList, echoInfo); err != nil {
+	tList, _ := engine.List(ctx)
+	info, _ := engine.Info(ctx)
+	if err := s.patchTorrLive(sse, tList, info); err != nil {
 		logSSEError(r, "patch torrserver list after action", err)
 	}
 }
 
-// gettingInfo reports whether TorrServer lists the torrent as still getting
+// gettingInfo reports whether the engine lists the torrent as still getting
 // its info. The list does not wake torrents kept in the database.
-func gettingInfo(ctx context.Context, client *torrserver.Client, hash string) bool {
-	torrents, err := client.ListTorrents(ctx)
+func gettingInfo(ctx context.Context, engine torrents.Engine, hash string) bool {
+	list, err := engine.List(ctx)
 	if err != nil {
 		return false
 	}
-	i := slices.IndexFunc(torrents, func(t torrserver.Torrent) bool { return strings.EqualFold(t.Hash, hash) })
-	return i >= 0 && torrents[i].GettingInfo()
+	i := slices.IndexFunc(list, func(t torrents.Torrent) bool { return strings.EqualFold(t.Hash, hash) })
+	return i >= 0 && list[i].GettingInfo()
 }
 
 // patchTorrAlert shows a dismissible alert on the TorrServer page.
@@ -434,25 +440,25 @@ func (s *Server) handleTorrServerFiles(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
-	client := s.torrServer.Client()
-	details, err := client.FetchTorrentFiles(ctx, hash)
+	engine := s.torrentEngine()
+	details, err := engine.Files(ctx, hash)
 	sse := datastar.NewSSE(w, r)
 	if err != nil {
 		slog.Warn("failed to get torrent files", "hash", logValue(hash), "error", logError(err))
-		patchTorrAlert(r, sse, i18n.T(r.Context(), "TorrServer could not load the files of this torrent. Try again once it has metadata."), "error")
+		patchTorrAlert(r, sse, i18n.Tf(r.Context(), "%s could not load the files of this torrent. Try again once it has metadata.", s.engineName()), "error")
 		return
 	}
 
 	// Re-render the live fragment so the card shows the fetched files accordion.
-	if tList, errList := client.ListTorrents(ctx); errList == nil {
-		echoInfo, _ := client.Echo(ctx)
-		_ = s.patchTorrLive(sse, tList, echoInfo)
+	if tList, errList := engine.List(ctx); errList == nil {
+		info, _ := engine.Info(ctx)
+		_ = s.patchTorrLive(sse, tList, info)
 	}
-	if len(details.FileStats) == 0 {
+	if len(details.Files) == 0 {
 		_ = sse.PatchElementTempl(views.TorrServerAlertFragment(i18n.Tf(r.Context(), "%s is still getting its info from peers; its files show up once it has it.", details.DisplayName()), "info"))
 		return
 	}
-	msg := i18n.Tf(r.Context(), "Loaded %d file(s) for %s", len(details.FileStats), details.DisplayName())
+	msg := i18n.Tf(r.Context(), "Loaded %d file(s) for %s", len(details.Files), details.DisplayName())
 	_ = sse.PatchElementTempl(views.TorrServerAlertFragment(msg, "success"))
 }
 
@@ -474,7 +480,7 @@ func (s *Server) handleTorrServerProbe(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	probe, err := s.torrServer.Client().Probe(ctx, hash, idx)
+	probe, err := s.probe(ctx, hash, idx)
 	if err != nil {
 		slog.Warn("probe failed", "hash", logValue(hash), "index", idx, "error", logError(err))
 		sse := datastar.NewSSE(w, r)
@@ -511,7 +517,7 @@ func (s *Server) handleTorrServerTracks(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 
 	var audio, subs []torrserver.ProbeTrack
-	if probe, err := s.torrServer.Client().Probe(ctx, hash, idx); err != nil {
+	if probe, err := s.probe(ctx, hash, idx); err != nil {
 		slog.Warn("tracks probe failed", "hash", logValue(hash), "index", idx, "error", logError(err))
 	} else {
 		for _, trk := range probe.Tracks {
@@ -553,18 +559,18 @@ func (s *Server) handleTorrServerPlaylist(w http.ResponseWriter, r *http.Request
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	client := s.torrServer.Client()
-	torrent, err := client.TorrentStats(ctx, hash)
+	engine := s.torrentEngine()
+	torrent, err := engine.Torrent(ctx, hash)
 	if err != nil {
 		http.Error(w, "Failed to load torrent info", http.StatusBadGateway)
 		return
 	}
-	echo, _ := client.Echo(ctx)
+	info, _ := engine.Info(ctx)
 
 	// Direct links play the original files; HLS links GStreamer's conversion,
 	// only when asked for.
 	hls := r.URL.Query().Get("kind") == "hls"
-	if hls && !echo.GSTAvailable {
+	if hls && !info.HLS.Available {
 		http.Error(w, "HLS playlists need GStreamer, which this TorrServer does not have.", http.StatusConflict)
 		return
 	}
@@ -573,7 +579,7 @@ func (s *Server) handleTorrServerPlaylist(w http.ResponseWriter, r *http.Request
 	if hls {
 		link = s.hlsShareLink
 	}
-	playlist := torrserver.GenerateM3UPlaylist(torrent.DisplayName(), torrent.FileStats, func(f torrserver.FileStat) string {
+	playlist := torrents.GenerateM3UPlaylist(torrent.DisplayName(), torrent.Files, func(f torrents.File) string {
 		return origin + link(hash, f)
 	})
 
@@ -603,8 +609,8 @@ func (s *Server) handleTorrServerQueue(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	var videos []torrserver.FileStat
-	if torrent, err := s.torrServer.Client().TorrentStats(ctx, hash); err != nil {
+	var videos []torrents.File
+	if torrent, err := s.torrentEngine().Torrent(ctx, hash); err != nil {
 		// hash is 40 hex digits by now; logValue still keeps line breaks out.
 		slog.Warn("playlist: torrent stats failed", "hash", logValue(hash), "error", logValue(err.Error()))
 	} else {
@@ -649,15 +655,15 @@ func (s *Server) handleTorrServerPlayerStats(w http.ResponseWriter, r *http.Requ
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	client := s.torrServer.Client()
-	if r.URL.Query().Get("gst") == "1" {
+	engine := s.torrentEngine()
+	if client, ok := s.torrServerClient(); ok && r.URL.Query().Get("gst") == "1" {
 		_ = client.Heartbeat(ctx, hash)
 	}
-	stats, err := client.TorrentStats(ctx, hash)
-	if err != nil {
-		stats = nil
+	var stats *torrents.Torrent
+	if t, err := engine.Torrent(ctx, hash); err == nil {
+		stats = &t
 	}
-	cacheSize, _ := client.CacheSize(ctx)
+	cacheSize, _ := engine.CacheSize(ctx)
 
 	sse := datastar.NewSSE(w, r)
 	_ = sse.PatchElementTempl(views.TorrPlayerStats(stats, cacheSize))
@@ -672,7 +678,7 @@ func (s *Server) handleTorrServerPlayerStats(w http.ResponseWriter, r *http.Requ
 		idx = 1
 	}
 	audio, _ := strconv.Atoi(q.Get("audio"))
-	probe, err := client.Probe(ctx, hash, idx)
+	probe, err := s.probe(ctx, hash, idx)
 	if err != nil {
 		probe = nil
 	}
@@ -697,6 +703,13 @@ const maxHLSOutputs = 256
 type hlsOutputCache struct {
 	mu      sync.Mutex
 	outputs map[hlsOutputKey]torrserver.HLSOutput
+}
+
+// clear forgets every output, as when the engine changes.
+func (c *hlsOutputCache) clear() {
+	c.mu.Lock()
+	c.outputs = nil
+	c.mu.Unlock()
 }
 
 func (c *hlsOutputCache) store(key hlsOutputKey, out torrserver.HLSOutput) {
@@ -754,7 +767,7 @@ func (s *Server) handleTorrServerStreamProxy(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	subpath := strings.TrimPrefix(r.URL.Path, "/api/torrserver/stream/")
+	subpath := strings.TrimPrefix(r.URL.Path, "/api/torrents/stream/")
 	if !isMediaPath(subpath) || strings.Contains(subpath, "..") || strings.Contains(subpath, ":") {
 		http.NotFound(w, r)
 		return
@@ -775,20 +788,39 @@ func (s *Server) handleTorrServerStreamProxy(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		play.Hash, play.File = hash, file
-		rawQuery = url.Values{"link": {hash}, "index": {strconv.Itoa(file)}}.Encode() + "&play"
 	}
-	s.proxyEngine(w, r, subpath, rawQuery, &play, func(line string) string {
+	rewrite := func(line string) string {
 		if strings.HasPrefix(line, "/gst/") {
-			return "/api/torrserver/stream" + line
+			return "/api/torrents/stream" + line
 		}
-		return strings.ReplaceAll(line, `URI="/gst/`, `URI="/api/torrserver/stream/gst/`)
-	})
+		return strings.ReplaceAll(line, `URI="/gst/`, `URI="/api/torrents/stream/gst/`)
+	}
+	if play.Kind != playback.HLS {
+		s.proxyStream(w, r, play.Hash, play.File, &play, rewrite)
+		return
+	}
+	s.proxyEngine(w, r, subpath, rawQuery, &play, rewrite)
+}
+
+// proxyStream streams a file of a torrent the engine holds to the player.
+func (s *Server) proxyStream(w http.ResponseWriter, r *http.Request, hash string, file int, play *playback.Request, rewrite func(string) string) {
+	req, err := s.torrentEngine().StreamRequest(r.Context(), hash, file, r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	s.proxyRequest(w, r, req, "stream", "", play, rewrite)
 }
 
 // proxyEngine forwards r to enginePath?rawQuery on the TorrServer in use,
-// with its credentials. HLS playlists are rewritten line by line by rewrite,
-// so the player's next requests come back through Moviestracker.
+// with its credentials: GStreamer's HLS, which only TorrServer serves. HLS
+// playlists are rewritten line by line by rewrite, so the player's next
+// requests come back through Moviestracker.
 func (s *Server) proxyEngine(w http.ResponseWriter, r *http.Request, enginePath, rawQuery string, play *playback.Request, rewrite func(string) string) {
+	if !s.usingTorrServer() {
+		http.NotFound(w, r) // GStreamer's HLS is TorrServer's
+		return
+	}
 	targetURL := s.torrServer.ActiveURL() + "/" + enginePath
 	if rawQuery != "" {
 		targetURL += "?" + rawQuery
@@ -812,7 +844,13 @@ func (s *Server) proxyEngine(w http.ResponseWriter, r *http.Request, enginePath,
 			proxyReq.Header.Set(h, val)
 		}
 	}
+	s.proxyRequest(w, r, proxyReq, enginePath, rawQuery, play, rewrite)
+}
 
+// proxyRequest sends proxyReq (for enginePath?rawQuery) to the engine and
+// answers r with what it sends back.
+func (s *Server) proxyRequest(w http.ResponseWriter, r *http.Request, proxyReq *http.Request, enginePath, rawQuery string, play *playback.Request, rewrite func(string) string) {
+	isM3U8Path := strings.HasSuffix(enginePath, ".m3u8")
 	resp, err := http.DefaultClient.Do(proxyReq) // #nosec G704 -- the configured engine
 	if err != nil {
 		if r.Context().Err() != nil {
@@ -874,6 +912,16 @@ func (s *Server) proxyEngine(w http.ResponseWriter, r *http.Request, enginePath,
 	if play != nil && play.Hash != "" && resp.StatusCode == http.StatusOK {
 		s.plays.Observe(*play)
 	}
+}
+
+// probe asks TorrServer's GStreamer for a file's tracks; other engines
+// have none to give.
+func (s *Server) probe(ctx context.Context, hash string, index int) (*torrserver.ProbeResult, error) {
+	client, ok := s.torrServerClient()
+	if !ok {
+		return nil, errors.ErrUnsupported
+	}
+	return client.Probe(ctx, hash, index)
 }
 
 // playRequest starts the description of a proxied player request.

@@ -17,7 +17,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
 	"github.com/lieranderl/moviestracker-app/internal/jacred"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 
 	"github.com/a-h/templ"
@@ -325,7 +325,7 @@ type torrentAddSignals struct {
 	Magnet string `json:"torrMagnet"`
 }
 
-// handleTorrentAdd sends a release to the active TorrServer, titled and
+// handleTorrentAdd sends a release to the engine in use, titled and
 // postered from TMDB, then starts a live progress card for it.
 func (s *Server) handleTorrentAdd(w http.ResponseWriter, r *http.Request) {
 	if s.apiUser(w, r) == nil {
@@ -350,9 +350,10 @@ func (s *Server) handleTorrentAdd(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("torrent add title lookup failed", "error", err)
 	}
-	if err := s.torrServer.Client().AddTorrent(ctx, signals.Magnet, title.label, title.poster, mediaType); err != nil {
-		slog.Warn("torrserver add failed", "error", err)
-		patchToast(r, sse, "TorrServer did not accept the release. Check that it is running.", true)
+	add := torrents.Add{Link: signals.Magnet, Title: title.label, Poster: title.poster, Category: mediaType, TMDB: torrents.TitleRef{Kind: mediaType, ID: title.id}}
+	if err := s.torrentEngine().Add(ctx, add); err != nil {
+		slog.Warn("engine add failed", "engine", s.engineName(), "error", logError(err))
+		patchToast(r, sse, i18n.Tf(r.Context(), "%s did not accept the release. Check that it is running.", s.engineName()), true)
 		return
 	}
 	if title.id > 0 && (mediaType == "movie" || mediaType == "tv") {
@@ -362,7 +363,7 @@ func (s *Server) handleTorrentAdd(w http.ResponseWriter, r *http.Request) {
 		logSSEError(r, "patch torrent activity", err)
 		return
 	}
-	patchToast(r, sse, "Added to TorrServer", false)
+	patchToast(r, sse, i18n.Tf(r.Context(), "Added to %s", s.engineName()), false)
 }
 
 func patchToast(r *http.Request, sse *datastar.ServerSentEventGenerator, message string, isError bool) {
@@ -406,11 +407,11 @@ func (s *Server) handleTorrServerStatus(w http.ResponseWriter, r *http.Request) 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	endpoint := s.torrServer.ActiveURL()
-	echo, err := s.torrServer.Client().Echo(ctx)
-	online := err == nil && echo.Version != ""
+	endpoint := s.engineURL()
+	info, err := s.torrentEngine().Info(ctx)
+	online := err == nil && info.Online()
 	sse := datastar.NewSSE(w, r)
-	if err := sse.PatchElementTempl(views.TorrServerStatus(online, echo.Version, cmp.Or(endpoint, "not configured"))); err != nil {
+	if err := sse.PatchElementTempl(views.TorrServerStatus(online, info.Version, cmp.Or(endpoint, "not configured"))); err != nil {
 		logSSEError(r, "patch torrserver status", err)
 	}
 }
@@ -424,7 +425,7 @@ func (s *Server) handleTorrServerState(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	state := "offline"
-	if echo, err := s.torrServer.Client().Echo(ctx); err == nil && echo.Version != "" {
+	if info, err := s.torrentEngine().Info(ctx); err == nil && info.Online() {
 		state = "online"
 	}
 	if err := datastar.NewSSE(w, r).MarshalAndPatchSignals(map[string]string{"_tsNav": state}); err != nil {
@@ -440,12 +441,12 @@ func (s *Server) handleRecentTorrents(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	torrents, err := s.torrServer.Client().ListTorrents(ctx)
+	list, err := s.torrentEngine().List(ctx)
 	if err != nil {
-		slog.Debug("listing recent torrents failed", "error", err)
-		torrents = nil
+		slog.Debug("listing recent torrents failed", "error", logError(err))
+		list = nil
 	}
-	if err := datastar.NewSSE(w, r).PatchElementTempl(views.RecentTorrents(torrents, s.titlePages())); err != nil {
+	if err := datastar.NewSSE(w, r).PatchElementTempl(views.RecentTorrents(list, s.titlePages())); err != nil {
 		logSSEError(r, "patch recent torrents", err)
 	}
 }
@@ -465,11 +466,11 @@ func (s *Server) handleTorrentStats(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("stream") != "true" {
 		ctx, cancel := context.WithTimeout(r.Context(), torrStatsTimeout)
 		defer cancel()
-		t, err := s.torrServer.Client().TorrentStats(ctx, hash)
-		if err != nil {
-			t = nil
+		var stats *torrents.Torrent
+		if t, err := s.torrentEngine().Torrent(ctx, hash); err == nil {
+			stats = &t
 		}
-		if err := datastar.NewSSE(w, r).PatchElementTempl(views.TorrActivityStats(t)); err != nil {
+		if err := datastar.NewSSE(w, r).PatchElementTempl(views.TorrActivityStats(stats)); err != nil {
 			logSSEError(r, "patch torrent stats", err)
 		}
 		return
@@ -493,7 +494,7 @@ func (s *Server) handleTorrentStats(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-sub.C:
 		}
-		var found *torrserver.Torrent
+		var found *torrents.Torrent
 		for _, t := range liveValue[torrentsState](sub, topicTorrents).List {
 			if strings.EqualFold(t.Hash, hash) {
 				found = &t

@@ -36,7 +36,7 @@ func openStreams(t *testing.T, l *local, cookie *http.Cookie, d time.Duration, p
 func TestManyOpenTorrentListsShareOneTorrServerPoll(t *testing.T) {
 	engine := newFakeEngine(t, false)
 	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), fastLive)
-	stream := "/api/torrserver/torrents?stream=true"
+	stream := "/api/torrents/torrents?stream=true"
 
 	bodies := openStreams(t, l, l.admin(t), 400*time.Millisecond, stream, stream, stream, stream)
 	for i, body := range bodies {
@@ -56,8 +56,8 @@ func TestTheDownloadCardAsksTorrServerNothingOfItsOwn(t *testing.T) {
 	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), fastLive)
 
 	bodies := openStreams(t, l, l.admin(t), 400*time.Millisecond,
-		"/api/torrserver/torrents?stream=true",
-		"/api/torrserver/torrent-stats?hash="+duneHash+"&stream=true")
+		"/api/torrents/torrents?stream=true",
+		"/api/torrents/torrent-stats?hash="+duneHash+"&stream=true")
 	if !strings.Contains(bodies[1], `id="torr-activity-stats"`) || !strings.Contains(bodies[1], "Working") {
 		t.Errorf("download card stream shows no stats:\n%s", bodies[1])
 	}
@@ -74,7 +74,7 @@ func TestThePlayerStreamKeepsTheGStreamerPipelineAliveItself(t *testing.T) {
 	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), fastLive)
 
 	body := openStreams(t, l, l.admin(t), 400*time.Millisecond,
-		"/api/torrserver/player-stats?stream=true&gst=1&hash="+duneHash+"&index=1&audio=0")[0]
+		"/api/torrents/player-stats?stream=true&gst=1&hash="+duneHash+"&index=1&audio=0")[0]
 	if !strings.Contains(body, `id="torr-player-stats"`) {
 		t.Errorf("player stream shows no stats:\n%s", body)
 	}
@@ -86,7 +86,7 @@ func TestThePlayerStreamKeepsTheGStreamerPipelineAliveItself(t *testing.T) {
 func TestClosingThePlayerEndsItsStream(t *testing.T) {
 	engine := newFakeEngine(t, false)
 	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), fastLive)
-	rr := l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrserver/player-stats?stop=1", nil), l.admin(t))
+	rr := l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/player-stats?stop=1", nil), l.admin(t))
 	if rr.Code != http.StatusNoContent {
 		t.Errorf("stop request = %d, want an immediate 204", rr.Code)
 	}
@@ -99,7 +99,7 @@ func TestReconnectingListsDoNotCallTorrServerThemselves(t *testing.T) {
 	}
 	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), slow)
 	admin := l.admin(t)
-	stream := "/api/torrserver/torrents?stream=true"
+	stream := "/api/torrents/torrents?stream=true"
 
 	// One page keeps the topics alive; they poll once, then not for an hour.
 	holder, stop := context.WithCancel(context.Background())

@@ -21,6 +21,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/sources"
 	"github.com/lieranderl/moviestracker-app/internal/stats"
 	playback "github.com/lieranderl/moviestracker-app/internal/streams"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 
@@ -70,7 +71,20 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 	return func(ctx context.Context) (any, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if time.Since(readAt) > slowRefresh {
+		if time.Since(readAt) > slowRefresh && !s.usingTorrServer() {
+			// seedpipe keeps its cache in memory and has no GStreamer or HTTPS.
+			readAt, https, diskCache, segment = time.Now(), nil, "", 6
+			eng := s.torrentEngine()
+			go func() {
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				defer cancel()
+				if size, err := eng.CacheSize(ctx); err == nil {
+					mu.Lock()
+					cacheSize = size
+					mu.Unlock()
+				}
+			}()
+		} else if time.Since(readAt) > slowRefresh {
 			// Read in the background: the machine's figures never wait on a
 			// slow or unreachable TorrServer.
 			readAt = time.Now()
@@ -97,10 +111,14 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 		}
 		watch := stats.Watch{Disks: []string{s.store.Dir()}}
 		elsewhere := false
-		switch port, local := engineLocalPort(s.torrServer.ActiveURL()); {
+		switch port, local := engineLocalPort(s.engineURL()); {
 		case s.managed():
 			if st := s.engine.Status(); st.State == engine.Running {
 				watch.EnginePID = int32(st.PID) // #nosec G115 -- PIDs fit in int32
+			}
+		case s.seedpipeManaged():
+			if pid, ok := s.seedpipePID(); ok {
+				watch.EnginePID = int32(pid) // #nosec G115 -- PIDs fit in int32
 			}
 		case local:
 			// The user's own TorrServer on this machine: find it by its port,
@@ -192,26 +210,26 @@ func (s *Server) handleDashboardStream(w http.ResponseWriter, r *http.Request) {
 		}
 		now := time.Now()
 		echo := sub.Snapshot(topicEngine)
-		torrents := liveValue[torrentsState](sub, topicTorrents)
+		tState := liveValue[torrentsState](sub, topicTorrents)
 		system := liveValue[systemState](sub, topicSystem)
 		plays := liveValue[[]playback.Session](sub, topicPlays)
 		people := s.dashPeople(ctx, now)
-		played := s.dashPlayed(ctx, now, torrents.List)
+		played := s.dashPlayed(ctx, now, tState.List)
 		problems, notes := s.dashProblems(ctx, system, now)
 		for _, card := range []struct {
 			id string
 			c  templ.Component
 		}{
-			{"pulse", views.DashPulseStrip(dashPulse(ctx, plays, people, torrents, system))},
-			{"streams", views.DashStreamsCard(s.dashStreams(ctx, plays, torrents.List, system))},
+			{"pulse", views.DashPulseStrip(dashPulse(ctx, plays, people, tState, system))},
+			{"streams", views.DashStreamsCard(s.dashStreams(ctx, plays, tState.List, system))},
 			{"played", views.DashPlayedCard(played)},
-			{"swarm", views.DashSwarmCard(dashSwarm(ctx, torrents, plays, system.CacheSize))},
+			{"swarm", views.DashSwarmCard(dashSwarm(ctx, tState, plays, system.CacheSize))},
 			{"app", views.DashAppCard(s.dashApp(ctx, system, echo, plays))},
 			{"system", views.DashSystemCard(dashMachine(ctx, system))},
 			{"people", views.DashPeopleCard(people)},
 			{"sources", views.DashSourcesCard(dashSources(ctx, liveValue[map[string]sources.ServiceHealth](sub, topicSources)))},
 			{"problems", views.DashProblemsCard(problems, notes)},
-			{"gstreamer", views.GStreamerCard(s.gstSetup(user, liveValue[gstinstall.Status](sub, topicGStreamer), liveValue[torrserver.EchoInfo](sub, topicEngine)), true)},
+			{"gstreamer", views.GStreamerCard(s.gstSetup(user, liveValue[gstinstall.Status](sub, topicGStreamer), torrserver.EchoOf(liveValue[torrents.Info](sub, topicEngine))), true)},
 		} {
 			if err := patch(card.id, card.c); err != nil {
 				logSSEError(r, "patch dashboard "+card.id, err)
@@ -272,8 +290,8 @@ func viewerName(ctx context.Context, viewer string) string {
 	return viewer
 }
 
-func (s *Server) dashStreams(ctx context.Context, plays []playback.Session, list []torrserver.Torrent, sys systemState) []views.DashStream {
-	byHash := map[string]torrserver.Torrent{}
+func (s *Server) dashStreams(ctx context.Context, plays []playback.Session, list []torrents.Torrent, sys systemState) []views.DashStream {
+	byHash := map[string]torrents.Torrent{}
 	for _, t := range list {
 		byHash[strings.ToLower(t.Hash)] = t
 	}
@@ -289,7 +307,7 @@ func (s *Server) dashStreams(ctx context.Context, plays []playback.Session, list
 			Since:    humanDuration(ctx, time.Since(p.Started)),
 			Sent:     size(p.Bytes),
 			Delivery: speed(p.Rate),
-			Download: speed(t.Download),
+			Download: speed(t.DownloadRate),
 			Peers:    t.FormattedPeers(),
 			Buffer:   t.BufferPercent(sys.CacheSize),
 		}
@@ -297,10 +315,8 @@ func (s *Server) dashStreams(ctx context.Context, plays []playback.Session, list
 			row.Title = p.Hash[:min(len(p.Hash), 12)] + "…"
 		}
 		var size int64
-		for _, f := range t.FileStats {
-			if f.ID == p.File {
-				row.File, size = torrserver.StreamFileName(p.Hash, f), f.Length
-			}
+		if f, ok := t.File(p.File); ok {
+			row.File, size = torrents.StreamFileName(p.Hash, f), f.Size
 		}
 		if p.Kind == playback.HLS {
 			row.Kind = "HLS"
@@ -317,7 +333,7 @@ func (s *Server) dashStreams(ctx context.Context, plays []playback.Session, list
 		}
 		// The player takes data faster than the torrent brings it, and little
 		// is buffered ahead: playback is about to wait for the network.
-		if p.Rate > 0 && t.Download < p.Rate && row.Buffer < 30 && (size == 0 || t.LoadedSize < size) {
+		if p.Rate > 0 && t.DownloadRate < p.Rate && row.Buffer < 30 && (size == 0 || t.Loaded < size) {
 			row.Warn = i18n.T(ctx, "Downloading slower than it plays: it may pause to buffer.")
 		}
 		out = append(out, row)
@@ -326,8 +342,8 @@ func (s *Server) dashStreams(ctx context.Context, plays []playback.Session, list
 }
 
 // dashPlayed lists today's finished streams, newest first.
-func (s *Server) dashPlayed(ctx context.Context, now time.Time, list []torrserver.Torrent) []views.DashPlayed {
-	byHash := map[string]torrserver.Torrent{}
+func (s *Server) dashPlayed(ctx context.Context, now time.Time, list []torrents.Torrent) []views.DashPlayed {
+	byHash := map[string]torrents.Torrent{}
 	for _, t := range list {
 		byHash[strings.ToLower(t.Hash)] = t
 	}
@@ -375,13 +391,13 @@ func dashSwarm(ctx context.Context, t torrentsState, plays []playback.Session, c
 		Downloaded: size(totals.Downloaded), Uploaded: size(totals.Uploaded),
 		DownSpark: t.Down, UpSpark: t.Up,
 	}
-	active := slices.DeleteFunc(slices.Clone(t.List), func(tr torrserver.Torrent) bool { return tr.Stat < 1 || tr.Stat > 3 })
-	slices.SortStableFunc(active, func(a, b torrserver.Torrent) int { return cmp.Compare(b.Download, a.Download) })
+	active := slices.DeleteFunc(slices.Clone(t.List), func(tr torrents.Torrent) bool { return !stats.Connected(tr) })
+	slices.SortStableFunc(active, func(a, b torrents.Torrent) int { return cmp.Compare(b.DownloadRate, a.DownloadRate) })
 	for _, tr := range active {
 		row := views.DashTorrent{
 			Title: tr.DisplayName(), Status: i18n.T(ctx, tr.StatusLabel()), StatusClass: tr.StatusBadgeClass(),
-			Size: size(tr.TorrentSize), Down: speed(tr.Download), Up: speed(tr.Upload),
-			Peers:      i18n.Tf(ctx, "%d of %d · %d seeders", tr.ActivePeers, tr.TotalPeers, tr.Connected),
+			Size: size(tr.Size), Down: speed(tr.DownloadRate), Up: speed(tr.UploadRate),
+			Peers:      i18n.Tf(ctx, "%d of %d · %d seeders", tr.ActivePeers, tr.TotalPeers, tr.Seeders),
 			Downloaded: size(tr.Downloaded), Uploaded: size(tr.Uploaded),
 			Buffer: tr.BufferPercent(cacheSize),
 		}
@@ -390,10 +406,8 @@ func dashSwarm(ctx context.Context, t torrentsState, plays []playback.Session, c
 				continue
 			}
 			file := i18n.Tf(ctx, "File %d", p.File)
-			for _, f := range tr.FileStats {
-				if f.ID == p.File {
-					file = torrserver.StreamFileName(p.Hash, f)
-				}
+			if f, ok := tr.File(p.File); ok {
+				file = torrents.StreamFileName(p.Hash, f)
 			}
 			row.Playing = append(row.Playing, views.DashTorrentPlay{File: file, Viewer: viewerName(ctx, p.Viewer), OtherApp: p.OtherApp})
 		}
@@ -448,6 +462,7 @@ func (s *Server) dashProblems(ctx context.Context, sys systemState, now time.Tim
 			notes = append(notes, i18n.N(ctx, st.Restarts, "TorrServer restarted %d time since Moviestracker started.", "TorrServer restarted %d times since Moviestracker started."))
 		}
 	}
+	notes = append(notes, s.seedpipeNotes(ctx)...)
 	if h := sys.HTTPS; h != nil && h.Enabled {
 		switch c := h.Cert; {
 		case c.Error != "":
@@ -575,7 +590,8 @@ func (s *Server) dashApp(ctx context.Context, sys systemState, echoSnap live.Sna
 	self := views.DashProc{Name: "Moviestracker", Detail: s.version + " · " + i18n.Tf(ctx, "up %s", humanDuration(ctx, time.Since(s.startedAt))), Known: true, Online: true}
 	self.Memory, self.CPU = proc(sys.System.Self)
 
-	echo, _ := echoSnap.Value.(torrserver.EchoInfo)
+	info, _ := echoSnap.Value.(torrents.Info)
+	echo := torrserver.EchoOf(info)
 	known := echoSnap.Version > 0
 	engineRow := views.DashProc{Name: "TorrServer", Known: known, Online: echoSnap.Err == nil && echo.Version != ""}
 	switch {

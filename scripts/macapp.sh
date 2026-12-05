@@ -21,6 +21,7 @@ version="${1:?usage: macapp.sh <version>}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dist="${DIST:-$root/dist}"
 ts_version="$(awk '$1 == "version" {print $2}' "$root/scripts/torrserver.lock")"
+sp_version="$(awk '$1 == "version" {print $2}' "$root/scripts/seedpipe.lock")"
 # shellcheck source=scripts/shared-keys.sh
 . "$root/scripts/shared-keys.sh"
 
@@ -49,6 +50,15 @@ for arch in arm64 amd64; do
 done
 lipo -create -output "$contents/MacOS/moviestracker-server" "$work/moviestracker-arm64" "$work/moviestracker-amd64"
 lipo -create -output "$contents/MacOS/torrserver" "$work/torrserver-arm64" "$work/torrserver-amd64"
+# seedpipe: one universal program, with its licences.
+if [ -n "${SEEDPIPE_FROM:-}" ]; then
+  install -m 0755 "$SEEDPIPE_FROM/seedpipe" "$contents/MacOS/seedpipe"
+  install -m 0644 "$SEEDPIPE_FROM/LICENSE" "$contents/Resources/licenses/seedpipe-LICENSE"
+  install -m 0644 "$SEEDPIPE_FROM/NOTICE" "$contents/Resources/licenses/seedpipe-NOTICE"
+  install -m 0644 "$SEEDPIPE_FROM/THIRD-PARTY-LICENSES.txt" "$contents/Resources/licenses/seedpipe-THIRD-PARTY-LICENSES.txt"
+else
+  SP_TARGET=darwin/arm64 "$root/scripts/fetch-seedpipe.sh" "$contents/MacOS/seedpipe" "$contents/Resources/licenses"
+fi
 
 # The menu bar app itself.
 for target in arm64-apple-macos13 x86_64-apple-macos13; do
@@ -93,7 +103,7 @@ cat > "$contents/Info.plist" <<PLIST
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.entertainment</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>AGPL-3.0. Includes TorrServer $ts_version (GPL-3.0).</string>
+	<string>AGPL-3.0. Includes TorrServer $ts_version (GPL-3.0) and seedpipe $sp_version (Apache-2.0).</string>
 </dict>
 </plist>
 PLIST
@@ -111,7 +121,7 @@ Moviestracker runs it as a separate program and talks to it over HTTP.
 SOURCE
 
 # Ad hoc signatures: required on Apple Silicon, and they keep the bundle sealed.
-codesign --force --sign - "$contents/MacOS/moviestracker-server" "$contents/MacOS/torrserver"
+codesign --force --sign - "$contents/MacOS/moviestracker-server" "$contents/MacOS/torrserver" "$contents/MacOS/seedpipe"
 codesign --force --sign - "$app"
 
 ln -s /Applications "$work/dmg/Applications"
