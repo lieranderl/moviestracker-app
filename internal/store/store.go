@@ -350,14 +350,20 @@ type Progress struct {
 	UpdatedAt time.Time
 }
 
-// TorrServer is a TorrServer a user streams from. Only its address is kept:
-// its login stays in the user's browser.
+// TorrServer is a torrent server a user streams from: a TorrServer, or a
+// seedpipe when Engine says so. Only its address is kept: its login or
+// token stays in the user's browser.
 type TorrServer struct {
 	ID      string
 	Name    string
 	URL     string // http(s)://host[:port]
+	Engine  string // "" for TorrServer, or EngineSeedpipe; set when added
 	AddedAt time.Time
 }
+
+// EngineSeedpipe marks a server that is a seedpipe; an empty engine is
+// TorrServer, as every server was before seedpipe.
+const EngineSeedpipe = "seedpipe"
 
 // checkTorrServer is t with its name and address tidied, or why it cannot
 // be kept: the address must be an http(s) URL with a host.
@@ -370,6 +376,13 @@ func checkTorrServer(t TorrServer) (TorrServer, error) {
 	}
 	if t.Name == "" {
 		t.Name = u.Host
+	}
+	switch t.Engine {
+	case "", "torrserver":
+		t.Engine = ""
+	case EngineSeedpipe:
+	default:
+		return t, fmt.Errorf("unknown torrent engine %q", t.Engine)
 	}
 	if len(t.Name) > 80 || len(t.URL) > 300 {
 		return t, errors.New("TorrServer name or address is too long")

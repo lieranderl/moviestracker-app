@@ -1,0 +1,64 @@
+package web_test
+
+import (
+	"html"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// seedpipeList is what the browser posts after reading a seedpipe: its own
+// torrents, each with the files it read, and a magnet still resolving.
+const seedpipeList = `{"engine":"seedpipe","torrents":[
+	{"info_hash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c","name":"Big Buck Bunny","title":"Big Buck Bunny (2008)","size_bytes":276445467,
+	 "category":"movie","description_url":"https://www.themoviedb.org/movie/10378","asleep":false,"peers":7,"connected_seeders":5,
+	 "pieces_resident":1055,"pieces_total":1055,"download_bytes_per_sec":1048576,"file_count":2,
+	 "files":[{"index":0,"path":["Big Buck Bunny.en.srt"],"bytes":140},{"index":1,"path":["Big Buck Bunny.mp4"],"bytes":276134947}]},
+	{"info_hash":"cccccccccccccccccccccccccccccccccccccccc","file_count":0}
+]}`
+
+func TestASeedpipesTorrentListIsShownAsCards(t *testing.T) {
+	h, session, _ := torrServers(t)
+	res := postTorrents(t, h, seedpipeList, session)
+	body := html.UnescapeString(res.Body.String())
+	if res.Code != http.StatusOK || !strings.Contains(body, `id="torr-list-container"`) {
+		t.Fatalf("POST /api/ts/torrents = %d:\n%s", res.Code, body)
+	}
+	for _, want := range []string{"Big Buck Bunny (2008)", "Big Buck Bunny.mp4", "263.64 MB", "1.00 MB/s", `data-index="2"`, "cccccccccccccccccccccccccccccccccccccccc"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the seedpipe cards lack %q", want)
+		}
+	}
+}
+
+func TestASeedpipeListIsBoundedLikeTorrServers(t *testing.T) {
+	h, session, _ := torrServers(t)
+	files := strings.Repeat(`{"index":0,"path":["a"],"bytes":1},`, 5001)
+	huge := `{"engine":"seedpipe","torrents":[{"info_hash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c","file_count":5001,"files":[` + strings.TrimSuffix(files, ",") + `]}]}`
+	if res := postTorrents(t, h, huge, session); res.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("5001 files = %d, want 413", res.Code)
+	}
+	if res := postTorrents(t, h, `{"engine":"qbittorrent","torrents":[]}`, session); res.Code != http.StatusBadRequest {
+		t.Errorf("an unknown engine = %d, want 400", res.Code)
+	}
+}
+
+func TestASeedpipeTorrentPlaysInTheSharedPlayer(t *testing.T) {
+	h, session, _ := torrServers(t)
+	body := `{"engine":"seedpipe","hash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c","index":2,"kind":"direct","nonce":1,
+		"torrent":{"info_hash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c","name":"Big Buck Bunny","peers":7,"file_count":2,
+		"files":[{"index":0,"path":["Big Buck Bunny.en.srt"],"bytes":140},{"index":1,"path":["Big Buck Bunny.mp4"],"bytes":276134947}]}}`
+	res := postPlayer(t, h, "/api/ts/player", body, session)
+	if res.Code != http.StatusOK {
+		t.Fatalf("relay = %d %s", res.Code, res.Body)
+	}
+	for _, want := range []string{`id="torr-player-stats"`, "Big Buck Bunny.mp4"} {
+		if !strings.Contains(html.UnescapeString(res.Body.String()), want) {
+			t.Errorf("relay lacks %q", want)
+		}
+	}
+	other := strings.Replace(body, `"info_hash":"dd82`, `"info_hash":"ee82`, 1)
+	if res := postPlayer(t, h, "/api/ts/player", other, session); res.Code != http.StatusBadRequest {
+		t.Errorf("a torrent other than the hash = %d, want 400", res.Code)
+	}
+}

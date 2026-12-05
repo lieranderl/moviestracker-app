@@ -39,6 +39,7 @@ var torrServerOnly = []string{
 	"internal/web/player.go",                // TorrServer JSON posted by the browser
 	"internal/web/settings.go",              // TorrServer settings in the web app
 	"internal/web/torrents.go",              // TorrServer JSON posted by the browser
+	"internal/web/engines.go",               // TorrServer JSON posted by the browser, beside seedpipe's (wiring)
 }
 
 const (
@@ -59,6 +60,7 @@ var wiring = []string{
 	"cmd/server/main.go",
 	"internal/handlers/config.go",
 	"internal/handlers/handlers.go",
+	"internal/web/engines.go", // maps what the browser read, by the engine it read it from
 }
 
 var generated = regexp.MustCompile(`_templ\.go$`)

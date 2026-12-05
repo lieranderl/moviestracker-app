@@ -373,3 +373,26 @@ func TestTheSeedpipeEndpointCanChange(t *testing.T) {
 		t.Error("an ftp address was taken")
 	}
 }
+
+func TestTorrentsABrowserReadFromSeedpipeReadAsMoviestrackersOwn(t *testing.T) {
+	raw := `[{` + strings.TrimPrefix(bunny, "{")[:len(bunny)-2] + `,"files":` + bunnyFiles + `},` +
+		`{"info_hash":"cccc","file_count":0}]`
+	var listed []seedpipe.Listed
+	if err := json.Unmarshal([]byte(raw), &listed); err != nil {
+		t.Fatal(err)
+	}
+	list := seedpipe.FromBrowser(listed)
+	if len(list) != 2 {
+		t.Fatalf("got %d torrents", len(list))
+	}
+	b := list[0]
+	if b.Hash != bunnyHash || b.Title != "Big Buck Bunny (2008)" || b.State != torrents.StateActive || b.TMDB != (torrents.TitleRef{Kind: "movie", ID: 10378}) || b.Buffered != 250000 {
+		t.Errorf("bunny = %+v", b)
+	}
+	if len(b.Files) != 2 || b.Files[1] != (torrents.File{Number: 2, Path: "Big Buck Bunny.mp4", Size: 276134947}) {
+		t.Errorf("bunny files = %+v", b.Files)
+	}
+	if list[1].Hash != "cccc" || !list[1].GettingInfo() {
+		t.Errorf("a magnet still resolving = %+v", list[1])
+	}
+}

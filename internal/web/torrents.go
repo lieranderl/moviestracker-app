@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	neturl "net/url"
-	"slices"
 	"time"
 
 	"github.com/starfederation/datastar-go/datastar"
@@ -65,14 +64,15 @@ func (a *app) handleRecentTorrents(w http.ResponseWriter, r *http.Request) {
 
 // readTorrents is the signed-in visitor's torrent list the browser posted,
 // within bounds; otherwise it answers the request and returns false. The
-// browser posts the list as its TorrServer sends it.
+// browser posts the list as the user's torrent server sends it.
 func (a *app) readTorrents(w http.ResponseWriter, r *http.Request) ([]torrents.Torrent, bool) {
 	if _, ok := a.currentUser(r); !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return nil, false
 	}
 	var list struct {
-		Torrents []torrserver.Torrent `json:"torrents"`
+		Engine   string          `json:"engine"`
+		Torrents json.RawMessage `json:"torrents"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTorrentList)).Decode(&list)
 	var tooBig *http.MaxBytesError
@@ -84,11 +84,19 @@ func (a *app) readTorrents(w http.ResponseWriter, r *http.Request) ([]torrents.T
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return nil, false
 	}
-	if len(list.Torrents) > maxTorrents || slices.ContainsFunc(list.Torrents, func(t torrserver.Torrent) bool { return len(t.FileStats) > maxFilesPerTorrent }) {
+	if len(list.Torrents) == 0 {
+		list.Torrents = json.RawMessage("[]")
+	}
+	mapped, err := relayedTorrents(list.Engine, list.Torrents)
+	switch {
+	case errors.Is(err, errTooLarge):
 		http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
 		return nil, false
+	case err != nil:
+		http.Error(w, "Bad Request", http.StatusBadRequest)
+		return nil, false
 	}
-	return torrserver.ToTorrents(list.Torrents), true
+	return mapped, true
 }
 
 // maxSSLStatus bounds a posted certificate status: a few names and paths.

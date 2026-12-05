@@ -213,6 +213,7 @@ func (f *Firestore) RemoveFavorite(ctx context.Context, uid, kind string, tmdbID
 type torrServerRecord struct {
 	Name    string    `firestore:"name"`
 	URL     string    `firestore:"url"`
+	Engine  string    `firestore:"engine,omitempty"` // missing: TorrServer
 	AddedAt time.Time `firestore:"addedAt"`
 }
 
@@ -232,7 +233,7 @@ func (f *Firestore) TorrServers(ctx context.Context, uid string) ([]TorrServer, 
 		if err := doc.DataTo(&rec); err != nil {
 			return nil, fmt.Errorf("read TorrServer %s: %w", doc.Ref.ID, err)
 		}
-		out = append(out, TorrServer{ID: doc.Ref.ID, Name: rec.Name, URL: rec.URL, AddedAt: rec.AddedAt})
+		out = append(out, TorrServer{ID: doc.Ref.ID, Name: rec.Name, URL: rec.URL, Engine: rec.Engine, AddedAt: rec.AddedAt})
 	}
 	return out, nil
 }
@@ -255,7 +256,7 @@ func (f *Firestore) SaveTorrServer(ctx context.Context, uid string, t TorrServer
 			if err := snap.DataTo(&rec); err != nil {
 				return TorrServer{}, fmt.Errorf("read TorrServer: %w", err)
 			}
-			return TorrServer{ID: t.ID, Name: rec.Name, URL: rec.URL, AddedAt: rec.AddedAt}, nil
+			return TorrServer{ID: t.ID, Name: rec.Name, URL: rec.URL, Engine: rec.Engine, AddedAt: rec.AddedAt}, nil
 		}
 		if !notFound(err) {
 			return TorrServer{}, fmt.Errorf("save TorrServer: %w", err)
@@ -265,7 +266,7 @@ func (f *Firestore) SaveTorrServer(ctx context.Context, uid string, t TorrServer
 		t.ID = newID()
 	}
 	t.AddedAt = f.opts.now().UTC()
-	if err := f.accountSet(ctx, uid, f.torrServers(uid).Doc(t.ID), torrServerRecord{Name: t.Name, URL: t.URL, AddedAt: t.AddedAt}); err != nil {
+	if err := f.accountSet(ctx, uid, f.torrServers(uid).Doc(t.ID), torrServerRecord{Name: t.Name, URL: t.URL, Engine: t.Engine, AddedAt: t.AddedAt}); err != nil {
 		return TorrServer{}, fmt.Errorf("save TorrServer: %w", err)
 	}
 	return t, nil
