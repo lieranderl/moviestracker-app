@@ -35,7 +35,7 @@ func (s *Server) letReachableDevicesInThroughApps() {
 
 // openAppsPort opens the gateway's ports at startup when an admin left it on.
 func (s *Server) openAppsPort() {
-	if s.appsPort == nil || !s.store.State().Gateway.Enabled {
+	if s.appsPort == nil || !s.store.State().Gateway.Enabled || !s.usingTorrServer() {
 		return
 	}
 	if err := s.openAppsPorts(); err != nil {

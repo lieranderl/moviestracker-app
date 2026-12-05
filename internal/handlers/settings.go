@@ -46,7 +46,12 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), settingsTimeout)
 	defer cancel()
-	switch id := r.PathValue("section"); id {
+	id := r.PathValue("section")
+	if id != "security" && id != "users" && !s.usingTorrServer() {
+		http.NotFound(w, r) // TorrServer's settings, GStreamer, HTTPS, other apps
+		return
+	}
+	switch id {
 	case "gstreamer":
 		templ.Handler(views.SettingsPage(user, s.gstreamerView(ctx))).ServeHTTP(w, r)
 	case "security":
@@ -71,7 +76,7 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 
 // managed reports whether Moviestracker runs the engine (startup options apply).
 func (s *Server) managed() bool {
-	return s.engine != nil && s.engineMode() == config.EngineManaged
+	return s.usingTorrServer() && s.engine != nil && s.engineMode() == config.EngineManaged
 }
 
 // engineSectionView shows a section with TorrServer's current values.

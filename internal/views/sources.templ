@@ -17,30 +17,34 @@ const (
 // only whether one is saved. A non-empty *Env field names the environment
 // variable that overrides the setting, which makes it read-only.
 type SourcesView struct {
-	Welcome       bool
-	TMDBKeySet    bool
-	TMDBEnv       string
-	TMDBShared    bool // no key of one's own: Moviestracker's shared key is in use
-	TMDBCanShare  bool // this build has a shared key to go back to
-	JacRedURL     string
-	JacRedKeySet  bool // a key of one's own is saved (or JACRED_APIKEY)
-	JacRedShared  bool // jacred.su runs on Moviestracker's project key
-	JacRedCanShare bool // this build has that key to go back to
-	JacRedEnv     string
-	IMDbOn        bool
-	IMDbEnv       string
+	Welcome           bool
+	TMDBKeySet        bool
+	TMDBEnv           string
+	TMDBShared        bool // no key of one's own: Moviestracker's shared key is in use
+	TMDBCanShare      bool // this build has a shared key to go back to
+	JacRedURL         string
+	JacRedKeySet      bool // a key of one's own is saved (or JACRED_APIKEY)
+	JacRedShared      bool // jacred.su runs on Moviestracker's project key
+	JacRedCanShare    bool // this build has that key to go back to
+	JacRedEnv         string
+	IMDbOn            bool
+	IMDbEnv           string
 	TorrServerURL     string
 	TorrServerUser    string
 	TorrServerPassSet bool // a password is saved; never sent back
 	TorrServerEnv     string
-	Engine        EngineView
-	GStreamer     GStreamerSetup // browser playback, when Moviestracker can install GStreamer
+	Engine            EngineView // the managed TorrServer
+	EngineKind        string     // the engine in use: "torrserver" or "seedpipe"
+	EngineKindEnv     string     // MT_ENGINE when it fixes the engine
+	Seedpipe          SeedpipeView
+	GStreamer         GStreamerSetup // browser playback, when Moviestracker can install GStreamer
 }
 
-// EngineView describes the managed TorrServer. It never carries the
-// engine's address or password.
+// EngineView describes a managed engine program. It never carries the
+// engine's address, password or token.
 type EngineView struct {
-	Available bool   // a TorrServer program was found
+	Name      string // "TorrServer" or "seedpipe"
+	Available bool   // the engine's program was found
 	Mode      string // "managed" or "external"
 	State     string
 	Version   string
@@ -76,7 +80,7 @@ templ SourcesPage(user *auth.User, v SourcesView) {
 				{ tr(ctx, "Sources") }
 			</h1>
 			<p class="text-base-content/70">
-				{ tr(ctx, "Moviestracker runs on this machine, but finding titles needs the internet: TMDB for movies and series, JacRed for torrent releases. Streaming goes through TorrServer.") }
+				{ tr(ctx, "Moviestracker runs on this machine, but finding titles needs the internet: TMDB for movies and series, JacRed for torrent releases. Streaming goes through a torrent engine: TorrServer or seedpipe.") }
 			</p>
 		</header>
 		if v.Welcome {
@@ -95,7 +99,7 @@ templ SourcesPage(user *auth.User, v SourcesView) {
 		}
 		@TMDBSource(v, SourceStatus{})
 		@JacRedSource(v, SourceStatus{})
-		@TorrServerSource(v, SourceStatus{})
+		@EngineSource(v, SourceStatus{})
 		@GStreamerLive(v.GStreamer, false)
 		@IMDbSource(v, SourceStatus{})
 	}
@@ -187,7 +191,9 @@ templ TMDBSource(v SourcesView, st SourceStatus) {
 						class="grow font-mono"
 						if v.TMDBShared {
 							placeholder={ tr(ctx, "Optional: paste your own TMDB token or API key") }
-						} else if v.TMDBKeySet {
+						}
+						else
+						if v.TMDBKeySet {
 							placeholder={ tr(ctx, "A key is saved — paste a new one to replace it") }
 						} else {
 							placeholder={ tr(ctx, "Paste your TMDB token or API key") }
@@ -252,8 +258,8 @@ templ JacRedSource(v SourcesView, st SourceStatus) {
 				</button>
 			</div>
 		}
-if !v.JacRedShared && !v.JacRedCanShare {
-					<div role="note" class="alert alert-soft alert-info text-sm items-start">
+		if !v.JacRedShared && !v.JacRedCanShare {
+			<div role="note" class="alert alert-soft alert-info text-sm items-start">
 				@Icon("key-round", "size-4 mt-0.5")
 				<div class="space-y-1">
 					<p class="font-semibold">{ tr(ctx, "From 9 October 2026, jacred.su searches need a free personal key.") }</p>
@@ -299,15 +305,57 @@ if !v.JacRedShared && !v.JacRedCanShare {
 	}
 }
 
-// TorrServerSource chooses between the TorrServer Moviestracker runs and an
-// existing one.
-templ TorrServerSource(v SourcesView, st SourceStatus) {
-	@sourceCard("source-torrserver", "server", tr(ctx, "TorrServer — streaming")) {
+// EngineSource picks the torrent engine, TorrServer or seedpipe, and where
+// it runs. One engine runs at a time; saving an engine's form switches to it.
+templ EngineSource(v SourcesView, st SourceStatus) {
+	@sourceCard("source-engine", "server", tr(ctx, "Torrent engine — streaming")) {
 		<p class="text-sm text-base-content/70">
-			{ tr(ctx, "TorrServer downloads and streams the torrents you play. Moviestracker can run it for you, hidden behind Moviestracker, or use one you already run.") }
+			{ tr(ctx, "The torrent engine downloads and streams the torrents you play. Moviestracker can run it for you, hidden behind Moviestracker, or use one you already run.") }
 		</p>
+		<div class="space-y-4" data-signals={ templ.JSONString(map[string]string{"engineKind": v.EngineKind}) }>
+			if v.EngineKindEnv != "" {
+				@envNote(v.EngineKindEnv)
+			} else {
+				<div role="radiogroup" aria-label={ tr(ctx, "Torrent engine") } class="join w-full">
+					<input type="radio" name="engine-kind" value="torrserver" class="join-item btn btn-sm grow" aria-label="TorrServer" data-bind:engine-kind/>
+					<input type="radio" name="engine-kind" value="seedpipe" class="join-item btn btn-sm grow" aria-label="seedpipe" data-bind:engine-kind/>
+				</div>
+			}
+			<div data-show="$engineKind === 'torrserver'">
+				@torrServerForm(v)
+			</div>
+			<div data-show="$engineKind === 'seedpipe'">
+				@seedpipeForm(v)
+			</div>
+		</div>
+		@sourceStatus(st)
+	}
+}
+
+// chooseFixedEngine switches to an engine whose address the environment
+// fixes: only MT_ENGINE takes the choice of engine away from admins.
+templ chooseFixedEngine(v SourcesView, kind, name string) {
+	if v.EngineKindEnv == "" && v.EngineKind != kind {
+		<button
+			type="button"
+			class="btn btn-primary btn-sm"
+			data-indicator:engine-choosing
+			data-attr:disabled="$engineChoosing"
+			data-on:click="@post('/api/settings/sources/engine', {filterSignals: {include: /^engineKind$/}})"
+		>
+			<span class="loading loading-spinner loading-xs hidden" data-class:hidden="!$engineChoosing"></span>
+			{ trf(ctx, "Use %s", name) }
+		</button>
+	}
+}
+
+// torrServerForm chooses between the TorrServer Moviestracker runs and an
+// existing one.
+templ torrServerForm(v SourcesView) {
+	<div class="space-y-4">
 		if v.TorrServerEnv != "" {
 			@envNote(v.TorrServerEnv)
+			@chooseFixedEngine(v, "torrserver", "TorrServer")
 		} else {
 			<form
 				class="space-y-4"
@@ -377,34 +425,34 @@ templ TorrServerSource(v SourcesView, st SourceStatus) {
 					{ tr(ctx, "Connect and save") }
 				</button>
 			</form>
-			if v.Engine.Available && v.Engine.managed() {
-				@engineStatus(v.Engine)
+			if v.Engine.Available && v.Engine.managed() && v.EngineKind != "seedpipe" {
+				@engineStatus(v.Engine, "/api/settings/engine/restart")
 			}
 		}
-		@sourceStatus(st)
-	}
+	</div>
 }
 
-// engineStatus shows how the managed TorrServer is doing, with a restart button.
-templ engineStatus(e EngineView) {
+// engineStatus shows how a managed engine is doing, with a restart button
+// that posts to restartURL.
+templ engineStatus(e EngineView, restartURL string) {
 	<div class="flex flex-wrap items-center justify-between gap-3 rounded-box bg-base-100 border border-base-content/10 p-3">
 		<div class="flex items-center gap-2 text-sm">
 			switch e.State {
 				case "running":
 					<span class="status status-success" aria-hidden="true"></span>
-					<span>{ tr(ctx, "Running TorrServer") } <span class="font-mono">{ e.Version }</span></span>
+					<span>{ trf(ctx, "Running %s", e.Name) } <span class="font-mono">{ e.Version }</span></span>
 				case "starting", "restarting":
 					<span class="status status-warning animate-pulse" aria-hidden="true"></span>
-					<span>{ tr(ctx, "Starting TorrServer…") }</span>
+					<span>{ trf(ctx, "Starting %s…", e.Name) }</span>
 				default:
 					<span class="status status-error" aria-hidden="true"></span>
-					<span>{ tr(ctx, "TorrServer is not running") }</span>
+					<span>{ trf(ctx, "%s is not running", e.Name) }</span>
 			}
 			if e.Restarts > 0 {
 				<span class="badge badge-sm badge-ghost">{ trn(ctx, e.Restarts, "%d restart", "%d restarts") }</span>
 			}
 		</div>
-		<button type="button" class="btn btn-sm btn-outline" data-indicator:engine-restarting data-attr:disabled="$engineRestarting" data-on:click="@post('/api/settings/engine/restart', {filterSignals: {include: /^$/}})">
+		<button type="button" class="btn btn-sm btn-outline" data-indicator:engine-restarting data-attr:disabled="$engineRestarting" data-on:click={ "@post('" + restartURL + "', {filterSignals: {include: /^$/}})" }>
 			<span class="loading loading-spinner loading-xs hidden" data-class:hidden="!$engineRestarting"></span>
 			@Icon("rotate-cw", "size-4")
 			{ tr(ctx, "Restart") }

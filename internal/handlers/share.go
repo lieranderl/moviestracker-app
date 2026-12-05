@@ -65,8 +65,11 @@ func (s *Server) streamLinks() views.StreamLinks {
 // engineLabel is how pages name the TorrServer in use. Its address stays in
 // Settings → Sources: pages and links never reveal it.
 func (s *Server) engineLabel() string {
-	if s.engine != nil && s.engineMode() == config.EngineManaged {
+	if s.managed() || s.seedpipeManaged() {
 		return "Run by Moviestracker"
+	}
+	if !s.usingTorrServer() {
+		return "Your seedpipe"
 	}
 	return "Your TorrServer"
 }

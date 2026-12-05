@@ -280,7 +280,7 @@ func (s *Server) handleTorrServerAdd(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/torrents", http.StatusSeeOther)
 		return
 	}
-	msg, kind := TorrentAddResult(r.Context(), added, refused, failed)
+	msg, kind := TorrentAddResult(r.Context(), s.engineName(), added, refused, failed)
 	sse := datastar.NewSSE(w, r)
 	if added > 0 {
 		list, _ := engine.List(ctx)
@@ -319,11 +319,11 @@ func readTorrentFile(fh *multipart.FileHeader) ([]byte, error) {
 }
 
 // TorrentAddResult tells what an Add Torrents form did, in one sentence or two.
-func TorrentAddResult(ctx context.Context, added int, refused, failed []string) (string, string) {
+func TorrentAddResult(ctx context.Context, engine string, added int, refused, failed []string) (string, string) {
 	var parts []string
 	switch {
 	case added > 0:
-		parts = append(parts, i18n.N(ctx, added, "Added %d torrent to TorrServer.", "Added %d torrents to TorrServer."))
+		parts = append(parts, i18n.Tf(ctx, "Added to %s: %s.", engine, i18n.N(ctx, added, "%d torrent", "%d torrents")))
 	default:
 		parts = append(parts, i18n.T(ctx, "Nothing was added."))
 	}
@@ -331,7 +331,7 @@ func TorrentAddResult(ctx context.Context, added int, refused, failed []string) 
 		parts = append(parts, i18n.Tf(ctx, "Not torrent links or .torrent files: %s. Use magnet, http(s) or torrs links, info-hashes or .torrent files.", strings.Join(refused, ", ")))
 	}
 	if len(failed) > 0 {
-		parts = append(parts, i18n.Tf(ctx, "TorrServer could not add: %s.", strings.Join(failed, ", ")))
+		parts = append(parts, i18n.Tf(ctx, "%s could not add: %s.", engine, strings.Join(failed, ", ")))
 	}
 	switch {
 	case added > 0 && len(refused)+len(failed) == 0:
@@ -377,13 +377,13 @@ func (s *Server) handleTorrServerAction(w http.ResponseWriter, r *http.Request) 
 			patchTorrAlert(r, datastar.NewSSE(w, r), i18n.T(r.Context(), "This torrent is still getting its info from peers: stopping it now would remove it. To get rid of it, an administrator can remove it."), "warning")
 			return
 		}
-		err, failure = client.DropTorrent(ctx, hash), i18n.T(ctx, "TorrServer could not stop this torrent. Check that it is running.")
+		err, failure = client.DropTorrent(ctx, hash), i18n.Tf(ctx, "%s could not stop this torrent. Check that it is running.", s.engineName())
 	case "rem":
 		if !user.IsAdmin() {
 			http.Error(w, "Only an administrator can remove a torrent.", http.StatusForbidden)
 			return
 		}
-		err, failure = engine.Remove(ctx, hash), i18n.T(ctx, "TorrServer could not remove this torrent. Check that it is running.")
+		err, failure = engine.Remove(ctx, hash), i18n.Tf(ctx, "%s could not remove this torrent. Check that it is running.", s.engineName())
 		if err == nil {
 			s.forgetTitle(hash)
 		}
@@ -445,7 +445,7 @@ func (s *Server) handleTorrServerFiles(w http.ResponseWriter, r *http.Request) {
 	sse := datastar.NewSSE(w, r)
 	if err != nil {
 		slog.Warn("failed to get torrent files", "hash", logValue(hash), "error", logError(err))
-		patchTorrAlert(r, sse, i18n.T(r.Context(), "TorrServer could not load the files of this torrent. Try again once it has metadata."), "error")
+		patchTorrAlert(r, sse, i18n.Tf(r.Context(), "%s could not load the files of this torrent. Try again once it has metadata.", s.engineName()), "error")
 		return
 	}
 
@@ -705,6 +705,13 @@ type hlsOutputCache struct {
 	outputs map[hlsOutputKey]torrserver.HLSOutput
 }
 
+// clear forgets every output, as when the engine changes.
+func (c *hlsOutputCache) clear() {
+	c.mu.Lock()
+	c.outputs = nil
+	c.mu.Unlock()
+}
+
 func (c *hlsOutputCache) store(key hlsOutputKey, out torrserver.HLSOutput) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -810,6 +817,10 @@ func (s *Server) proxyStream(w http.ResponseWriter, r *http.Request, hash string
 // playlists are rewritten line by line by rewrite, so the player's next
 // requests come back through Moviestracker.
 func (s *Server) proxyEngine(w http.ResponseWriter, r *http.Request, enginePath, rawQuery string, play *playback.Request, rewrite func(string) string) {
+	if !s.usingTorrServer() {
+		http.NotFound(w, r) // GStreamer's HLS is TorrServer's
+		return
+	}
 	targetURL := s.torrServer.ActiveURL() + "/" + enginePath
 	if rawQuery != "" {
 		targetURL += "?" + rawQuery

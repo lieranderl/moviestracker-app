@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -21,6 +20,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/lieranderl/moviestracker-app/internal/childproc"
 )
 
 // DefaultPort is where the engine listens unless that port is taken. It is
@@ -282,7 +283,7 @@ func (s *Supervisor) launch(ctx context.Context, stop <-chan struct{}) (*run, er
 		args = append(args, "--torrentaddr", peer)
 	}
 	if options.HTTPS {
-		sslPort, err := loopbackPort(port + 1)
+		sslPort, err := childproc.LoopbackPort(port + 1)
 		if err != nil {
 			_ = out.Close()
 			return nil, err
@@ -293,12 +294,12 @@ func (s *Supervisor) launch(ctx context.Context, stop <-chan struct{}) (*run, er
 	cmd.Dir = s.cfg.Dir
 	cmd.Env = append(os.Environ(), s.cfg.Env...)
 	cmd.Stdout, cmd.Stderr = out, out
-	cmd.SysProcAttr = sysProcAttr()
+	cmd.SysProcAttr = childproc.SysProcAttr()
 	if err := cmd.Start(); err != nil {
 		_ = out.Close()
 		return nil, fmt.Errorf("start TorrServer: %w", err)
 	}
-	tieToMoviestracker(cmd.Process)
+	childproc.Tie(cmd.Process)
 	r := &run{cmd: cmd, port: port, exited: make(chan struct{}), stop: make(chan struct{}), done: make(chan struct{})}
 	go func() {
 		_ = cmd.Wait()
@@ -423,14 +424,14 @@ func exitReason(cmd *exec.Cmd) string {
 // something else holds it.
 func (s *Supervisor) choosePort(ctx context.Context) (int, error) {
 	port := s.cfg.Port
-	if portFree(port) {
+	if childproc.PortFree(port) {
 		return port, nil
 	}
 	if s.ownEngineOn(ctx, port) {
 		slog.Info("shutting down an engine left by an earlier run", "port", port)
 		s.shutdown(ctx, port)
 		deadline := time.Now().Add(10 * time.Second)
-		for !portFree(port) {
+		for !childproc.PortFree(port) {
 			if time.Now().After(deadline) {
 				return 0, fmt.Errorf("the engine left on port %d did not stop", port)
 			}
@@ -438,26 +439,8 @@ func (s *Supervisor) choosePort(ctx context.Context) (int, error) {
 		}
 		return port, nil
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, fmt.Errorf("find a free port: %w", err)
-	}
-	defer func() { _ = ln.Close() }()
 	slog.Info("engine port is taken by another program; using another", "taken", port)
-	return ln.Addr().(*net.TCPAddr).Port, nil
-}
-
-// loopbackPort is preferred when it is free on loopback, else any free port.
-func loopbackPort(preferred int) (int, error) {
-	if portFree(preferred) {
-		return preferred, nil
-	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, fmt.Errorf("find a free port: %w", err)
-	}
-	defer func() { _ = ln.Close() }()
-	return ln.Addr().(*net.TCPAddr).Port, nil
+	return childproc.AnyPort()
 }
 
 // ownEngineOn reports whether port is held by a TorrServer that accepts our
@@ -510,24 +493,6 @@ func (s *Supervisor) authorized(ctx context.Context, port int, user, password st
 	}
 	_ = resp.Body.Close()
 	return resp.StatusCode == http.StatusOK
-}
-
-func portFree(port int) bool {
-	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return false
-	}
-	_ = ln.Close()
-	// macOS lets 127.0.0.1:port be bound while another program listens on
-	// every interface (*:port), which then answers on loopback too: a port
-	// anyone answers on is not free.
-	conn, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
-	if err != nil {
-		return true
-	}
-	_ = conn.Close()
-	return false
 }
 
 func baseURL(port int) string {

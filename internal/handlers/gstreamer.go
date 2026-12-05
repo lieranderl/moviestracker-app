@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
-	"github.com/lieranderl/moviestracker-app/internal/config"
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
@@ -21,7 +20,7 @@ const topicGStreamer = "gstreamer"
 // gstCan reports whether Moviestracker can download GStreamer: in the macOS
 // app, for the TorrServer it runs itself.
 func (s *Server) gstCan() bool {
-	return s.gst != nil && s.engine != nil && s.engineMode() == config.EngineManaged
+	return s.gst != nil && s.managed()
 }
 
 // gstSetup is the GStreamer card for user, with echo telling whether

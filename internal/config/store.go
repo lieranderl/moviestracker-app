@@ -36,6 +36,11 @@ type State struct {
 	Sessions   []Session  `json:"sessions"`
 	Sources    Sources    `json:"sources"`
 	TorrServer TorrServer `json:"torrserver"`
+	// Engine is the torrent engine in use: EngineTorrServer (also when empty)
+	// or EngineSeedpipe. One runs at a time.
+	Engine string `json:"engine,omitempty"`
+	// Seedpipe is the seedpipe engine, used when Engine is EngineSeedpipe.
+	Seedpipe Seedpipe `json:"seedpipe,omitzero"`
 	// LinkSecret signs the stream links given to external players; replacing
 	// it cancels every link.
 	LinkSecret string `json:"linkSecret,omitempty"`
@@ -108,6 +113,32 @@ const (
 	EngineManaged  = "managed"
 	EngineExternal = "external"
 )
+
+// Torrent engines.
+const (
+	EngineTorrServer = "torrserver"
+	EngineSeedpipe   = "seedpipe"
+)
+
+// EngineKind is the torrent engine in use: EngineSeedpipe when chosen, else
+// EngineTorrServer.
+func (st State) EngineKind() string {
+	if st.Engine == EngineSeedpipe {
+		return EngineSeedpipe
+	}
+	return EngineTorrServer
+}
+
+// Seedpipe is the seedpipe engine: managed by Moviestracker (its own token is
+// kept in <data>/seedpipe), or an existing seedpipe at URL. An empty Mode
+// means managed when a seedpipe program is available and external otherwise.
+type Seedpipe struct {
+	Mode string `json:"mode,omitempty"`
+	URL  string `json:"url,omitempty"`
+	// Token is an existing seedpipe's API token. It has to be sent, so it is
+	// kept as is; the state file is readable by its owner only.
+	Token string `json:"token,omitempty"`
+}
 
 // TorrServer is the torrent engine: managed by Moviestracker, or an existing
 // TorrServer at URL. An empty Mode means managed when a TorrServer program

@@ -71,7 +71,20 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 	return func(ctx context.Context) (any, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if time.Since(readAt) > slowRefresh {
+		if time.Since(readAt) > slowRefresh && !s.usingTorrServer() {
+			// seedpipe keeps its cache in memory and has no GStreamer or HTTPS.
+			readAt, https, diskCache, segment = time.Now(), nil, "", 6
+			eng := s.torrentEngine()
+			go func() {
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				defer cancel()
+				if size, err := eng.CacheSize(ctx); err == nil {
+					mu.Lock()
+					cacheSize = size
+					mu.Unlock()
+				}
+			}()
+		} else if time.Since(readAt) > slowRefresh {
 			// Read in the background: the machine's figures never wait on a
 			// slow or unreachable TorrServer.
 			readAt = time.Now()
@@ -98,10 +111,14 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 		}
 		watch := stats.Watch{Disks: []string{s.store.Dir()}}
 		elsewhere := false
-		switch port, local := engineLocalPort(s.torrServer.ActiveURL()); {
+		switch port, local := engineLocalPort(s.engineURL()); {
 		case s.managed():
 			if st := s.engine.Status(); st.State == engine.Running {
 				watch.EnginePID = int32(st.PID) // #nosec G115 -- PIDs fit in int32
+			}
+		case s.seedpipeManaged():
+			if pid, ok := s.seedpipePID(); ok {
+				watch.EnginePID = int32(pid) // #nosec G115 -- PIDs fit in int32
 			}
 		case local:
 			// The user's own TorrServer on this machine: find it by its port,
@@ -445,6 +462,7 @@ func (s *Server) dashProblems(ctx context.Context, sys systemState, now time.Tim
 			notes = append(notes, i18n.N(ctx, st.Restarts, "TorrServer restarted %d time since Moviestracker started.", "TorrServer restarted %d times since Moviestracker started."))
 		}
 	}
+	notes = append(notes, s.seedpipeNotes(ctx)...)
 	if h := sys.HTTPS; h != nil && h.Enabled {
 		switch c := h.Cert; {
 		case c.Error != "":

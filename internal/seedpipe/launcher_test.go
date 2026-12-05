@@ -1,0 +1,381 @@
+package seedpipe_test
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
+)
+
+// fakeEnv makes the test binary a stand-in seedpipe: `serve --listen
+// IP:PORT` answering /healthz, /api/v1/status and /api/v1/shutdown behind
+// SEEDPIPE_TOKEN, and exiting on POST /crash. It writes its command line to
+// args in its working directory.
+const fakeEnv = "SEEDPIPE_TEST_FAKE"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(fakeEnv) == "1" {
+		runFake()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func runFake() {
+	_ = os.WriteFile("args", []byte(strings.Join(os.Args[1:], "\n")), 0o600) // #nosec G703 -- the stand-in's own working directory
+	listen := ""
+	for i, a := range os.Args {
+		if a == "--listen" && i+1 < len(os.Args) {
+			listen = os.Args[i+1]
+		}
+	}
+	token := os.Getenv("SEEDPIPE_TOKEN")
+	if d, err := time.ParseDuration(os.Getenv("SEEDPIPE_TEST_DELAY")); err == nil {
+		time.Sleep(d) // a seedpipe slow to start
+	}
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		os.Exit(2)
+	}
+	mux := http.NewServeMux()
+	authed := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer "+token {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			h(w, r)
+		}
+	}
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /api/v1/status", authed(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"version":"0.2.0","cache":{"configured_bytes":67108864}}`))
+	}))
+	mux.HandleFunc("POST /api/v1/shutdown", authed(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		go func() { time.Sleep(20 * time.Millisecond); os.Exit(0) }()
+	}))
+	mux.HandleFunc("POST /crash", func(http.ResponseWriter, *http.Request) { os.Exit(3) })
+	_ = http.Serve(ln, mux) // #nosec G114 -- a test stand-in
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func newLauncher(t *testing.T, dir string, port int, onReady func(url, token string)) *seedpipe.Launcher {
+	t.Helper()
+	l := seedpipe.NewLauncher(seedpipe.LaunchConfig{
+		Binary: os.Args[0], Dir: dir, Port: port, Env: []string{fakeEnv + "=1"},
+		ReadyTimeout: 10 * time.Second, MinBackoff: 20 * time.Millisecond, MaxBackoff: 200 * time.Millisecond,
+		OnReady: onReady,
+	})
+	t.Cleanup(func() { _ = l.Stop() })
+	return l
+}
+
+func statusCode(url, token string) int {
+	req, _ := http.NewRequest(http.MethodGet, url+"/api/v1/status", nil)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestSeedpipeRunsOnLoopbackBehindAGeneratedToken(t *testing.T) {
+	dir := t.TempDir()
+	port := freePort(t)
+	var readyURL, readyToken string
+	l := newLauncher(t, dir, port, func(url, token string) { readyURL, readyToken = url, token })
+	if err := l.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	url, token := l.Endpoint()
+	if url != "http://127.0.0.1:"+strconv.Itoa(port) || len(token) < 32 {
+		t.Fatalf("endpoint %q, token of %d characters", url, len(token))
+	}
+	if readyURL != url || readyToken != token {
+		t.Errorf("OnReady got %q", readyURL)
+	}
+	if code := statusCode(url, token); code != http.StatusOK {
+		t.Errorf("status with the token = %d", code)
+	}
+	if code := statusCode(url, ""); code != http.StatusUnauthorized {
+		t.Errorf("status without a token = %d, want 401", code)
+	}
+	st := l.Status()
+	if st.State != seedpipe.Running || st.Version != "0.2.0" || st.Port != port || st.PID == 0 {
+		t.Errorf("status = %+v", st)
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "args")) // #nosec G304 -- the test's temporary directory
+	if strings.Contains(string(args), token) {
+		t.Error("the token is on the command line, where any local user can read it")
+	}
+	for _, want := range []string{"serve", "--listen\n127.0.0.1:" + strconv.Itoa(port), "--state-dir", "--config"} {
+		if !strings.Contains(string(args), want) {
+			t.Errorf("args %q lack %q", args, want)
+		}
+	}
+	info, err := os.Stat(filepath.Join(dir, "token"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("token file: %v, %v", info, err)
+	}
+}
+
+func TestSeedpipeKeepsItsTokenAcrossRestartsOfMoviestracker(t *testing.T) {
+	dir := t.TempDir()
+	first := newLauncher(t, dir, freePort(t), nil)
+	if err := first.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	_, token := first.Endpoint()
+	_ = first.Stop()
+	second := newLauncher(t, dir, freePort(t), nil)
+	if err := second.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, again := second.Endpoint(); again != token {
+		t.Error("a new token after a restart: signed links and the web app's saved token would break")
+	}
+}
+
+func TestStoppingSeedpipeEndsIt(t *testing.T) {
+	l := newLauncher(t, t.TempDir(), freePort(t), nil)
+	if err := l.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	url, token := l.Endpoint()
+	if err := l.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if code := statusCode(url, token); code != 0 {
+		t.Errorf("seedpipe still answers %d after Stop", code)
+	}
+	if st := l.Status(); st.State != seedpipe.Stopped {
+		t.Errorf("state %v", st.State)
+	}
+}
+
+func TestOnlyOneStartRunsSeedpipeAndStopEndsIt(t *testing.T) {
+	l := newLauncher(t, t.TempDir(), freePort(t), nil)
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() { errs <- l.Start(context.Background()) }()
+	}
+	var started int
+	for range 2 {
+		if err := <-errs; err == nil {
+			started++
+		}
+	}
+	if started != 1 {
+		t.Fatalf("%d of two concurrent Starts ran seedpipe, want 1", started)
+	}
+	url, token := l.Endpoint()
+	if err := l.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if code := statusCode(url, token); code != 0 {
+		t.Errorf("a seedpipe still answers %d after Stop", code)
+	}
+}
+
+func TestStoppingASeedpipeStillStartingEndsIt(t *testing.T) {
+	port := freePort(t)
+	l := seedpipe.NewLauncher(seedpipe.LaunchConfig{
+		Binary: os.Args[0], Dir: t.TempDir(), Port: port, Env: []string{fakeEnv + "=1", "SEEDPIPE_TEST_DELAY=400ms"},
+		ReadyTimeout: 10 * time.Second, MinBackoff: 20 * time.Millisecond, MaxBackoff: 200 * time.Millisecond,
+	})
+	t.Cleanup(func() { _ = l.Stop() })
+	errs := make(chan error, 1)
+	go func() { errs <- l.Start(context.Background()) }()
+	for l.Status().State != seedpipe.Starting {
+		time.Sleep(time.Millisecond)
+	}
+	if err := l.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errs; err == nil {
+		t.Error("Start reported success after Stop")
+	}
+	time.Sleep(600 * time.Millisecond) // past the stand-in's delay
+	if code := statusCode(fmt.Sprintf("http://127.0.0.1:%d", port), ""); code != 0 {
+		t.Errorf("a seedpipe answers %d after Stop ended its start", code)
+	}
+	if st := l.Status(); st.State != seedpipe.Stopped {
+		t.Errorf("state %v", st.State)
+	}
+}
+
+func TestACrashedSeedpipeIsRestarted(t *testing.T) {
+	ready := make(chan string, 4)
+	l := newLauncher(t, t.TempDir(), freePort(t), func(url, _ string) { ready <- url })
+	if err := l.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	url := <-ready
+	resp, err := http.Post(url+"/crash", "", nil)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+	select {
+	case <-ready:
+	case <-time.After(10 * time.Second):
+		t.Fatal("seedpipe was not restarted")
+	}
+	if st := l.Status(); st.Restarts != 1 || st.State != seedpipe.Running {
+		t.Errorf("status = %+v", st)
+	}
+}
+
+func TestASeedpipeLeftByAnEarlierRunIsReplaced(t *testing.T) {
+	dir := t.TempDir()
+	port := freePort(t)
+	earlier := newLauncher(t, dir, freePort(t), nil)
+	if err := earlier.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	_, token := earlier.Endpoint()
+	_ = earlier.Stop()
+	// Moviestracker died without stopping its seedpipe, which still holds the port.
+	orphan := exec.Command(os.Args[0], "serve", "--listen", "127.0.0.1:"+strconv.Itoa(port)) // #nosec G204 G702 -- this test binary
+	orphan.Dir = dir
+	orphan.Env = append(os.Environ(), fakeEnv+"=1", "SEEDPIPE_TOKEN="+token)
+	if err := orphan.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = orphan.Process.Kill(); _ = orphan.Wait() })
+	for statusCode("http://127.0.0.1:"+strconv.Itoa(port), token) != http.StatusOK {
+		time.Sleep(20 * time.Millisecond)
+	}
+	l := newLauncher(t, dir, port, nil)
+	if err := l.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if st := l.Status(); st.Port != port || st.PID == orphan.Process.Pid {
+		t.Errorf("status %+v: our own seedpipe is shut down and its port reused", st)
+	}
+}
+
+func TestAPortTakenBySomethingElseIsLeftAlone(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	go func() { _ = http.Serve(ln, http.NotFoundHandler()) }() // #nosec G114 -- a test stand-in
+	taken := ln.Addr().(*net.TCPAddr).Port
+	l := newLauncher(t, t.TempDir(), taken, nil)
+	if err := l.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if st := l.Status(); st.Port == taken {
+		t.Error("started on a port another program holds")
+	}
+}
+
+func TestAMissingSeedpipeProgramIsReported(t *testing.T) {
+	l := seedpipe.NewLauncher(seedpipe.LaunchConfig{Binary: filepath.Join(t.TempDir(), "seedpipe"), Dir: t.TempDir()})
+	err := l.Start(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "seedpipe program not found") {
+		t.Errorf("err = %v", err)
+	}
+	if st := l.Status(); st.State != seedpipe.Stopped || st.LastError == "" {
+		t.Errorf("status = %+v", st)
+	}
+}
+
+func TestTheSeedpipeProgramIsFoundWhereMoviestrackerKeepsIt(t *testing.T) {
+	data := t.TempDir()
+	name := "seedpipe"
+	bin := filepath.Join(data, "seedpipe", "bin", name)
+	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o700); err != nil { // #nosec G306 -- a program
+		t.Fatal(err)
+	}
+	none := func(string) string { return "" }
+	if got := seedpipe.FindBinary(none, filepath.Join(t.TempDir(), "moviestracker"), data); got != bin {
+		t.Errorf("found %q, want %q", got, bin)
+	}
+	custom := func(k string) string {
+		if k == "MT_SEEDPIPE_BIN" {
+			return filepath.Join(data, "typo")
+		}
+		return ""
+	}
+	if got := seedpipe.FindBinary(custom, "", data); got != "" {
+		t.Errorf("a mistyped MT_SEEDPIPE_BIN found %q", got)
+	}
+}
+
+// TestTheEngineSpeaksTheRealSeedpipeAPI runs the real seedpipe (set
+// SEEDPIPE_BIN, e.g. /opt/homebrew/bin/seedpipe or after `make seedpipe`)
+// through the launcher and checks the engine against it.
+func TestTheEngineSpeaksTheRealSeedpipeAPI(t *testing.T) {
+	binary := os.Getenv("SEEDPIPE_BIN")
+	if binary == "" {
+		t.Skip("set SEEDPIPE_BIN to the pinned seedpipe (make seedpipe) to run the contract test")
+	}
+	l := seedpipe.NewLauncher(seedpipe.LaunchConfig{Binary: binary, Dir: t.TempDir(), Port: freePort(t), ReadyTimeout: 30 * time.Second})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := l.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Stop() })
+	eng := seedpipe.NewEngine(l.Endpoint())
+	info, err := eng.Info(ctx)
+	if err != nil || info.Version == "" {
+		t.Fatalf("info = %+v, %v", info, err)
+	}
+	if size, err := eng.CacheSize(ctx); err != nil || size <= 0 {
+		t.Errorf("cache = %d, %v", size, err)
+	}
+	if list, err := eng.List(ctx); err != nil || len(list) != 0 {
+		t.Errorf("a fresh seedpipe lists %d torrents, %v", len(list), err)
+	}
+	const bunnyMagnet = "magnet:?xt=urn:btih:" + bunnyHash + "&dn=Big+Buck+Bunny"
+	if err := eng.Add(ctx, torrents.Add{Link: bunnyMagnet, Title: "Big Buck Bunny", Category: "movie", TMDB: torrents.TitleRef{Kind: "movie", ID: 10378}}); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	list, err := eng.List(ctx)
+	if err != nil || len(list) != 1 || list[0].Hash != bunnyHash {
+		t.Fatalf("after the add: %+v, %v", list, err)
+	}
+	if list[0].State != torrents.StateResolving && list[0].TMDB != (torrents.TitleRef{Kind: "movie", ID: 10378}) {
+		t.Errorf("the added torrent lost its TMDB title: %+v", list[0])
+	}
+	url, _ := l.Endpoint()
+	if code := statusCode(url, "wrong"); code != http.StatusUnauthorized {
+		t.Errorf("a wrong token got %d, want 401", code)
+	}
+	if err := l.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if code := statusCode(url, ""); code != 0 {
+		t.Errorf("seedpipe still answers after Stop (%d)", code)
+	}
+}

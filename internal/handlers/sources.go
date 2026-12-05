@@ -74,14 +74,29 @@ func (s *Server) sourcesView() views.SourcesView {
 		TorrServerURL:     eff.TorrServer.URL,
 		TorrServerUser:    eff.TorrServer.User,
 		TorrServerPassSet: eff.TorrServer.Password != "",
-		TorrServerEnv:     envName(s.env.TorrServerURL != "", "TORRSERVER_URL"),
+		TorrServerEnv:     s.torrServerEnv(),
 		Engine:            s.engineView(),
+		EngineKind:        s.engineKind(),
+		EngineKindEnv:     envName(s.env.Engine != "", "MT_ENGINE"),
+		Seedpipe:          s.seedpipeView(),
 	}
+}
+
+// torrServerEnv names the environment variable that fixes TorrServer's
+// settings, or "".
+func (s *Server) torrServerEnv() string {
+	switch {
+	case s.env.Engine == config.EngineSeedpipe:
+		return "MT_ENGINE"
+	case s.env.TorrServerURL != "":
+		return "TORRSERVER_URL"
+	}
+	return ""
 }
 
 // engineView describes the managed engine without its address or password.
 func (s *Server) engineView() views.EngineView {
-	v := views.EngineView{Available: s.engine != nil, Mode: s.engineMode()}
+	v := views.EngineView{Name: "TorrServer", Available: s.engine != nil, Mode: s.engineMode()}
 	if s.engine == nil {
 		return v
 	}
@@ -346,7 +361,7 @@ func (s *Server) handleSaveTorrServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := func(st views.SourceStatus) {
-		patchSource(w, r, views.TorrServerSource(s.sourcesView(), st), map[string]any{"torrserverPassword": ""})
+		patchSource(w, r, views.EngineSource(s.sourcesView(), st), map[string]any{"torrserverPassword": ""})
 	}
 	if sig.Mode == config.EngineManaged {
 		status(s.useManagedEngine(r.Context()))
@@ -384,6 +399,7 @@ func (s *Server) handleSaveTorrServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.saveSources(func(st *config.State) {
+		st.Engine = config.EngineTorrServer
 		st.TorrServer.Mode, st.TorrServer.URL = config.EngineExternal, address
 		st.TorrServer.User, st.TorrServer.Password = user, password
 	}); err != nil {
@@ -395,10 +411,18 @@ func (s *Server) handleSaveTorrServer(w http.ResponseWriter, r *http.Request) {
 		status(failed("%v", err))
 		return
 	}
+	s.stopTorrServer()
+	s.stopSeedpipe()
+	s.useEngine(config.EngineTorrServer)
+	status(succeeded("Connected to TorrServer %s.", echo.Version))
+}
+
+// stopTorrServer stops the managed TorrServer, as when another TorrServer or
+// another engine is chosen.
+func (s *Server) stopTorrServer() {
 	if s.engine != nil {
 		_ = s.engine.Stop()
 	}
-	status(succeeded("Connected to TorrServer %s.", echo.Version))
 }
 
 // useManagedEngine starts the managed engine (if needed), points the app at
@@ -419,10 +443,15 @@ func (s *Server) useManagedEngine(ctx context.Context) views.SourceStatus {
 	if err := s.torrServer.SetEndpoint(url, user, password); err != nil {
 		return failed("%v", err)
 	}
-	if err := s.saveSources(func(st *config.State) { st.TorrServer.Mode = config.EngineManaged }); err != nil {
+	if err := s.saveSources(func(st *config.State) {
+		st.Engine = config.EngineTorrServer
+		st.TorrServer.Mode = config.EngineManaged
+	}); err != nil {
 		slog.Error("save engine mode failed", "error", err)
 		return failed(saveFailed)
 	}
+	s.stopSeedpipe()
+	s.useEngine(config.EngineTorrServer)
 	return succeeded("Moviestracker is running TorrServer %s.", s.engine.Status().Version)
 }
 
@@ -445,5 +474,5 @@ func (s *Server) handleRestartEngine(w http.ResponseWriter, r *http.Request) {
 		url, user, password := s.engine.Endpoint()
 		_ = s.torrServer.SetEndpoint(url, user, password)
 	}
-	patchSource(w, r, views.TorrServerSource(s.sourcesView(), st), nil)
+	patchSource(w, r, views.EngineSource(s.sourcesView(), st), nil)
 }
