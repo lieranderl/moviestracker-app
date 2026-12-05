@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -138,7 +139,8 @@ func TestSeedpipeRunsOnLoopbackBehindAGeneratedToken(t *testing.T) {
 		}
 	}
 	info, err := os.Stat(filepath.Join(dir, "token"))
-	if err != nil || info.Mode().Perm() != 0o600 {
+	// Windows has no Unix modes; the file sits in the user's own data folder.
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Errorf("token file: %v, %v", info, err)
 	}
 }
@@ -309,6 +311,9 @@ func TestAMissingSeedpipeProgramIsReported(t *testing.T) {
 func TestTheSeedpipeProgramIsFoundWhereMoviestrackerKeepsIt(t *testing.T) {
 	data := t.TempDir()
 	name := "seedpipe"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
 	bin := filepath.Join(data, "seedpipe", "bin", name)
 	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
 		t.Fatal(err)

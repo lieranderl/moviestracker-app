@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/store"
 )
@@ -85,11 +86,21 @@ func TestAnUndoLeavesATitleMarkedAgainElsewhereAlone(t *testing.T) {
 	s := titlesServer(t)
 	undo := undoFrom(sendAs(t, s, http.MethodPost, "/api/titles/quick?type=movie&id=438631&state=want"))
 	sendAs(t, s, http.MethodDelete, "/api/titles/state?type=movie&id=438631")
+	nextMarkTime() // as anyone marking it again would be, later than the first mark
 	sendAs(t, s, http.MethodPost, "/api/titles/state?type=movie&id=438631&state=want")
 	if body := sendAs(t, s, http.MethodPost, undo); !strings.Contains(body, "changed elsewhere") {
 		t.Errorf("an undo after the title was marked again answered:\n%s", body)
 	}
 	if got := keptTitleState(t, s); got.State != store.WantToWatch {
 		t.Errorf("the undo took off a mark made elsewhere: Dune is %q", got.State)
+	}
+}
+
+// nextMarkTime waits until the wall clock moves past the microsecond marks
+// are kept at: Windows' clock can stand still across a few quick requests.
+func nextMarkTime() {
+	start := time.Now().Truncate(time.Microsecond)
+	for !time.Now().Truncate(time.Microsecond).After(start) {
+		time.Sleep(50 * time.Microsecond)
 	}
 }
