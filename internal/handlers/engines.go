@@ -69,10 +69,10 @@ func (s *Server) torrServerOnly(h http.HandlerFunc) http.HandlerFunc {
 }
 
 // withEngine tells the pages which engine is in use, so they offer only
-// what it does.
+// what it does. They ask at each render: a live stream outlasts a switch.
 func (s *Server) withEngine(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(w, r.WithContext(views.WithEngineKind(r.Context(), s.engineKind())))
+		next.ServeHTTP(w, r.WithContext(views.WithEngineKindOf(r.Context(), s.engineKind)))
 	})
 }
 

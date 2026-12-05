@@ -352,7 +352,7 @@ func (s *Server) handleTorrentAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	add := torrents.Add{Link: signals.Magnet, Title: title.label, Poster: title.poster, Category: mediaType, TMDB: torrents.TitleRef{Kind: mediaType, ID: title.id}}
 	if err := s.torrentEngine().Add(ctx, add); err != nil {
-		slog.Warn("engine add failed", "engine", s.engineName(), "error", err)
+		slog.Warn("engine add failed", "engine", s.engineName(), "error", logError(err))
 		patchToast(r, sse, i18n.Tf(r.Context(), "%s did not accept the release. Check that it is running.", s.engineName()), true)
 		return
 	}

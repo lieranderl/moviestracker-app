@@ -827,3 +827,22 @@ func TestTheTorrentsPageSpeaksOfSeedpipeWhileItIsTheEngine(t *testing.T) {
 		}
 	}
 }
+
+func TestLivePatchesFollowAnEngineSwitchMidStream(t *testing.T) {
+	kind := "torrserver"
+	ctx := views.WithEngineKindOf(t.Context(), func() string { return kind })
+	patch := func() string {
+		var b strings.Builder
+		if err := views.TorrServerLiveFragment(nil, torrents.Info{Name: "seedpipe", Version: "0.2.0"}, "seedpipe", testLinks, false).Render(ctx, &b); err != nil {
+			t.Fatal(err)
+		}
+		return html.UnescapeString(b.String())
+	}
+	if !strings.Contains(patch(), "Couldn't check GStreamer") {
+		t.Fatal("TorrServer's patch lacks its GStreamer status")
+	}
+	kind = "seedpipe" // an admin switches engines while the page streams
+	if out := patch(); strings.Contains(out, "GStreamer") || strings.Contains(out, "Set up TorrServer") {
+		t.Error("a patch after the switch still speaks of TorrServer")
+	}
+}
