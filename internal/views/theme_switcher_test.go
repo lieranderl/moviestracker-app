@@ -131,8 +131,8 @@ func TestPhonesGetATabBarOfTheSignedInDestinations(t *testing.T) {
 		site  views.Site
 		hrefs []string
 	}{
-		{views.Site{Cloud: true}, []string{`href="/"`, `href="/search"`, `href="/favorites"`, `href="/torrserver"`}},
-		{views.Site{}, []string{`href="/movies"`, `href="/search"`, `href="/dashboard"`, `href="/torrserver"`}},
+		{views.Site{Cloud: true}, []string{`href="/"`, `href="/search"`, `href="/favorites"`, `href="/torrents"`}},
+		{views.Site{}, []string{`href="/movies"`, `href="/search"`, `href="/dashboard"`, `href="/torrents"`}},
 	} {
 		var buf bytes.Buffer
 		if err := views.Navbar(user).Render(views.WithSite(context.Background(), c.site), &buf); err != nil {
@@ -184,7 +184,7 @@ func TestTorrServersStatusSitsOnItsLinkNotBesideIt(t *testing.T) {
 	}
 	menu := regexp.MustCompile(`(?s)<ul class="menu menu-horizontal.*?</ul>`).FindString(out)
 	dock := regexp.MustCompile(`(?s)<nav[^>]*class="dock.*?</nav>`).FindString(out)
-	onLink := regexp.MustCompile(`(?s)<a href="/torrserver"[^>]*data-attr:title[^>]*>.{0,600}?class="status`)
+	onLink := regexp.MustCompile(`(?s)<a href="/torrents"[^>]*data-attr:title[^>]*>.{0,600}?class="status`)
 	for name, part := range map[string]string{"menu": menu, "tab bar": dock} {
 		if !onLink.MatchString(part) {
 			t.Errorf("the %s's TorrServer link does not carry its status", name)

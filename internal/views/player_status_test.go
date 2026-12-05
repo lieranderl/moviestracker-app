@@ -14,7 +14,7 @@ import (
 
 func TestBothPlayersExposeALocalizedPersistentBufferingStatus(t *testing.T) {
 	pages := map[string]templ.Component{
-		"local": views.TorrServer(testUser, "http://nas:8090", "", testLinks, torrserver.EchoInfo{}, nil, views.GStreamerSetup{}),
+		"local": views.TorrServer(testUser, "http://nas:8090", "", testLinks, torrserver.InfoOf(torrserver.EchoInfo{}), nil, views.GStreamerSetup{}),
 		"web":   views.WebTorrServerPage(testUser, nil, nil),
 	}
 	for name, page := range pages {

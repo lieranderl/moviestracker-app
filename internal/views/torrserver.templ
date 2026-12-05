@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
@@ -60,10 +61,10 @@ switch (d.action) {
 		window.copyLink(d.copyLink, $linkOrigin).then(ok => { $toastError = !ok; $toast = ok ? d.msg : ` + trJS(ctx, "Copy failed") + ` })
 		break
 	case 'files':
-		@post('/api/torrserver/files?hash=' + hash, {filterSignals: {include: /^$/}})
+		@post('/api/torrents/files?hash=' + hash, {filterSignals: {include: /^$/}})
 		break
 	case 'drop':
-		@post('/api/torrserver/action?op=drop&hash=' + hash, {filterSignals: {include: /^$/}})
+		@post('/api/torrents/action?op=drop&hash=' + hash, {filterSignals: {include: /^$/}})
 		break
 	case 'remove':
 		$confirmHash = d.hash; $confirmName = d.title; $confirmOpen = true
@@ -79,8 +80,8 @@ const torrStartPlay = `{
 	$audioTrack = -1; $subTrack = -1; $_audioMenu = false; $_subMenu = false
 	const h = encodeURIComponent($activeHash)
 	$streamBase = $playKind === 'hls'
-		? '/api/torrserver/stream/gst/' + h + '/master.m3u8?index=' + $activeFileIndex
-		: '/api/torrserver/stream/stream?link=' + h + '&index=' + $activeFileIndex + '&play'
+		? '/api/torrents/stream/gst/' + h + '/master.m3u8?index=' + $activeFileIndex
+		: '/api/torrents/stream/stream?link=' + h + '&index=' + $activeFileIndex + '&play'
 	$playNonce++
 	$playerOpen = true
 	if ($playKind === 'hls') {
@@ -91,7 +92,7 @@ const torrStartPlay = `{
 }`
 
 // torrQueueAt is where the playing file is in the torrent's playlist
-// ($_queue, sent by /api/torrserver/queue), or -1.
+// ($_queue, sent by /api/torrents/queue), or -1.
 const torrQueueAt = `($_queueHash === $activeHash ? $_queue.findIndex(f => f.index === $activeFileIndex) : -1)`
 
 // torrHasNext is whether the playlist goes on after the playing file.
@@ -120,7 +121,7 @@ if (b) {
 
 // torrQueueFetch asks for the playing torrent's playlist whenever the player
 // opens on a torrent.
-const torrQueueFetch = `$playerOpen && $activeHash && @get('/api/torrserver/queue?hash=' + encodeURIComponent($activeHash), {filterSignals: {include: /^$/}})`
+const torrQueueFetch = `$playerOpen && $activeHash && @get('/api/torrents/queue?hash=' + encodeURIComponent($activeHash), {filterSignals: {include: /^$/}})`
 
 // torrWheelVolume turns the volume up as the wheel or the fingers go up,
 // down as they go down: 5% a mouse notch, finer on a trackpad. Macs scroll
@@ -178,9 +179,9 @@ const torrPlayback = `if ($playNonce && $playerOpen && $audioTrack >= 0) {
 // the element's previous request, and closing the player sends stop=1 so the
 // old stream ends.
 const torrPlayerStatsStream = `$playerOpen && $activeHash
-	? @get('/api/torrserver/player-stats?stream=true&hash=' + encodeURIComponent($activeHash) +
+	? @get('/api/torrents/player-stats?stream=true&hash=' + encodeURIComponent($activeHash) +
 		($playKind === 'hls' ? '&gst=1&index=' + $activeFileIndex + '&audio=' + Math.max($audioTrack, 0) : ''), {filterSignals: {include: /^$/}})
-	: @get('/api/torrserver/player-stats?stop=1', {filterSignals: {include: /^$/}})`
+	: @get('/api/torrents/player-stats?stop=1', {filterSignals: {include: /^$/}})`
 
 // torrControlsShown keeps the control bar up while paused, while the pointer
 // moved in the last 3s, or while a track or playlist menu is open.
@@ -251,17 +252,17 @@ $_idle = false
 const toastAutoHide = `$toast && ($toast = '', $toastError = false)`
 
 // playAttrs carries what the player needs to play one file.
-func playAttrs(hash string, f torrserver.FileStat, clean, hls string) templ.Attributes {
+func playAttrs(hash string, f torrents.File, clean, hls string) templ.Attributes {
 	return templ.Attributes{
-		"data-hash": hash, "data-index": fmt.Sprint(f.ID), "data-title": fileLabel(f), "data-path": f.Path, "data-format": fileFormat(f.Path),
+		"data-hash": hash, "data-index": fmt.Sprint(f.Number), "data-title": fileLabel(f), "data-path": f.Path, "data-format": fileFormat(f.Path),
 		"data-clean": clean, "data-hls": hls,
 	}
 }
 
 // fileLabel names a file to people: its episode, when its path tells one,
 // then its file name. Release folders are left to the file's menu.
-func fileLabel(f torrserver.FileStat) string {
-	if code := torrserver.EpisodeCode(f.Path); code != "" {
+func fileLabel(f torrents.File) string {
+	if code := torrents.EpisodeCode(f.Path); code != "" {
 		return code + " · " + path.Base(f.Path)
 	}
 	return path.Base(f.Path)
@@ -269,7 +270,7 @@ func fileLabel(f torrserver.FileStat) string {
 
 // filesFolder is the folder all of a torrent's files share ("" for none),
 // ending in "/".
-func filesFolder(files []torrserver.FileStat) string {
+func filesFolder(files []torrents.File) string {
 	if len(files) == 0 {
 		return ""
 	}
@@ -286,7 +287,7 @@ func filesFolder(files []torrserver.FileStat) string {
 }
 
 // fileFolder is the folder of f below the folder its torrent's files share.
-func fileFolder(f torrserver.FileStat, shared string) string {
+func fileFolder(f torrents.File, shared string) string {
 	dir := path.Dir(strings.TrimPrefix(f.Path, shared))
 	if dir == "." {
 		return ""
@@ -303,24 +304,24 @@ type QueuedFile struct {
 }
 
 // PlayQueue is the player's playlist of a torrent: files, in order, never nil.
-func PlayQueue(links StreamLinks, hash string, files []torrserver.FileStat) []QueuedFile {
+func PlayQueue(links StreamLinks, hash string, files []torrents.File) []QueuedFile {
 	q := make([]QueuedFile, len(files))
 	for i, f := range files {
-		q[i] = QueuedFile{Index: f.ID, Title: fileLabel(f), Clean: links.Direct(hash, f), HLS: links.HLS(hash, f)}
+		q[i] = QueuedFile{Index: f.Number, Title: fileLabel(f), Clean: links.Direct(hash, f), HLS: links.HLS(hash, f)}
 	}
 	return q
 }
 
 // playlistPath downloads a torrent's .m3u8 of kind "direct" or "hls".
 func playlistPath(hash, kind string) string {
-	return "/api/torrserver/playlist?hash=" + hash + "&kind=" + kind
+	return "/api/torrents/playlist?hash=" + hash + "&kind=" + kind
 }
 
 // StreamLinks make the links other devices and players open for one file:
 // signed Moviestracker /s/ paths, so the TorrServer address never reaches the
 // page. Direct plays the original file; HLS is GStreamer's conversion.
 type StreamLinks struct {
-	Direct, HLS func(hash string, f torrserver.FileStat) string
+	Direct, HLS func(hash string, f torrents.File) string
 	// Browser uses the visitor's TorrServer transport.
 	Browser bool
 	// Page is the movie or TV page a torrent belongs to ("" when unknown);
@@ -344,13 +345,14 @@ func titlePage(links StreamLinks, hash string) (href, label, icon string) {
 }
 
 // TorrServer is the TorrServer page. Its address is set in Settings → Sources.
-templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, echo torrserver.EchoInfo, torrents []torrserver.Torrent, gst GStreamerSetup) {
+templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, info torrents.Info, list []torrents.Torrent, gst GStreamerSetup) {
+	{{ echo := torrserver.EchoOf(info) }}
 	@layoutWithScripts(tr(ctx, "TorrServer Web Player & Stream Manager"), "/static/player.js") {
 		@Navbar(user)
 		<main
 			id="torrserver-app"
 			class="grow w-full max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6"
-			data-signals={ torrPageSignals(echo.Version != "", echo.GSTAvailable, echo.GSTKnown, user.IsAdmin(), linkOrigin) }
+			data-signals={ torrPageSignals(info.Online(), info.HLS.Available, info.HLS.Known, user.IsAdmin(), linkOrigin) }
 		>
 			@resumeMissing()
 			<!-- Header & server status -->
@@ -382,7 +384,7 @@ templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, 
 							}
 							<button
 								type="button"
-								data-on:click="@get('/api/torrserver/torrents')"
+								data-on:click="@get('/api/torrents/torrents')"
 								class="btn btn-ghost btn-sm btn-circle"
 								title={ tr(ctx, "Refresh torrents list") }
 								aria-label={ tr(ctx, "Refresh torrents list") }
@@ -407,15 +409,15 @@ templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, 
 			@TorrServerGuide(echo, engine, gst.Can)
 			<!-- Toolbar lives outside the streamed fragment so typing is never interrupted -->
 			<section class="space-y-4" aria-labelledby="torr-list-title">
-				@torrListToolbar(len(torrents))
+				@torrListToolbar(len(list))
 				@streamKindsLegend()
 				<!-- Stable wrapper: owns the SSE stream and the delegated action handler -->
 				<div
 					id="torr-list-stream-wrapper"
-					data-init="@get('/api/torrserver/torrents?stream=true', {retry: 'always'})"
+					data-init="@get('/api/torrents/torrents?stream=true', {retry: 'always'})"
 					data-on:click={ torrListActions(ctx) }
 				>
-					@TorrServerListFragment(links, torrents)
+					@TorrServerListFragment(links, list)
 				</div>
 			</section>
 			@torrToast()
@@ -430,12 +432,12 @@ templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, 
 
 // TorrServerLiveFragment bundles every server-owned region of the page into one
 // SSE patch; Datastar morphs each top-level element by id.
-templ TorrServerLiveFragment(torrents []torrserver.Torrent, echo torrserver.EchoInfo, engine string, links StreamLinks, gstCan bool) {
-	@torrStatus(echo)
-	@TorrServerGuide(echo, engine, gstCan)
+templ TorrServerLiveFragment(list []torrents.Torrent, info torrents.Info, engine string, links StreamLinks, gstCan bool) {
+	@torrStatus(torrserver.EchoOf(info))
+	@TorrServerGuide(torrserver.EchoOf(info), engine, gstCan)
 	@torrActiveServer(engine)
-	@torrCount(len(torrents))
-	@TorrServerListFragment(links, torrents)
+	@torrCount(len(list))
+	@TorrServerListFragment(links, list)
 }
 
 templ torrActiveServer(engine string) {
@@ -479,9 +481,9 @@ templ torrStatus(echo torrserver.EchoInfo) {
 	</div>
 }
 
-templ TorrServerListFragment(links StreamLinks, torrents []torrserver.Torrent) {
+templ TorrServerListFragment(links StreamLinks, list []torrents.Torrent) {
 	<div id="torr-list-container" class="grid grid-cols-1 xl:grid-cols-2 gap-4">
-		if len(torrents) == 0 {
+		if len(list) == 0 {
 			<div class="xl:col-span-2">
 				@emptyState("film", tr(ctx, "No torrents added yet"), tr(ctx, "Add one or multiple torrents via HTTP/HTTPS download links or magnet URLs to stream directly in your browser.")) {
 					<button type="button" data-on:click="$addModalOpen = true" class="btn btn-primary btn-sm gap-2">
@@ -491,14 +493,14 @@ templ TorrServerListFragment(links StreamLinks, torrents []torrserver.Torrent) {
 				}
 			</div>
 		} else {
-			for _, t := range torrents {
+			for _, t := range list {
 				@torrentCard(links, t)
 			}
 		}
 	</div>
 }
 
-templ torrentCard(links StreamLinks, t torrserver.Torrent) {
+templ torrentCard(links StreamLinks, t torrents.Torrent) {
 	{{
 		name := t.DisplayName()
 		videos := t.VideoFiles()
@@ -596,7 +598,7 @@ templ torrentCard(links StreamLinks, t torrserver.Torrent) {
 					</button>
 				</div>
 			</div>
-			if len(t.FileStats) > 0 {
+			if len(t.Files) > 0 {
 				<details
 					id={ "torr-files-details-" + t.Hash }
 					data-preserve-attr="open"
@@ -605,15 +607,15 @@ templ torrentCard(links StreamLinks, t torrserver.Torrent) {
 				>
 					<summary class="collapse-title text-xs sm:text-sm font-semibold flex items-center gap-2 py-2.5 min-h-0">
 						@Icon("folder", "size-4 text-primary")
-						{ trf(ctx, "Torrent Files (%d)", len(t.FileStats)) }
+						{ trf(ctx, "Torrent Files (%d)", len(t.Files)) }
 						if videoCount > 0 {
 							<span class="badge badge-xs badge-soft badge-primary font-mono">{ trn(ctx, videoCount, "%d video", "%d videos") }</span>
 						}
 					</summary>
 					<div class="collapse-content text-sm">
 						<ul class="divide-y divide-base-content/10">
-							{{ shared := filesFolder(t.FileStats) }}
-							for _, f := range t.FileStats {
+							{{ shared := filesFolder(t.Files) }}
+							for _, f := range t.Files {
 								@torrentFileRow(links, t.Hash, f, fileFolder(f, shared), seriesID(links, t))
 							}
 						</ul>
@@ -681,10 +683,10 @@ templ torrStat(title, value, tone string) {
 
 // seriesID is the torrent's TMDB series, or 0 for a movie or an unknown title:
 // from TorrServer's data, else from the title page the app matched itself.
-func seriesID(links StreamLinks, t torrserver.Torrent) int {
-	if kind, id := t.TMDB(); kind != "" {
-		if kind == "tv" {
-			return id
+func seriesID(links StreamLinks, t torrents.Torrent) int {
+	if t.TMDB.Valid() {
+		if t.TMDB.Kind == "tv" {
+			return t.TMDB.ID
 		}
 		return 0
 	}
@@ -696,16 +698,16 @@ func seriesID(links StreamLinks, t torrserver.Torrent) int {
 	return 0
 }
 
-templ torrentFileRow(links StreamLinks, hash string, f torrserver.FileStat, folder string, tv int) {
+templ torrentFileRow(links StreamLinks, hash string, f torrents.File, folder string, tv int) {
 	{{
-		isVideo := torrserver.IsVideoFile(f.Path)
-		code := torrserver.EpisodeCode(f.Path)
+		isVideo := torrents.IsVideoFile(f.Path)
+		code := torrents.EpisodeCode(f.Path)
 		clean := links.Direct(hash, f)
 		hls := links.HLS(hash, f)
 	}}
 	<li class="py-2.5 flex flex-col @md:flex-row @md:items-center justify-between gap-2">
 		<div class="min-w-0 flex items-center gap-2.5 grow">
-			<span class="font-mono text-xs text-base-content/40 w-6 shrink-0 text-right">{ fmt.Sprint(f.ID) }.</span>
+			<span class="font-mono text-xs text-base-content/40 w-6 shrink-0 text-right">{ fmt.Sprint(f.Number) }.</span>
 			<div class="min-w-0 grow">
 				<div class="flex items-center gap-1.5 min-w-0 text-xs sm:text-sm font-medium truncate" title={ f.Path }>
 					if code != "" {
@@ -720,7 +722,7 @@ templ torrentFileRow(links StreamLinks, hash string, f torrserver.FileStat, fold
 							<span class="truncate">{ folder }</span>
 						</span>
 					}
-					<span class="shrink-0">{ f.FormattedLength() }</span>
+					<span class="shrink-0">{ f.FormattedSize() }</span>
 					if isVideo {
 						<span class="badge badge-xs badge-soft badge-primary">{ tr(ctx, "Video") }</span>
 					}
@@ -1033,7 +1035,7 @@ templ torrPlayerModalFor(browser bool) {
 					{ tr(ctx, "Copy link") }
 				</button>
 				<a
-					data-attr:href="'/api/torrserver/playlist?hash=' + encodeURIComponent($activeHash) + '&kind=direct'"
+					data-attr:href="'/api/torrents/playlist?hash=' + encodeURIComponent($activeHash) + '&kind=direct'"
 					if browser {
 						data-on:click__prevent="tsDownloadPlaylist($_session, $tsSelected, $activeHash, 'direct')"
 					}
@@ -1061,7 +1063,7 @@ templ torrPlayerModalFor(browser bool) {
 					{ tr(ctx, "Copy link") }
 				</button>
 				<a
-					data-attr:href="'/api/torrserver/playlist?hash=' + encodeURIComponent($activeHash) + '&kind=hls'"
+					data-attr:href="'/api/torrents/playlist?hash=' + encodeURIComponent($activeHash) + '&kind=hls'"
 					if browser {
 						data-on:click__prevent="tsDownloadPlaylist($_session, $tsSelected, $activeHash, 'hls')"
 					}
@@ -1120,7 +1122,7 @@ templ TorrAddForm(browser ...bool) {
 	}}
 	<form
 		id="torr-add-form"
-		action="/api/torrserver/add"
+		action="/api/torrents/import"
 		method="POST"
 		enctype="multipart/form-data"
 		class="mt-4"
@@ -1308,7 +1310,7 @@ templ TorrServerProbeFragment(res *torrserver.ProbeResult) {
 		<dl class="bg-base-100 p-4 rounded-box border border-base-content/10 flex flex-wrap items-center justify-between gap-3 font-mono text-xs">
 			<div><dt class="inline text-base-content/70">{ tr(ctx, "Container:") } </dt><dd class="inline font-bold text-primary">{ res.Container }</dd></div>
 			<div><dt class="inline text-base-content/70">{ tr(ctx, "Duration:") } </dt><dd class="inline font-bold text-accent">{ res.DurationFormatted() }</dd></div>
-			<div><dt class="inline text-base-content/70">{ tr(ctx, "Size:") } </dt><dd class="inline font-bold">{ torrserver.FormatBytes(res.FileSize) }</dd></div>
+			<div><dt class="inline text-base-content/70">{ tr(ctx, "Size:") } </dt><dd class="inline font-bold">{ torrents.FormatBytes(res.FileSize) }</dd></div>
 		</dl>
 		<div class="space-y-2">
 			<h4 class="text-xs font-bold uppercase tracking-wider text-base-content/70">{ tr(ctx, "Discovered Media Tracks") }</h4>
@@ -1384,7 +1386,7 @@ templ TorrMediaInfo(probe *torrserver.ProbeResult, audioIndex int, output *torrs
 }
 
 // TorrPlayerStats is the compact live stats row under the video.
-templ TorrPlayerStats(t *torrserver.Torrent, cacheSize int64) {
+templ TorrPlayerStats(t *torrents.Torrent, cacheSize int64) {
 	<div id="torr-player-stats" class="mt-3 flex flex-wrap items-center gap-2">
 		if t == nil {
 			<span class="badge badge-sm badge-ghost font-mono">{ tr(ctx, "Stats unavailable") }</span>
@@ -1395,7 +1397,7 @@ templ TorrPlayerStats(t *torrserver.Torrent, cacheSize int64) {
 			</span>
 			<span class="badge badge-sm badge-ghost font-mono gap-1" title={ tr(ctx, "Connected seeders") }>
 				@Icon("sprout", "size-3.5")
-				{ trf(ctx, "Seeds %d", t.Connected) }
+				{ trf(ctx, "Seeds %d", t.Seeders) }
 			</span>
 			<span class="badge badge-sm badge-ghost font-mono gap-1" title={ tr(ctx, "Download speed") }>
 				@Icon("arrow-down", "size-3.5")
@@ -1499,7 +1501,7 @@ templ TorrAudioPicker(tracks []torrserver.ProbeTrack, selected int) {
 
 // TorrPlaylist is the playlist menu in the player's control bar: the
 // torrent's videos, shown when there is more than one.
-templ TorrPlaylist(videos []torrserver.FileStat, browser ...bool) {
+templ TorrPlaylist(videos []torrents.File, browser ...bool) {
 	{{
 		pick := torrPlaylistPick
 		if len(browser) > 0 && browser[0] {
@@ -1511,9 +1513,9 @@ templ TorrPlaylist(videos []torrserver.FileStat, browser ...bool) {
 			@trackMenu(tr(ctx, "Playlist"), "list-video", "$_listMenu", "$_listMenu = !$_listMenu; $_audioMenu = false; $_subMenu = false", "false", pick) {
 				for i, f := range videos {
 					<li>
-						<button type="button" data-at={ fmt.Sprint(i) } data-class:menu-active={ fmt.Sprintf("$activeFileIndex === %d", f.ID) } title={ f.Path }>
+						<button type="button" data-at={ fmt.Sprint(i) } data-class:menu-active={ fmt.Sprintf("$activeFileIndex === %d", f.Number) } title={ f.Path }>
 							<span class="shrink-0">{ fmt.Sprintf("%d.", i+1) }</span>
-							if code := torrserver.EpisodeCode(f.Path); code != "" {
+							if code := torrents.EpisodeCode(f.Path); code != "" {
 								<span class="badge badge-xs badge-primary font-mono shrink-0">{ code }</span>
 							}
 							<span class="truncate">{ path.Base(f.Path) }</span>

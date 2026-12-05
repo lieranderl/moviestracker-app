@@ -21,7 +21,7 @@ import (
 	gnet "github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
 
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 // History keeps the latest samples of a value, for a sparkline.
@@ -68,24 +68,30 @@ type Totals struct {
 	Downloaded, Uploaded int64
 }
 
-// TotalsOf adds up the torrents; only those TorrServer has connected (not
+// TotalsOf adds up the torrents; only those the engine has connected (not
 // merely stored in its database) count as active.
-func TotalsOf(list []torrserver.Torrent) Totals {
+func TotalsOf(list []torrents.Torrent) Totals {
 	t := Totals{Torrents: len(list)}
 	for _, tr := range list {
-		if tr.Stat < 1 || tr.Stat > 3 {
+		if !Connected(tr) {
 			continue
 		}
 		t.Active++
-		t.Download += tr.Download
-		t.Upload += tr.Upload
-		t.Seeders += tr.Connected
+		t.Download += tr.DownloadRate
+		t.Upload += tr.UploadRate
+		t.Seeders += tr.Seeders
 		t.Peers += tr.ActivePeers
-		t.Loaded += tr.LoadedSize
+		t.Loaded += tr.Loaded
 		t.Downloaded += tr.Downloaded
 		t.Uploaded += tr.Uploaded
 	}
 	return t
+}
+
+// Connected says the engine has t connected: getting its info, preloading
+// or working.
+func Connected(t torrents.Torrent) bool {
+	return t.State == torrents.StateResolving || t.State == torrents.StatePreloading || t.State == torrents.StateActive
 }
 
 // Process is the memory and CPU of one process.

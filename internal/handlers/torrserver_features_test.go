@@ -82,7 +82,7 @@ func TestGStreamerSupportIsPushedAsSignal(t *testing.T) {
 	}{{true, `"gst":true,"gstKnown":true`}, {false, `"gst":false,"gstKnown":true`}} {
 		srv, sessions, ts := setupTestServerWithTorrServer(t, fakeTorrServer(tc.gst))
 		rr := httptest.NewRecorder()
-		srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrserver/torrents", nil)))
+		srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/torrents", nil)))
 		ts.Close()
 		if !strings.Contains(rr.Body.String(), tc.want) {
 			t.Errorf("gst=%v: expected %s in stream, got:\n%s", tc.gst, tc.want, rr.Body.String())
@@ -141,7 +141,7 @@ func TestPlayerShowsLiveTorrentStatsUnderVideo(t *testing.T) {
 	srv, sessions, ts := setupTestServerWithTorrServer(t, fakeTorrServer(true))
 	defer ts.Close()
 	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrserver/player-stats?hash=hash1", nil)))
+	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/player-stats?hash=hash1", nil)))
 	body := rr.Body.String()
 	for _, want := range []string{
 		`id="torr-player-stats"`,
@@ -167,7 +167,7 @@ func TestPlayerStatsKeepGStreamerPipelineAlive(t *testing.T) {
 		fake.ServeHTTP(w, r)
 	}))
 	defer ts.Close()
-	for _, target := range []string{"/api/torrserver/player-stats?hash=hash1", "/api/torrserver/player-stats?hash=hash1&gst=1"} {
+	for _, target := range []string{"/api/torrents/player-stats?hash=hash1", "/api/torrents/player-stats?hash=hash1&gst=1"} {
 		srv.ServeHTTP(httptest.NewRecorder(), signedIn(t, sessions, httptest.NewRequest(http.MethodGet, target, nil)))
 	}
 	if heartbeats != 1 {
@@ -179,7 +179,7 @@ func TestPlayerStatsShowUnavailableWhenTorrServerFails(t *testing.T) {
 	srv, sessions, ts := setupTestServerWithTorrServer(t, http.NotFoundHandler())
 	defer ts.Close()
 	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrserver/player-stats?hash=hash1", nil)))
+	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/player-stats?hash=hash1", nil)))
 	if !strings.Contains(rr.Body.String(), "Stats unavailable") {
 		t.Fatalf("expected unavailable badge, got:\n%s", rr.Body.String())
 	}
@@ -188,7 +188,7 @@ func TestPlayerStatsShowUnavailableWhenTorrServerFails(t *testing.T) {
 func TestMediaInfoComparesSourceWithHLSOutput(t *testing.T) {
 	srv, sessions, ts := setupTestServerWithTorrServer(t, fakeTorrServer(true))
 	defer ts.Close()
-	info := "/api/torrserver/player-stats?hash=hash1&info=1&index=1&audio=1"
+	info := "/api/torrents/player-stats?hash=hash1&info=1&index=1&audio=1"
 
 	rr := httptest.NewRecorder()
 	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, info, nil)))
@@ -201,7 +201,7 @@ func TestMediaInfoComparesSourceWithHLSOutput(t *testing.T) {
 
 	// The player loads the master playlist through the proxy; its variant describes the output.
 	srv.ServeHTTP(httptest.NewRecorder(), signedIn(t, sessions,
-		httptest.NewRequest(http.MethodGet, "/api/torrserver/stream/gst/hash1/master.m3u8?index=1&audio=1", nil)))
+		httptest.NewRequest(http.MethodGet, "/api/torrents/stream/gst/hash1/master.m3u8?index=1&audio=1", nil)))
 
 	rr = httptest.NewRecorder()
 	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, info, nil)))
@@ -220,7 +220,7 @@ func TestMediaInfoIsSkippedWhilePanelIsClosed(t *testing.T) {
 	srv, sessions, ts := setupTestServerWithTorrServer(t, fakeTorrServer(true))
 	defer ts.Close()
 	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrserver/player-stats?hash=hash1", nil)))
+	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/player-stats?hash=hash1", nil)))
 	if strings.Contains(rr.Body.String(), "torr-media-info") {
 		t.Fatalf("media info should only be sent when requested")
 	}
@@ -252,11 +252,11 @@ func TestHLSOutputIsRememberedPerNumericTrack(t *testing.T) {
 	// Junk track values are ignored, and "01" is the same track as "1".
 	for _, q := range []string{"index=x&audio=1", "index=1&audio=-3", "index=01&audio=01"} {
 		srv.ServeHTTP(httptest.NewRecorder(), signedIn(t, sessions,
-			httptest.NewRequest(http.MethodGet, "/api/torrserver/stream/gst/hash1/master.m3u8?"+q, nil)))
+			httptest.NewRequest(http.MethodGet, "/api/torrents/stream/gst/hash1/master.m3u8?"+q, nil)))
 	}
 
 	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrserver/player-stats?hash=hash1&info=1&index=1&audio=1", nil)))
+	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/player-stats?hash=hash1&info=1&index=1&audio=1", nil)))
 	if !strings.Contains(rr.Body.String(), "HEVC · Remux") {
 		t.Fatalf("output played as index=01&audio=01 not found for track 1/1:\n%s", rr.Body.String())
 	}

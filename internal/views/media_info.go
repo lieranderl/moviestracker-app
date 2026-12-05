@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
@@ -44,7 +45,7 @@ func newMediaInfo(p *torrserver.ProbeResult, audioIndex int, out *torrserver.HLS
 		{Label: "HDR", Source: sourceHDR(video)},
 		{Label: "Audio", Source: sourceAudio(audio)},
 		{Label: "Bitrate", Source: sourceBitrate(p)},
-		{Label: "Size", Source: joinDot(torrserver.FormatBytes(p.FileSize), p.DurationFormatted())},
+		{Label: "Size", Source: joinDot(torrents.FormatBytes(p.FileSize), p.DurationFormatted())},
 		{Label: "Subtitles", Source: fmt.Sprintf("%d text", subs)},
 	}
 	if out == nil {

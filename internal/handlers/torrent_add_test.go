@@ -78,7 +78,7 @@ func addForm(t *testing.T, l *local, cookie *http.Cookie, links, title string, f
 		_, _ = io.WriteString(fw, content)
 	}
 	_ = mw.Close()
-	req := httptest.NewRequest(http.MethodPost, "/api/torrserver/add", &body)
+	req := httptest.NewRequest(http.MethodPost, "/api/torrents/import", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("Datastar-Request", "true")
 	return l.do(t, req, cookie)

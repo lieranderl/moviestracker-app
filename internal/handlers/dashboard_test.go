@@ -32,7 +32,7 @@ func playingEngine(t *testing.T) (*httptest.Server, chan struct{}) {
 				`"connected_seeders":7,"active_peers":21,"total_peers":40,"torrent_size":10000000000,"loaded_size":1048576,"bytes_read_data":1073741824,"bytes_written_data":104857600,` +
 				`"file_stats":[{"id":1,"path":"Dune (2021)/Dune.2021.mkv","length":10000000000}]},` +
 				`{"hash":"` + strings.Repeat("b", 40) + `","title":"Heat","stat":5}]`))
-		case strings.HasPrefix(r.URL.Path, "/stream/"):
+		case r.URL.Path == "/stream" || strings.HasPrefix(r.URL.Path, "/stream/"):
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte("video"))
 			w.(http.Flusher).Flush()
@@ -133,8 +133,8 @@ func TestTheDashboardShowsWhatIsPlayingAndWhereFrom(t *testing.T) {
 	// Alex plays in the browser; a TV plays a shared link.
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	go l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrserver/stream/stream/Dune.2021.mkv?link="+duneHash+"&index=1&play", nil).WithContext(ctx), admin)
-	link := shareLink.FindString(l.do(t, httptest.NewRequest(http.MethodGet, "/torrserver", nil), admin).Body.String())
+	go l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/stream/stream/Dune.2021.mkv?link="+duneHash+"&index=1&play", nil).WithContext(ctx), admin)
+	link := shareLink.FindString(l.do(t, httptest.NewRequest(http.MethodGet, "/torrents", nil), admin).Body.String())
 	tv := httptest.NewRequest(http.MethodGet, link, nil).WithContext(ctx)
 	tv.RemoteAddr = "192.168.1.31:50000"
 	tv.Header.Set("Range", "bytes=2500000000-")
@@ -233,8 +233,8 @@ func TestTheDashboardShowsWhatGStreamerIsDoing(t *testing.T) {
 	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), quickDashboard)
 	admin := l.admin(t)
 	// The browser player asks GStreamer for Dune as HLS.
-	l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrserver/stream/gst/"+duneHash+"/master.m3u8?index=1", nil), admin)
-	l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrserver/stream/gst/"+duneHash+"/seg/0.m4s?audio=0&index=1", nil), admin)
+	l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/stream/gst/"+duneHash+"/master.m3u8?index=1", nil), admin)
+	l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/stream/gst/"+duneHash+"/seg/0.m4s?audio=0&index=1", nil), admin)
 
 	body := openStreams(t, l, admin, 300*time.Millisecond, "/api/dashboard?stream=true")[0]
 	for _, want := range []string{

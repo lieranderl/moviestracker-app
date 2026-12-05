@@ -17,7 +17,7 @@ func TestBothFileMenusExplainPlaybackReadinessWithoutClaimingCodecSupport(t *tes
 				t.Errorf("%s menu lacks %q", app, want)
 			}
 		}
-		if app == "local" && !strings.Contains(menu, "/api/torrserver/readiness") {
+		if app == "local" && !strings.Contains(menu, "/api/torrents/readiness") {
 			t.Error("local menu lacks connection-only Refresh")
 		}
 		if app == "web" && (!strings.Contains(menu, "tsCheck($_connectionCheck, $tsSelected, 'ts-readiness')") || !strings.Contains(menu, "hlsKnown")) {

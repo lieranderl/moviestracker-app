@@ -44,7 +44,7 @@ func TestTheTenTorrentsAddedLastAreACarouselNewestFirst(t *testing.T) {
 	}
 	res := postRecent(t, h, `{"torrents":[`+strings.Join(torrents, ",")+`]}`, session)
 	body := res.Body.String()
-	if res.Code != http.StatusOK || !strings.Contains(body, "Recently added to TorrServer") || !strings.Contains(body, `href="/torrserver"`) || !strings.Contains(body, `class="carousel `) {
+	if res.Code != http.StatusOK || !strings.Contains(body, "Recently added to TorrServer") || !strings.Contains(body, `href="/torrents"`) || !strings.Contains(body, `class="carousel `) {
 		t.Fatalf("POST /api/ts/recent = %d, want a row leading to TorrServer:\n%s", res.Code, body)
 	}
 	var got []string

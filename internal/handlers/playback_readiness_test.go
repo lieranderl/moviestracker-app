@@ -35,7 +35,7 @@ func TestReadinessRefreshChecksCapabilitiesWithoutStartingMedia(t *testing.T) {
 	t.Cleanup(srv.Close)
 	t.Cleanup(sessions.Close)
 	w := httptest.NewRecorder()
-	srv.ServeHTTP(w, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrserver/readiness", nil)))
+	srv.ServeHTTP(w, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/readiness", nil)))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"torrConnected":true`) || !strings.Contains(w.Body.String(), `"gst":true,"gstKnown":true`) {
 		t.Errorf("ready refresh = %d: %s", w.Code, w.Body.String())
 	}
@@ -51,7 +51,7 @@ func TestReadinessRefreshChecksCapabilitiesWithoutStartingMedia(t *testing.T) {
 
 func getSignedOutReadiness(h http.Handler) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/torrserver/readiness", nil))
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/torrents/readiness", nil))
 	return w
 }
 
@@ -86,7 +86,7 @@ func TestReadinessDistinguishesDisconnectedAndUnknownConversion(t *testing.T) {
 			t.Cleanup(srv.Close)
 			t.Cleanup(sessions.Close)
 			w := httptest.NewRecorder()
-			srv.ServeHTTP(w, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrserver/readiness", nil)))
+			srv.ServeHTTP(w, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/readiness", nil)))
 			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.want) || w.Header().Get("Cache-Control") != "no-store" {
 				t.Errorf("readiness = %d: %s", w.Code, w.Body.String())
 			}
@@ -109,7 +109,7 @@ func TestAReadinessReplyFromAReplacedServerCannotOverwriteTheCurrentConnection(t
 	defer fake.Close()
 	manager := torrserver.NewManager(fake.URL)
 	l := newLocal(t, withAdmin(t), func(cfg *handlers.Config) { cfg.TorrServer = manager })
-	req := httptest.NewRequest(http.MethodGet, "/api/torrserver/readiness", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/torrents/readiness", nil)
 	req.AddCookie(l.admin(t))
 	w := httptest.NewRecorder()
 	go func() { defer close(done); l.server.ServeHTTP(w, req) }()

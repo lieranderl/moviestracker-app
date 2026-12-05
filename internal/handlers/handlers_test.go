@@ -478,7 +478,7 @@ func TestStreamsAreBoundedAndReleaseTheirSlot(t *testing.T) {
 
 	rejectedCtx, rejectedCancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer rejectedCancel()
-	rejectedReq := httptest.NewRequest(http.MethodGet, "/api/torrserver/torrents?stream=true", nil).WithContext(rejectedCtx)
+	rejectedReq := httptest.NewRequest(http.MethodGet, "/api/torrents/torrents?stream=true", nil).WithContext(rejectedCtx)
 	rejectedReq.AddCookie(cookie)
 	rejectedRec := httptest.NewRecorder()
 	server.ServeHTTP(rejectedRec, rejectedReq)
@@ -492,7 +492,7 @@ func TestStreamsAreBoundedAndReleaseTheirSlot(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	req := httptest.NewRequest(http.MethodGet, "/api/torrserver/torrents?stream=true", nil).WithContext(ctx)
+	req := httptest.NewRequest(http.MethodGet, "/api/torrents/torrents?stream=true", nil).WithContext(ctx)
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
 	server.ServeHTTP(rec, req)
@@ -720,7 +720,7 @@ func TestClosingTheServerEndsOpenStreams(t *testing.T) {
 	go func() {
 		defer close(done)
 		// The client never disconnects; only the server can end this stream.
-		req := httptest.NewRequest(http.MethodGet, "/api/torrserver/torrents?stream=true", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/torrents/torrents?stream=true", nil)
 		req.AddCookie(cookie)
 		server.ServeHTTP(httptest.NewRecorder(), req)
 	}()

@@ -10,7 +10,7 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 // titleRetry is how long a torrent whose TMDB lookup failed waits for the next.
@@ -26,7 +26,7 @@ type TitleMatches interface {
 	Known(key string) bool
 	// Remember records that t (keyed key) is the movie or series id of its
 	// category.
-	Remember(key string, t torrserver.Torrent, id int)
+	Remember(key string, t torrents.Torrent, id int)
 }
 
 // TitleMatcher looks up, in the background, the titles of torrents
@@ -38,7 +38,7 @@ type TitleMatches interface {
 type TitleMatcher struct {
 	details func() tmdb.DetailsProvider
 	matches TitleMatches
-	key     func(torrserver.Torrent) string
+	key     func(torrents.Torrent) string
 	ctx     context.Context // bounds the background lookups
 	timeout time.Duration   // bounds each lookup
 
@@ -60,7 +60,7 @@ type TitleMatcher struct {
 
 // NewTitleMatcher returns a matcher looking titles up with details, within
 // ctx and timeout per lookup, keeping what it finds in matches by key.
-func NewTitleMatcher(ctx context.Context, details func() tmdb.DetailsProvider, timeout time.Duration, key func(torrserver.Torrent) string, matches TitleMatches) *TitleMatcher {
+func NewTitleMatcher(ctx context.Context, details func() tmdb.DetailsProvider, timeout time.Duration, key func(torrents.Torrent) string, matches TitleMatches) *TitleMatcher {
 	return &TitleMatcher{details: details, matches: matches, key: key, ctx: ctx, timeout: timeout, next: map[string]time.Time{}, inflight: map[string]bool{}}
 }
 
@@ -68,14 +68,14 @@ func NewTitleMatcher(ctx context.Context, details func() tmdb.DetailsProvider, t
 // While a batch is being looked up, another waits for the next Match. It
 // says whether any of torrents is still to be looked up or being looked up:
 // a later Match may then find its title.
-func (m *TitleMatcher) Match(torrents []torrserver.Torrent) (pending bool) {
+func (m *TitleMatcher) Match(list []torrents.Torrent) (pending bool) {
 	if m.details() == nil {
 		return false
 	}
 	now := time.Now()
-	var todo []torrserver.Torrent
+	var todo []torrents.Torrent
 	m.mu.Lock()
-	for _, t := range torrents {
+	for _, t := range list {
 		key := m.key(t)
 		if m.inflight[key] {
 			pending = true
@@ -144,20 +144,20 @@ func (m *TitleMatcher) prune(now time.Time) {
 }
 
 // matchable says whether t is named "Name (Year)" with a movie or tv category.
-func matchable(t torrserver.Torrent) bool {
+func matchable(t torrents.Torrent) bool {
 	return (t.Category == "movie" || t.Category == "tv") && titleYear.MatchString(strings.TrimSpace(t.Title))
 }
 
 // TitleKey is a torrent's title as matched: its category, name and year,
 // the same for every torrent so named.
-func TitleKey(t torrserver.Torrent) string {
+func TitleKey(t torrents.Torrent) string {
 	return t.Category + "\x00" + strings.ToLower(strings.TrimSpace(t.Title))
 }
 
 // findTitle returns the TMDB id of the movie or series t is named after (0
 // when none matches exactly). Moviestracker names releases in the language
 // of the page they were sent from, so each language is tried.
-func findTitle(ctx context.Context, details tmdb.DetailsProvider, t torrserver.Torrent) (int, error) {
+func findTitle(ctx context.Context, details tmdb.DetailsProvider, t torrents.Torrent) (int, error) {
 	m := titleYear.FindStringSubmatch(strings.TrimSpace(t.Title))
 	if m == nil || details == nil {
 		return 0, nil

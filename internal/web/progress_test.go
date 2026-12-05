@@ -55,7 +55,7 @@ func TestProgressIsSavedOnlyForSignedInUsersAndPlausibleTimes(t *testing.T) {
 
 func TestTheWebPlayerReportsProgressWithTheRelayedTorrentAndOffersToResume(t *testing.T) {
 	h, session, _ := torrServers(t)
-	page := html.UnescapeString(getWith(t, h, "/torrserver", session).Body.String())
+	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
 	for _, want := range []string{"@post('/api/progress'", "torrent: $_progressTorrent", "/api/progress/resume?hash=", `id="torr-resume"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("player lacks %q", want)
@@ -70,12 +70,12 @@ func TestTheWebPlayerReportsProgressWithTheRelayedTorrentAndOffersToResume(t *te
 
 func TestTheHomePageListsWhatAUserIsWatching(t *testing.T) {
 	h, session, _ := favorites(t)
-	if page := getWith(t, h, "/", session).Body.String(); strings.Contains(page, "/torrserver?play=") {
+	if page := getWith(t, h, "/", session).Body.String(); strings.Contains(page, "/torrents?play=") {
 		t.Error("a user who never played anything has a file to resume")
 	}
 	postPlayer(t, h, "/api/progress", duneProgress, session)
 	page := html.UnescapeString(getWith(t, h, "/", session).Body.String())
-	for _, want := range []string{`id="continue-watching"`, "Up next", `href="/torrserver?play=aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111&file=2"`, `value="27"`, "Dune", "1:53:50 left"} {
+	for _, want := range []string{`id="continue-watching"`, "Up next", `href="/torrents?play=aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111&file=2"`, `value="27"`, "Dune", "1:53:50 left"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("home page lacks %q", want)
 		}
@@ -85,7 +85,7 @@ func TestTheHomePageListsWhatAUserIsWatching(t *testing.T) {
 func TestContinueWatchingOpensTheWebPlayerOnceTheTorrServerAnswers(t *testing.T) {
 	h, session, _ := torrServers(t)
 	postPlayer(t, h, "/api/progress", duneProgress, session)
-	page := html.UnescapeString(getWith(t, h, "/torrserver?play=aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111&file=2", session).Body.String())
+	page := html.UnescapeString(getWith(t, h, "/torrents?play=aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111&file=2", session).Body.String())
 	for _, want := range []string{`id="torr-autoplay"`, "$tsSelected && $tsStatus.ok", "$activeHash = 'aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111'", "$activeFileIndex = 2", `$streamTitle = "Dune"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("player lacks %q", want)
@@ -107,7 +107,7 @@ func TestAWebTitlePageAsksWhereTheUserStopped(t *testing.T) {
 
 func TestTheWebPlayerSharesTimecodesWithTheUsersTorrServer(t *testing.T) {
 	h, session, _ := torrServers(t)
-	page := html.UnescapeString(getWith(t, h, "/torrserver", session).Body.String())
+	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
 	for _, want := range []string{"tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time)", "tsTimecode($tsSelected, $activeHash, +$activeFileIndex).then(at =>", "&at=' + at"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("player lacks %q", want)

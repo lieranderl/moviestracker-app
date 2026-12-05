@@ -33,7 +33,7 @@ func readinessFor(browser bool) readinessTransport {
 	}
 
 	return readinessTransport{Connected: "$torrConnected", Checking: "$_readinessChecking", Checked: "true", Conversion: "$gst", ConversionKnown: "$gstKnown",
-		Refresh: templ.Attributes{"data-indicator:_readiness-checking": true, "data-on:click": "!$_readinessChecking && @get('/api/torrserver/readiness')", "data-attr:aria-disabled": "$_readinessChecking", "data-attr:aria-busy": "$_readinessChecking", "data-class:btn-disabled": "$_readinessChecking"}}
+		Refresh: templ.Attributes{"data-indicator:_readiness-checking": true, "data-on:click": "!$_readinessChecking && @get('/api/torrents/readiness')", "data-attr:aria-disabled": "$_readinessChecking", "data-attr:aria-busy": "$_readinessChecking", "data-class:btn-disabled": "$_readinessChecking"}}
 }
 
 // fileFormat is a filename hint only; codecs require actual media inspection.

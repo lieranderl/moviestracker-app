@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/lieranderl/moviestracker-app/internal/config"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 // rememberTitle records the movie or series a torrent belongs to.
@@ -55,8 +55,8 @@ func (s *Server) titlePages() func(hash string) string {
 
 // matchTitles looks up, in the background, the titles of listed torrents
 // Moviestracker has no page for (see TitleMatcher).
-func (s *Server) matchTitles(torrents []torrserver.Torrent) {
-	s.titles.Match(torrents)
+func (s *Server) matchTitles(list []torrents.Torrent) {
+	s.titles.Match(list)
 }
 
 // savedTitles keeps the local app's matched titles in its saved state.
@@ -67,7 +67,7 @@ func (st savedTitles) Known(hash string) bool {
 	return ok
 }
 
-func (st savedTitles) Remember(hash string, t torrserver.Torrent, id int) {
+func (st savedTitles) Remember(hash string, t torrents.Torrent, id int) {
 	st.s.rememberTitle(hash, t.Category, id)
 }
 
@@ -80,23 +80,21 @@ func (s *Server) username(r *http.Request) (string, bool) {
 	return user.Username, true
 }
 
-// progressTorrent is the torrent hash names in TorrServer's list, carrying
+// progressTorrent is the torrent hash names in the engine's list, carrying
 // the TMDB title it was added for (as the web app's torrents carry it).
-func (s *Server) progressTorrent(ctx context.Context, hash string) (torrserver.Torrent, bool) {
-	torrents, err := s.torrServer.Client().ListTorrents(ctx)
+func (s *Server) progressTorrent(ctx context.Context, hash string) (torrents.Torrent, bool) {
+	list, err := s.torrentEngine().List(ctx)
 	if err != nil {
 		slog.Warn("listing torrents for progress failed", "error", err)
-		return torrserver.Torrent{}, false
+		return torrents.Torrent{}, false
 	}
-	i := slices.IndexFunc(torrents, func(t torrserver.Torrent) bool { return strings.EqualFold(t.Hash, hash) })
+	i := slices.IndexFunc(list, func(t torrents.Torrent) bool { return strings.EqualFold(t.Hash, hash) })
 	if i < 0 {
-		return torrserver.Torrent{}, false
+		return torrents.Torrent{}, false
 	}
-	t := torrents[i]
-	if ref, ok := s.store.State().Titles[strings.ToLower(hash)]; ok {
-		if kind, _ := t.TMDB(); kind == "" {
-			t.Data = fmt.Sprintf(`{"tmdb":{"id":%d,"type":%q}}`, ref.ID, ref.Kind)
-		}
+	t := list[i]
+	if ref, ok := s.store.State().Titles[strings.ToLower(hash)]; ok && !t.TMDB.Valid() {
+		t.TMDB = torrents.TitleRef{Kind: ref.Kind, ID: ref.ID}
 	}
 	return t, true
 }

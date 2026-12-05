@@ -9,7 +9,7 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/handlers"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 // Bounds of the torrent title matching: the torrent lists are the visitors'
@@ -38,7 +38,7 @@ func (m *titleMatches) Known(key string) bool {
 	return ok
 }
 
-func (m *titleMatches) Remember(key string, t torrserver.Torrent, id int) {
+func (m *titleMatches) Remember(key string, t torrents.Torrent, id int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.pages) >= maxTitleMatches {
@@ -49,11 +49,11 @@ func (m *titleMatches) Remember(key string, t torrserver.Torrent, id int) {
 
 // pagesOf returns where each of torrents links by hash: its matched title's
 // page ("" when none).
-func (m *titleMatches) pagesOf(torrents []torrserver.Torrent) func(hash string) string {
+func (m *titleMatches) pagesOf(list []torrents.Torrent) func(hash string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	byHash := map[string]string{}
-	for _, t := range torrents {
+	for _, t := range list {
 		if page := m.pages[handlers.TitleKey(t)]; page != "" {
 			byHash[strings.ToLower(t.Hash)] = page
 		}
@@ -72,7 +72,7 @@ func (a *app) newTitleMatcher(matches *titleMatches) *handlers.TitleMatcher {
 // titlePages starts matching the titles of torrents not matched yet and
 // returns where those matched already link, and whether some are still
 // being matched (the browser then posts the list again until they are).
-func (a *app) titlePages(torrents []torrserver.Torrent) (page func(hash string) string, matching bool) {
-	matching = a.titleMatcher.Match(torrents)
-	return a.titles.pagesOf(torrents), matching
+func (a *app) titlePages(list []torrents.Torrent) (page func(hash string) string, matching bool) {
+	matching = a.titleMatcher.Match(list)
+	return a.titles.pagesOf(list), matching
 }

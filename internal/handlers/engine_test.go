@@ -55,7 +55,7 @@ func TestTheAdminCanHandTorrServerToMoviestrackerAndRestartIt(t *testing.T) {
 	if strings.Contains(rr.Body.String(), password) {
 		t.Error("the engine password is sent to the browser")
 	}
-	status := l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrserver/status", nil), admin).Body.String()
+	status := l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/status", nil), admin).Body.String()
 	if !strings.Contains(status, "MatriX.fake") {
 		t.Errorf("TorrServer status does not use the managed engine:\n%s", status)
 	}

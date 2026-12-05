@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/stats"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 func TestAHistoryKeepsTheLatestSamplesInOrder(t *testing.T) {
@@ -32,10 +32,10 @@ func TestAHistoryKeepsTheLatestSamplesInOrder(t *testing.T) {
 }
 
 func TestTotalsAddUpTheTorrentList(t *testing.T) {
-	list := []torrserver.Torrent{
-		{Stat: 3, Download: 4 << 20, Upload: 1 << 20, Connected: 5, ActivePeers: 12, LoadedSize: 700 << 20, Downloaded: 800 << 20, Uploaded: 90 << 20},
-		{Stat: 2, Download: 1 << 20, Connected: 1, ActivePeers: 3, LoadedSize: 50 << 20, Downloaded: 60 << 20, Uploaded: 10 << 20},
-		{Stat: 5, LoadedSize: 900 << 20}, // dropped: in the database only
+	list := []torrents.Torrent{
+		{State: torrents.StateActive, DownloadRate: 4 << 20, UploadRate: 1 << 20, Seeders: 5, ActivePeers: 12, Loaded: 700 << 20, Downloaded: 800 << 20, Uploaded: 90 << 20},
+		{State: torrents.StatePreloading, DownloadRate: 1 << 20, Seeders: 1, ActivePeers: 3, Loaded: 50 << 20, Downloaded: 60 << 20, Uploaded: 10 << 20},
+		{State: torrents.StateIdle, Loaded: 900 << 20}, // dropped: in the database only
 	}
 	got := stats.TotalsOf(list)
 	want := stats.Totals{Torrents: 3, Active: 2, Download: 5 << 20, Upload: 1 << 20, Seeders: 6, Peers: 15, Loaded: 750 << 20,

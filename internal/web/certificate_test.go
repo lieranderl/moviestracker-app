@@ -10,7 +10,7 @@ import (
 
 func TestTheTorrServerPageAsksTheBrowserForTheCertificate(t *testing.T) {
 	h, session, _ := torrServers(t)
-	body := html.UnescapeString(getWith(t, h, "/torrserver", session).Body.String())
+	body := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
 	for _, want := range []string{`id="ts-https"`, "tsSSL(el, $tsStatus.ok ? $tsSelected : '')", "evt.detail.url === $tsSelected && @post('/api/ts/https', {payload: evt.detail})", "data-on:ts-ssl-change"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the TorrServer page lacks %q", want)
@@ -122,7 +122,7 @@ func TestTheCertificateIsShownOnlyToTheSignedIn(t *testing.T) {
 
 func TestTheTorrServerConnectionFoldsItsDetailsUnderTheConnectedBadge(t *testing.T) {
 	h, session, _ := torrServers(t)
-	body := html.UnescapeString(getWith(t, h, "/torrserver", session).Body.String())
+	body := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
 	fold := body[strings.Index(body, `id="ts-status"`):]
 	open, summary, details := strings.Index(fold, "<details"), strings.Index(fold, "Connected"), strings.Index(fold, `id="ts-https"`)
 	end := strings.Index(fold, "</details>")

@@ -135,7 +135,7 @@ func TestTheLocalPlayerOffersToResumeWhereTheAccountStopped(t *testing.T) {
 }
 
 func TestTheLocalPlayerReportsProgressAndAsksWhereToResume(t *testing.T) {
-	page := html.UnescapeString(get(t, progressServer(t), "/torrserver", true).Body.String())
+	page := html.UnescapeString(get(t, progressServer(t), "/torrents", true).Body.String())
 	// Saving waits while the resume offer is unanswered, so playing the
 	// start of a file never overwrites where the account stopped.
 	for _, want := range []string{"@post('/api/progress'", "!($_resume && $_time < $_resumeAt)", "/api/progress/resume?hash=", `id="torr-resume"`} {
@@ -149,7 +149,7 @@ func TestTheLocalHomePageListsWhatAnAccountIsWatching(t *testing.T) {
 	s := progressServer(t)
 	postProgress(t, s, `{"hash":"`+duneHash+`","index":2,"position":2530.4,"duration":9360.2}`, true)
 	page := html.UnescapeString(get(t, s, homePath, true).Body.String())
-	for _, want := range []string{`id="continue-watching"`, `href="/torrserver?play=` + duneHash + `&file=2"`, `value="27"`, "1:53:50 left"} {
+	for _, want := range []string{`id="continue-watching"`, `href="/torrents?play=` + duneHash + `&file=2"`, `value="27"`, "1:53:50 left"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("home page lacks %q", want)
 		}
@@ -159,13 +159,13 @@ func TestTheLocalHomePageListsWhatAnAccountIsWatching(t *testing.T) {
 func TestContinueWatchingOpensTheLocalPlayerOnTheFile(t *testing.T) {
 	s := progressServer(t)
 	postProgress(t, s, `{"hash":"`+duneHash+`","index":2,"position":2530.4,"duration":9360.2}`, true)
-	page := html.UnescapeString(get(t, s, "/torrserver?play="+duneHash+"&file=2", true).Body.String())
+	page := html.UnescapeString(get(t, s, "/torrents?play="+duneHash+"&file=2", true).Body.String())
 	for _, want := range []string{`id="torr-autoplay"`, "$activeHash = '" + duneHash + "'", "$activeFileIndex = 2", `$streamTitle = "Dune"`, `$streamCleanUrl = "/s/`, `$streamHlsUrl = "/s/`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("player lacks %q", want)
 		}
 	}
-	if page := get(t, s, "/torrserver?play=dune&file=2", true).Body.String(); strings.Contains(page, `id="torr-autoplay"`) {
+	if page := get(t, s, "/torrents?play=dune&file=2", true).Body.String(); strings.Contains(page, `id="torr-autoplay"`) {
 		t.Error("a link without a torrent hash opens the player")
 	}
 }
@@ -174,7 +174,7 @@ func TestATitlePageOffersToContinueWhereTheAccountStopped(t *testing.T) {
 	s := progressServer(t)
 	postProgress(t, s, `{"hash":"`+duneHash+`","index":2,"position":2530.4,"duration":9360.2}`, true)
 	body := html.UnescapeString(get(t, s, "/api/progress/title?type=movie&id=438631", true).Body.String())
-	for _, want := range []string{`id="progress-button"`, `href="/torrserver?play=` + duneHash + `&file=2"`, "Continue · 42:10 of 2:36:00"} {
+	for _, want := range []string{`id="progress-button"`, `href="/torrents?play=` + duneHash + `&file=2"`, "Continue · 42:10 of 2:36:00"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("title progress lacks %q:\n%s", want, body)
 		}
@@ -215,7 +215,7 @@ func TestTheLocalAppRemovesContinueWatchingWithoutRestoringExternalTimecodes(t *
 	if at, ok := viewed.Load(2); !ok || at != 2530.0 {
 		t.Errorf("reset changed the external TorrServer timecode: %v, %v", at, ok)
 	}
-	if page := get(t, s, "/", true).Body.String(); strings.Contains(page, "/torrserver?play=") {
+	if page := get(t, s, "/", true).Body.String(); strings.Contains(page, "/torrents?play=") {
 		t.Error("the removed entry returns on the local home page")
 	}
 }

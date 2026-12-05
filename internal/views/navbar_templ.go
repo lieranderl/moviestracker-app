@@ -28,7 +28,7 @@ var appLinks = []navLink{
 	{Href: "/search", Label: "Search", Icon: "search"},
 	{Href: "/lists/want", Label: "My lists", Icon: "library"},
 	{Href: "/dashboard", Label: "Dashboard", Icon: "gauge"},
-	{Href: "/torrserver", Label: "TorrServer", Icon: "server"},
+	{Href: "/torrents", Label: "TorrServer", Icon: "server"},
 }
 
 func brand(href string) templ.Component {
@@ -367,7 +367,7 @@ func torrServerNavTitle(ctx context.Context) string {
 }
 
 // torrServerHref is the TorrServer page, whose link carries its status.
-const torrServerHref = "/torrserver"
+const torrServerHref = "/torrents"
 
 // torrServerCheck holds $_tsNav, which check, from the site's adapter,
 // sets: whether TorrServer answers. It shows nothing itself; the dot on

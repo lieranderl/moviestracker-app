@@ -78,7 +78,7 @@ func TestTorrServerPage_AuthProtection(t *testing.T) {
 	srv, _, _ := setupTestServerWithTorrServer(t, nil)
 
 	// Unauthenticated request should redirect to /login
-	req := httptest.NewRequest(http.MethodGet, "/torrserver", nil)
+	req := httptest.NewRequest(http.MethodGet, "/torrents", nil)
 	rr := httptest.NewRecorder()
 	srv.ServeHTTP(rr, req)
 
@@ -119,7 +119,7 @@ func TestTorrServerPage_Authenticated(t *testing.T) {
 		t.Fatalf("failed to create session: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/torrserver", nil)
+	req := httptest.NewRequest(http.MethodGet, "/torrents", nil)
 	req.AddCookie(sessionCookie(sessionID))
 	rr := httptest.NewRecorder()
 	srv.ServeHTTP(rr, req)
@@ -155,7 +155,7 @@ func TestTorrServerAPI_StreamProxy(t *testing.T) {
 		Username: "test",
 	})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/torrserver/stream/gst/testhash/master.m3u8?index=1", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/torrents/stream/gst/testhash/master.m3u8?index=1", nil)
 	req.AddCookie(sessionCookie(sessionID))
 	rr := httptest.NewRecorder()
 	srv.ServeHTTP(rr, req)
@@ -165,7 +165,7 @@ func TestTorrServerAPI_StreamProxy(t *testing.T) {
 	}
 	body := rr.Body.String()
 	// Check that /gst/ links in playlist were rewritten to proxy path
-	if !strings.Contains(body, "/api/torrserver/stream/gst/testhash/video.m3u8") {
+	if !strings.Contains(body, "/api/torrents/stream/gst/testhash/video.m3u8") {
 		t.Errorf("expected playlist to rewrite /gst/ to proxy path, got %s", body)
 	}
 	// Check Content-Length matches rewritten body length, avoiding ERR_CONTENT_LENGTH_MISMATCH
@@ -178,7 +178,7 @@ func TestTorrServerAPI_StreamProxy(t *testing.T) {
 	realServer := httptest.NewServer(srv)
 	defer realServer.Close()
 
-	clientReq, err := http.NewRequest(http.MethodGet, realServer.URL+"/api/torrserver/stream/gst/testhash/master.m3u8?index=1", nil)
+	clientReq, err := http.NewRequest(http.MethodGet, realServer.URL+"/api/torrents/stream/gst/testhash/master.m3u8?index=1", nil)
 	if err != nil {
 		t.Fatalf("failed to create client request: %v", err)
 	}
@@ -235,7 +235,7 @@ func TestTorrServerAPI_ActionsAndFiles(t *testing.T) {
 	})
 
 	// 1. Test Drop action
-	reqDrop := httptest.NewRequest(http.MethodPost, "/api/torrserver/action?op=drop&hash=hash1", nil)
+	reqDrop := httptest.NewRequest(http.MethodPost, "/api/torrents/action?op=drop&hash=hash1", nil)
 	reqDrop.AddCookie(sessionCookie(sessionID))
 	rrDrop := httptest.NewRecorder()
 	srv.ServeHTTP(rrDrop, reqDrop)
@@ -244,7 +244,7 @@ func TestTorrServerAPI_ActionsAndFiles(t *testing.T) {
 	}
 
 	// 2. Test Rem action
-	reqRem := httptest.NewRequest(http.MethodPost, "/api/torrserver/action?op=rem&hash=hash1", nil)
+	reqRem := httptest.NewRequest(http.MethodPost, "/api/torrents/action?op=rem&hash=hash1", nil)
 	reqRem.AddCookie(sessionCookie(sessionID))
 	rrRem := httptest.NewRecorder()
 	srv.ServeHTTP(rrRem, reqRem)
@@ -253,7 +253,7 @@ func TestTorrServerAPI_ActionsAndFiles(t *testing.T) {
 	}
 
 	// 3. Test Files inspection
-	reqFiles := httptest.NewRequest(http.MethodGet, "/api/torrserver/files?hash=hash1", nil)
+	reqFiles := httptest.NewRequest(http.MethodGet, "/api/torrents/files?hash=hash1", nil)
 	reqFiles.AddCookie(sessionCookie(sessionID))
 	rrFiles := httptest.NewRecorder()
 	srv.ServeHTTP(rrFiles, reqFiles)
@@ -284,7 +284,7 @@ func TestStreamProxyCannotPlantCookiesOrRunPagesOnTheAppOrigin(t *testing.T) {
 	defer ts.Close()
 	sessionID, _ := sessions.CreateSession(&auth.User{Username: "user-1"})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/torrserver/stream/stream/movie.mkv?link="+duneHash+"&index=1&play", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/torrents/stream/stream/movie.mkv?link="+duneHash+"&index=1&play", nil)
 	req.Header.Set("Range", "bytes=0-3")
 	req.AddCookie(sessionCookie(sessionID))
 	rr := httptest.NewRecorder()
@@ -317,7 +317,7 @@ func TestStreamProxyOnlyForwardsTorrServerMediaPaths(t *testing.T) {
 	sessionID, _ := sessions.CreateSession(&auth.User{Username: "user-1"})
 
 	get := func(path string) int {
-		req := httptest.NewRequest(http.MethodGet, "/api/torrserver/stream/"+path, nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/torrents/stream/"+path, nil)
 		req.AddCookie(sessionCookie(sessionID))
 		rr := httptest.NewRecorder()
 		srv.ServeHTTP(rr, req)
@@ -352,7 +352,7 @@ func TestTheStreamProxyOnlyPlaysAFileOfATorrentByItsHash(t *testing.T) {
 	defer ts.Close()
 	sessionID, _ := sessions.CreateSession(&auth.User{Username: "user-1"})
 	get := func(path string) int {
-		req := httptest.NewRequest(http.MethodGet, "/api/torrserver/stream/"+path, nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/torrents/stream/"+path, nil)
 		req.AddCookie(sessionCookie(sessionID))
 		rr := httptest.NewRecorder()
 		srv.ServeHTTP(rr, req)
@@ -408,21 +408,21 @@ func TestOnlyAnAdministratorRemovesATorrent(t *testing.T) {
 		return rr
 	}
 
-	if rr := do(http.MethodPost, "/api/torrserver/action?op=rem&hash=hash1", viewer); rr.Code != http.StatusForbidden {
+	if rr := do(http.MethodPost, "/api/torrents/action?op=rem&hash=hash1", viewer); rr.Code != http.StatusForbidden {
 		t.Errorf("a viewer removing a torrent = %d, want 403", rr.Code)
 	}
 	if slices.Contains(asked, "rem") {
 		t.Fatal("a viewer's remove reached TorrServer")
 	}
-	if rr := do(http.MethodPost, "/api/torrserver/action?op=drop&hash=hash1", viewer); rr.Code != http.StatusOK || !slices.Contains(asked, "drop") {
+	if rr := do(http.MethodPost, "/api/torrents/action?op=drop&hash=hash1", viewer); rr.Code != http.StatusOK || !slices.Contains(asked, "drop") {
 		t.Errorf("a viewer stopping a torrent = %d (TorrServer asked %q), want 200", rr.Code, asked)
 	}
-	if rr := do(http.MethodPost, "/api/torrserver/action?op=rem&hash=hash1", admin); rr.Code != http.StatusOK || !slices.Contains(asked, "rem") {
+	if rr := do(http.MethodPost, "/api/torrents/action?op=rem&hash=hash1", admin); rr.Code != http.StatusOK || !slices.Contains(asked, "rem") {
 		t.Errorf("an administrator removing a torrent = %d (TorrServer asked %q), want 200", rr.Code, asked)
 	}
 
 	for session, want := range map[string]string{viewer: "canRemove: false", admin: "canRemove: true"} {
-		if page := do(http.MethodGet, "/torrserver", session).Body.String(); !strings.Contains(page, want) {
+		if page := do(http.MethodGet, "/torrents", session).Body.String(); !strings.Contains(page, want) {
 			t.Errorf("TorrServer page lacks %q", want)
 		}
 	}
@@ -443,9 +443,9 @@ func TestFailedTorrServerActionsAreReportedToTheUser(t *testing.T) {
 	sessionID, _ := sessions.CreateSession(&auth.User{Username: "user-1", Role: config.RoleAdmin})
 
 	for target, want := range map[string]string{
-		"/api/torrserver/action?op=drop&hash=hash1": "could not stop",
-		"/api/torrserver/action?op=rem&hash=hash1":  "could not remove",
-		"/api/torrserver/files?hash=hash1":          "could not load the files",
+		"/api/torrents/action?op=drop&hash=hash1": "could not stop",
+		"/api/torrents/action?op=rem&hash=hash1":  "could not remove",
+		"/api/torrents/files?hash=hash1":          "could not load the files",
 	} {
 		req := httptest.NewRequest(http.MethodPost, target, nil)
 		req.Header.Set("Datastar-Request", "true")
@@ -478,7 +478,7 @@ func TestFetchingFilesOfATorrentStillGettingInfoKeepsItAndSaysWhy(t *testing.T) 
 	defer ts.Close()
 	sessionID, _ := sessions.CreateSession(&auth.User{Username: "anna", Role: config.RoleViewer})
 
-	req := httptest.NewRequest(http.MethodPost, "/api/torrserver/files?hash="+duneHash, nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/torrents/files?hash="+duneHash, nil)
 	req.Header.Set("Datastar-Request", "true")
 	req.AddCookie(sessionCookie(sessionID))
 	rr := httptest.NewRecorder()
@@ -511,7 +511,7 @@ func TestATorrentStillGettingInfoCannotBeDropped(t *testing.T) {
 	for _, role := range []string{config.RoleViewer, config.RoleAdmin} {
 		asked = nil
 		session, _ := sessions.CreateSession(&auth.User{Username: role, Role: role})
-		req := httptest.NewRequest(http.MethodPost, "/api/torrserver/action?op=drop&hash="+duneHash, nil)
+		req := httptest.NewRequest(http.MethodPost, "/api/torrents/action?op=drop&hash="+duneHash, nil)
 		req.Header.Set("Datastar-Request", "true")
 		req.AddCookie(sessionCookie(session))
 		rr := httptest.NewRecorder()
@@ -523,7 +523,7 @@ func TestATorrentStillGettingInfoCannotBeDropped(t *testing.T) {
 			t.Errorf("%s: the refusal does not say why:\n%s", role, rr.Body.String())
 		}
 
-		page := httptest.NewRequest(http.MethodGet, "/torrserver", nil)
+		page := httptest.NewRequest(http.MethodGet, "/torrents", nil)
 		page.AddCookie(sessionCookie(session))
 		prr := httptest.NewRecorder()
 		srv.ServeHTTP(prr, page)

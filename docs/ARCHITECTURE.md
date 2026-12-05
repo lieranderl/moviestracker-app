@@ -59,9 +59,9 @@ The application follows a clean 3-tier server-rendered hypermedia architecture:
   - Every live view (the TorrServer list, a title's download card, the player's stats and media info) subscribes to shared topics instead of polling: `engine` (every 5s), `torrents` (2s) and `player:<hash>` (1s, which also sends the GStreamer heartbeat).
   - One goroutine polls a topic while anyone watches it and stops 30s after the last viewer leaves; subscribers are told only when the snapshot changes (one-slot mailbox, newest wins) and a new or reconnecting stream starts from the current snapshot, so reconnects never reach TorrServer.
   - The player opens one stats stream with `data-effect`; changing file or audio track reopens it and closing the player sends `stop=1`.
-- **TorrServer page player (`/torrserver`)**:
+- **TorrServer page player (`/torrents`)**:
   - Each file plays as Direct (the original, streamed as is) or HLS (TorrServer's GStreamer conversion, with an audio-track pick); cards have no Play of their own, only their files do.
-  - Opening the player on a torrent asks `/api/torrserver/queue` for its videos: the server patches the Playlist menu and the `$_queue` signal, which the video's `ended` event and Next follow; Play all starts the first video.
+  - Opening the player on a torrent asks `/api/torrents/queue` for its videos: the server patches the Playlist menu and the `$_queue` signal, which the video's `ended` event and Next follow; Play all starts the first video.
   - Keyboard (Space/K, arrows, M, F) and wheel volume are Datastar handlers on the player; the wheel follows Macs' inverted "natural" scrolling (`webkitDirectionInvertedFromDevice`, else assumed on a Mac). In fullscreen a top bar shows the title and its place in the playlist.
   - VLC and IINA open through their URL schemes (`frontend/player.js`); browsers do not say whether that worked, so a page that keeps the focus for 1.5s reports that the player did not open.
 - **Dashboard (`/dashboard`)**:
@@ -91,7 +91,7 @@ The application follows a clean 3-tier server-rendered hypermedia architecture:
 ## 5. Title Pages & Upstream Boundaries
 - Title handlers (`/movie/{id}`, `/tv/{id}`, `/person/{id}`, `/search`) share one prologue: signed-in user, positive integer id, configured provider, `CatalogTimeout` deadline.
 - Torrent search and TorrServer hand-off resolve the title server-side from `?type=movie|tv&id=N`, so clients can only search for real TMDB titles; magnets are accepted only with a 40-hex BTIH.
-- The per-torrent stats stream (`/api/torrserver/torrent-stats?stream=true`) takes an SSE slot, follows the shared `torrents` topic and patches only when the rendered HTML changes.
+- The per-torrent stats stream (`/api/torrents/torrent-stats?stream=true`) takes an SSE slot, follows the shared `torrents` topic and patches only when the rendered HTML changes.
 
 ## 6. Health Probes
 - **Liveness (`GET /healthz`)**:

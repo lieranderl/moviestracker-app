@@ -15,14 +15,14 @@ func (s *Server) handlePlaybackReadiness(w http.ResponseWriter, r *http.Request)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	client := s.torrServer.Client()
-	echo, _ := client.Echo(ctx)
+	client, _ := s.torrServerClient()
+	info, _ := s.torrentEngine().Info(ctx)
 	w.Header().Set("Cache-Control", "no-store")
-	if client != s.torrServer.Client() {
+	if now, _ := s.torrServerClient(); client != now { // the engine changed meanwhile
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if err := patchGSTSignal(datastar.NewSSE(w, r, func(_ *datastar.ServerSentEventGenerator) { w.Header().Set("Cache-Control", "no-store") }), echo); err != nil {
+	if err := patchGSTSignal(datastar.NewSSE(w, r, func(_ *datastar.ServerSentEventGenerator) { w.Header().Set("Cache-Control", "no-store") }), info); err != nil {
 		logSSEError(r, "patch playback readiness", err)
 	}
 }

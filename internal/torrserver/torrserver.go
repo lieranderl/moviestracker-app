@@ -10,8 +10,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
-	"path"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,44 +17,6 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/config"
 )
-
-// Video file extensions commonly streamed.
-var videoExtensions = map[string]bool{
-	".mp4":  true,
-	".mkv":  true,
-	".avi":  true,
-	".webm": true,
-	".mov":  true,
-	".wmv":  true,
-	".flv":  true,
-	".m4v":  true,
-	".ts":   true,
-	".m2ts": true,
-}
-
-// IsVideoFile returns true if the filename has a known video extension.
-func IsVideoFile(filename string) bool {
-	ext := strings.ToLower(filepath.Ext(filename))
-	return videoExtensions[ext]
-}
-
-// FormatBytes formats byte sizes in human-readable units (B, KB, MB, GB, TB).
-func FormatBytes(bytes int64) string {
-	if bytes <= 0 {
-		return "0 B"
-	}
-	const unit = 1024
-	if bytes < unit {
-		return fmt.Sprintf("%d B", bytes)
-	}
-	div, exp := int64(unit), 0
-	for n := bytes / unit; n >= unit; n /= unit {
-		div *= unit
-		exp++
-	}
-	units := []string{"KB", "MB", "GB", "TB", "PB"}
-	return fmt.Sprintf("%.2f %s", float64(bytes)/float64(div), units[exp])
-}
 
 // ErrUnauthorized is TorrServer refusing the login (or asking for one).
 var ErrUnauthorized = errors.New("TorrServer refused the login")
@@ -116,149 +76,15 @@ func (t Torrent) TMDB() (kind string, id int) {
 	return data.TMDB.Type, data.TMDB.ID
 }
 
-// DisplayName returns Title if available, otherwise Name, otherwise Hash.
-func (t Torrent) DisplayName() string {
-	if t.Title != "" {
-		return t.Title
-	}
-	if t.Name != "" {
-		return t.Name
-	}
-	return t.Hash
-}
-
-// FormattedSize returns a human-readable size for the torrent.
-func (t Torrent) FormattedSize() string {
-	return FormatBytes(t.TorrentSize)
-}
-
-// FormattedSpeed returns formatted download rate (e.g. "0 B/s" or "4.25 MB/s").
-func (t Torrent) FormattedSpeed() string {
-	return t.FormattedDownloadSpeed()
-}
-
-// FormattedDownloadSpeed returns formatted download rate (e.g. "0 B/s" or "4.25 MB/s").
-func (t Torrent) FormattedDownloadSpeed() string {
-	if t.Download <= 0 {
-		return "0 B/s"
-	}
-	return FormatBytes(int64(t.Download)) + "/s"
-}
-
-// BufferPercent is how full TorrServer's read-ahead cache is, 0–100.
-func (t Torrent) BufferPercent(cacheSize int64) int {
-	if cacheSize <= 0 || t.Preloaded <= 0 {
-		return 0
-	}
-	return int(min(100, t.Preloaded*100/cacheSize))
-}
-
-// FormattedUploadSpeed returns formatted upload rate (e.g. "0 B/s" or "250 KB/s").
-func (t Torrent) FormattedUploadSpeed() string {
-	if t.Upload <= 0 {
-		return "0 B/s"
-	}
-	return FormatBytes(int64(t.Upload)) + "/s"
-}
-
-// FormattedPeers returns connected / total peers display string (e.g. "0", "12 / 48").
-func (t Torrent) FormattedPeers() string {
-	if t.Connected > 0 || t.TotalPeers > 0 {
-		return fmt.Sprintf("%d / %d", t.Connected, t.TotalPeers)
-	}
-	return "0"
-}
-
 // statInDB is TorrServer's status of a torrent kept in its database but not
 // running.
 const statInDB = 5
-
-// GettingInfo reports whether TorrServer is still getting the torrent's info
-// (just added or asking peers). It saves a torrent only once it has the
-// info, so dropping one before that removes it.
-func (t Torrent) GettingInfo() bool {
-	return t.Stat == 0 || t.Stat == 1
-}
-
-// Active says the torrent is running or moving data: preloading, working,
-// or with any download or upload speed.
-func (t Torrent) Active() bool {
-	return t.Stat == 2 || t.Stat == 3 || t.Download > 0 || t.Upload > 0
-}
-
-// StatusLabel returns a user-friendly label for the torrent status.
-func (t Torrent) StatusLabel() string {
-	if t.Stat == 5 || t.StatString == "Torrent in db" {
-		return "Idle · saved"
-	}
-	if t.StatString != "" {
-		return t.StatString
-	}
-	switch t.Stat {
-	case 0:
-		return "Added"
-	case 1:
-		return "Getting Info"
-	case 2:
-		return "Preload"
-	case 3:
-		return "Working"
-	case 4:
-		return "Closed"
-	case 5:
-		return "Idle · saved"
-	default:
-		return "Dropped"
-	}
-}
-
-// StatusBadgeClass returns a DaisyUI badge class for the torrent status.
-func (t Torrent) StatusBadgeClass() string {
-	switch t.Stat {
-	case 3:
-		return "badge-success badge-soft text-success"
-	case 1, 2:
-		return "badge-warning badge-soft text-warning"
-	case 5:
-		return "badge-neutral badge-soft text-base-content/70"
-	default:
-		return "badge-ghost text-base-content/60"
-	}
-}
-
-// MagnetLink generates a standard magnet URI with BTIH hash and display name.
-func (t Torrent) MagnetLink() string {
-	if t.Hash == "" {
-		return ""
-	}
-	dn := t.DisplayName()
-	if dn != "" && dn != t.Hash {
-		return fmt.Sprintf("magnet:?xt=urn:btih:%s&dn=%s", t.Hash, url.QueryEscape(dn))
-	}
-	return fmt.Sprintf("magnet:?xt=urn:btih:%s", t.Hash)
-}
-
-// VideoFiles returns only the video files within the torrent.
-func (t Torrent) VideoFiles() []FileStat {
-	var out []FileStat
-	for _, f := range t.FileStats {
-		if IsVideoFile(f.Path) {
-			out = append(out, f)
-		}
-	}
-	return out
-}
 
 // FileStat represents individual file details within a torrent.
 type FileStat struct {
 	ID     int    `json:"id"`
 	Path   string `json:"path"`
 	Length int64  `json:"length"`
-}
-
-// FormattedLength returns formatted human-readable file size.
-func (f FileStat) FormattedLength() string {
-	return FormatBytes(f.Length)
 }
 
 // TorrentDetails represents full torrent information with individual files.
@@ -272,34 +98,6 @@ type TorrentDetails struct {
 	StatString  string     `json:"stat_string"`
 	TotalPeers  int        `json:"total_peers"`
 	FileStats   []FileStat `json:"file_stats"`
-}
-
-// DisplayName returns Title if available, otherwise Name, otherwise Hash.
-func (d TorrentDetails) DisplayName() string {
-	if d.Title != "" {
-		return d.Title
-	}
-	if d.Name != "" {
-		return d.Name
-	}
-	return d.Hash
-}
-
-// FormattedSize returns formatted human-readable size for details.
-func (d TorrentDetails) FormattedSize() string {
-	return FormatBytes(d.TorrentSize)
-}
-
-// MagnetLink generates a standard magnet URI with BTIH hash and display name.
-func (d TorrentDetails) MagnetLink() string {
-	if d.Hash == "" {
-		return ""
-	}
-	dn := d.DisplayName()
-	if dn != "" && dn != d.Hash {
-		return fmt.Sprintf("magnet:?xt=urn:btih:%s&dn=%s", d.Hash, url.QueryEscape(dn))
-	}
-	return fmt.Sprintf("magnet:?xt=urn:btih:%s", d.Hash)
 }
 
 // ProbeTrack describes an individual stream track discovered by GStreamer.
@@ -350,35 +148,6 @@ func (p ProbeResult) DurationFormatted() string {
 		return fmt.Sprintf("%02d:%02d:%02d", h, m, s)
 	}
 	return fmt.Sprintf("%02d:%02d", m, s)
-}
-
-// StreamFileName is the name a stream link ends with, which players show:
-// the file's base name, or the hash for a nameless file.
-func StreamFileName(hash string, f FileStat) string {
-	name := path.Base(f.Path)
-	if name == "." || name == "/" || name == "" {
-		name = hash
-	}
-	return name
-}
-
-// GenerateM3UPlaylist creates an M3U playlist for external players (VLC,
-// IINA…) with one entry per video file (every file when there is only one).
-// link returns the absolute URL of a file's entry.
-func GenerateM3UPlaylist(title string, files []FileStat, link func(FileStat) string) string {
-	var b strings.Builder
-	b.WriteString("#EXTM3U\n")
-	for _, f := range files {
-		if !IsVideoFile(f.Path) && len(files) > 1 {
-			continue
-		}
-		displayName := f.Path
-		if displayName == "" {
-			displayName = title
-		}
-		fmt.Fprintf(&b, "#EXTINF:-1,%s\n%s\n", displayName, link(f))
-	}
-	return b.String()
 }
 
 // maxResponseBytes caps every TorrServer JSON response. A torrent list with
@@ -745,6 +514,12 @@ func (c *Client) UploadTorrent(ctx context.Context, filename string, data []byte
 // AddTorrent adds a torrent by magnet URI, HTTP/HTTPS link, or hash.
 // It instructs TorrServer to save the torrent to DB once metadata is fetched.
 func (c *Client) AddTorrent(ctx context.Context, link, title, poster, category string) error {
+	return c.addTorrent(ctx, link, title, poster, category, "")
+}
+
+// addTorrent adds a torrent with data, TorrServer's free-form field (where
+// Moviestracker keeps the TMDB title) when not empty.
+func (c *Client) addTorrent(ctx context.Context, link, title, poster, category, data string) error {
 	payload := map[string]any{
 		"action":     "add",
 		"link":       link,
@@ -752,6 +527,9 @@ func (c *Client) AddTorrent(ctx context.Context, link, title, poster, category s
 		"poster":     poster,
 		"category":   category,
 		"save_to_db": true,
+	}
+	if data != "" {
+		payload["data"] = data
 	}
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/torrents", bytes.NewReader(body))

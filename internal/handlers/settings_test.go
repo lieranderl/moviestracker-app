@@ -183,7 +183,7 @@ func TestSettingsWarnWhileSomethingIsPlaying(t *testing.T) {
 
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	go l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrserver/stream/stream/x.mkv?link="+duneHash+"&index=1&play", nil).WithContext(ctx), admin)
+	go l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/stream/stream/x.mkv?link="+duneHash+"&index=1&play", nil).WithContext(ctx), admin)
 	time.Sleep(100 * time.Millisecond)
 
 	page := l.do(t, httptest.NewRequest(http.MethodGet, "/settings/engine", nil), admin).Body.String()
@@ -329,7 +329,7 @@ func TestCancellingSharedLinksStopsTheOldOnes(t *testing.T) {
 	eng := newFakeEngine(t, false)
 	l := newLocal(t, withAdmin(t), withEngineAt(eng.URL))
 	admin := l.admin(t)
-	old := shareLink.FindString(l.do(t, httptest.NewRequest(http.MethodGet, "/torrserver", nil), admin).Body.String())
+	old := shareLink.FindString(l.do(t, httptest.NewRequest(http.MethodGet, "/torrents", nil), admin).Body.String())
 	if old == "" {
 		t.Fatal("no share link on the page")
 	}
@@ -337,7 +337,7 @@ func TestCancellingSharedLinksStopsTheOldOnes(t *testing.T) {
 	if rr := l.do(t, httptest.NewRequest(http.MethodGet, old, nil), nil); rr.Code == http.StatusOK {
 		t.Error("a cancelled link still streams")
 	}
-	fresh := shareLink.FindString(l.do(t, httptest.NewRequest(http.MethodGet, "/torrserver", nil), admin).Body.String())
+	fresh := shareLink.FindString(l.do(t, httptest.NewRequest(http.MethodGet, "/torrents", nil), admin).Body.String())
 	if rr := l.do(t, httptest.NewRequest(http.MethodGet, fresh, nil), nil); rr.Code != http.StatusOK {
 		t.Errorf("a new link after cancelling: %d, want 200", rr.Code)
 	}

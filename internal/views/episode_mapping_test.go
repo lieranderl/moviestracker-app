@@ -10,6 +10,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
 	"github.com/lieranderl/moviestracker-app/internal/store"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
@@ -48,7 +49,7 @@ func TestBothFileMenusOfferEpisodeConfirmationForKnownSeriesFiles(t *testing.T) 
 }
 
 func TestSeriesFileRowsCarryTheirSeriesAndMoviesDoNot(t *testing.T) {
-	files := []torrserver.FileStat{{ID: 1, Path: "Show/episode.mkv", Length: 1 << 30}}
+	files := []torrents.File{{Number: 1, Path: "Show/episode.mkv", Size: 1 << 30}}
 	for _, tc := range []struct {
 		data, want string
 	}{
@@ -56,8 +57,10 @@ func TestSeriesFileRowsCarryTheirSeriesAndMoviesDoNot(t *testing.T) {
 		{`{"tmdb":{"id":603,"type":"movie"}}`, `data-tv="0"`},
 		{``, `data-tv="0"`},
 	} {
-		torrents := []torrserver.Torrent{{Hash: "hash1", Title: "Show", Data: tc.data, FileStats: files}}
-		out := html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "", testLinks, torrserver.EchoInfo{Version: "1.0"}, torrents, views.GStreamerSetup{})))
+		torrent := torrserver.ToTorrent(torrserver.Torrent{Hash: "hash1", Title: "Show", Data: tc.data})
+		torrent.Files = files
+		list := []torrents.Torrent{torrent}
+		out := html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "", testLinks, torrserver.InfoOf(torrserver.EchoInfo{Version: "1.0"}), list, views.GStreamerSetup{})))
 		more := regexp.MustCompile(`<button[^>]*data-action="more"[^>]*>`).FindString(out)
 		if !strings.Contains(more, tc.want) {
 			t.Errorf("%s: file menu button lacks %s: %s", tc.data, tc.want, more)
@@ -69,8 +72,8 @@ func TestSeriesFileRowsCarryTheirSeriesAndMoviesDoNot(t *testing.T) {
 func TestSeriesFileRowsUseTheAppsOwnTitleMatch(t *testing.T) {
 	links := testLinks
 	links.Page = func(string) string { return "/tv/95396" }
-	torrents := []torrserver.Torrent{{Hash: "hash1", Title: "Show (2024)", FileStats: []torrserver.FileStat{{ID: 1, Path: "Show/episode.mkv", Length: 1 << 30}}}}
-	out := html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "", links, torrserver.EchoInfo{Version: "1.0"}, torrents, views.GStreamerSetup{})))
+	list := []torrents.Torrent{{Hash: "hash1", Title: "Show (2024)", Files: []torrents.File{{Number: 1, Path: "Show/episode.mkv", Size: 1 << 30}}}}
+	out := html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "", links, torrserver.InfoOf(torrserver.EchoInfo{Version: "1.0"}), list, views.GStreamerSetup{})))
 	if more := regexp.MustCompile(`<button[^>]*data-action="more"[^>]*>`).FindString(out); !strings.Contains(more, `data-tv="95396"`) {
 		t.Errorf("a matched series' file lacks its series: %s", more)
 	}

@@ -30,6 +30,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/streamlink"
 	playback "github.com/lieranderl/moviestracker-app/internal/streams"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/update"
 	"github.com/lieranderl/moviestracker-app/internal/views"
@@ -60,6 +61,7 @@ type Server struct {
 	closeOnce          sync.Once
 	catalogTimeout     time.Duration
 	torrServer         *torrserver.Manager
+	torrEngine         torrents.Engine                   // the torrent engine every shared feature goes through
 	engine             *engine.Supervisor                // nil without a TorrServer program
 	gst                *gstinstall.Installer             // downloads GStreamer in the macOS app; nil elsewhere
 	updates            *update.Checker                   // new releases; nil never tells
@@ -123,6 +125,7 @@ func NewServer(cfg Config) (*Server, error) {
 		stopStreams:     stopStreams,
 		catalogTimeout:  cfg.CatalogTimeout,
 		torrServer:      torrMgr,
+		torrEngine:      torrserver.NewEngine(torrMgr),
 		engine:          cfg.Engine,
 		gst:             cfg.GStreamer,
 		updates:         cfg.Updates,
@@ -148,7 +151,7 @@ func NewServer(cfg Config) (*Server, error) {
 	s.current.Store(&sources.Clients{Catalog: cfg.TMDB, Details: cfg.Details, Torrents: cfg.Torrents, IMDb: cfg.IMDb})
 	s.Catalog = NewCatalog(s.clients, s.userFromRequest, "/login", s.catalogTimeout)
 	s.titles = NewTitleMatcher(s.streams, func() tmdb.DetailsProvider { return s.clients().Details }, s.catalogTimeout,
-		func(t torrserver.Torrent) string { return strings.ToLower(t.Hash) }, savedTitles{s})
+		func(t torrents.Torrent) string { return strings.ToLower(t.Hash) }, savedTitles{s})
 	presets, err := store.OpenDiscoveryPresetFile(filepath.Join(cfg.Store.Dir(), "discovery-presets.json"))
 	if err != nil {
 		return nil, err
@@ -206,13 +209,23 @@ func NewServer(cfg Config) (*Server, error) {
 	s.ShowProgress(s.progress)
 	s.progress.MarkFinishedMoviesIn(s.titleStates)
 	s.progress.MarkFinishedEpisodesIn(s.episodes)
-	s.progress.MirrorTo(func() Timecodes { return s.torrServer.Client() })
+	s.progress.MirrorTo(func() Timecodes { return s.torrentEngine() })
 	s.routes()
 	// Rejects cross-origin POSTs (Sec-Fetch-Site / Origin), so no other site
 	// can submit forms or Datastar actions with a visitor's cookies.
 	s.presence = newPresence()
 	s.handler = http.NewCrossOriginProtection().Handler(language(localSite(SignedIn(s.username, s.setupGate(s.presenceMiddleware(s.updateNotice(s.mux)))))))
 	return s, nil
+}
+
+// torrentEngine is the torrent engine in use, for everything any engine does.
+func (s *Server) torrentEngine() torrents.Engine { return s.torrEngine }
+
+// torrServerClient is the TorrServer client behind the engine, for what only
+// TorrServer does (GStreamer, probes, its settings, HTTPS); false for another
+// engine.
+func (s *Server) torrServerClient() (*torrserver.Client, bool) {
+	return torrserver.ClientOf(s.torrentEngine())
 }
 
 // clients returns the TMDB/JacRed/IMDb clients currently in use.
@@ -257,8 +270,8 @@ func tryAcquire(slots chan struct{}) bool {
 // navbar asks it whether TorrServer answers, once a page (timers never ask
 // the server).
 var appSite = views.Site{
-	TorrServerCheck: templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrserver/state')"}},
-	RecentTorrents:  templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrserver/recent')"}},
+	TorrServerCheck: templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrents/state')"}},
+	RecentTorrents:  templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrents/recent')"}},
 }
 
 // SignedIn marks the pages of visitors user signs in (views.WithSignedIn).
@@ -302,7 +315,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /settings/updates", s.handleUpdatesPage)
 	s.mux.HandleFunc("GET /settings/{section}", s.handleSettingsPage)
 	s.mux.HandleFunc("GET /dashboard", s.handleDashboardPage)
-	s.mux.HandleFunc("GET /torrserver", s.handleTorrServerPage)
+	s.mux.HandleFunc("GET /torrents", s.handleTorrServerPage)
+	s.mux.HandleFunc("GET /torrserver", MovedTo("/torrents"))
 
 	// API Endpoints
 	s.mux.HandleFunc("POST /api/language", s.handleLanguage)
@@ -341,21 +355,21 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/torrents/add", s.handleTorrentAdd)
 
 	// TorrServer API Endpoints
-	s.mux.HandleFunc("GET /api/torrserver/torrents", s.handleTorrServerTorrents)
-	s.mux.HandleFunc("GET /api/torrserver/readiness", s.handlePlaybackReadiness)
-	s.mux.HandleFunc("POST /api/torrserver/add", s.handleTorrServerAdd)
-	s.mux.HandleFunc("POST /api/torrserver/action", s.handleTorrServerAction)
-	s.mux.HandleFunc("GET /api/torrserver/files", s.handleTorrServerFiles)
-	s.mux.HandleFunc("POST /api/torrserver/files", s.handleTorrServerFiles)
+	s.mux.HandleFunc("GET /api/torrents/torrents", s.handleTorrServerTorrents)
+	s.mux.HandleFunc("GET /api/torrents/readiness", s.handlePlaybackReadiness)
+	s.mux.HandleFunc("POST /api/torrents/import", s.handleTorrServerAdd)
+	s.mux.HandleFunc("POST /api/torrents/action", s.handleTorrServerAction)
+	s.mux.HandleFunc("GET /api/torrents/files", s.handleTorrServerFiles)
+	s.mux.HandleFunc("POST /api/torrents/files", s.handleTorrServerFiles)
 	s.mux.HandleFunc("GET /api/torrserver/probe", s.handleTorrServerProbe)
 	s.mux.HandleFunc("GET /api/torrserver/tracks", s.handleTorrServerTracks)
-	s.mux.HandleFunc("GET /api/torrserver/playlist", s.handleTorrServerPlaylist)
-	s.mux.HandleFunc("GET /api/torrserver/queue", s.handleTorrServerQueue)
-	s.mux.HandleFunc("GET /api/torrserver/player-stats", s.handleTorrServerPlayerStats)
-	s.mux.HandleFunc("GET /api/torrserver/status", s.handleTorrServerStatus)
-	s.mux.HandleFunc("GET /api/torrserver/state", s.handleTorrServerState)
-	s.mux.HandleFunc("GET /api/torrserver/recent", s.handleRecentTorrents)
-	s.mux.HandleFunc("GET /api/torrserver/torrent-stats", s.handleTorrentStats)
+	s.mux.HandleFunc("GET /api/torrents/playlist", s.handleTorrServerPlaylist)
+	s.mux.HandleFunc("GET /api/torrents/queue", s.handleTorrServerQueue)
+	s.mux.HandleFunc("GET /api/torrents/player-stats", s.handleTorrServerPlayerStats)
+	s.mux.HandleFunc("GET /api/torrents/status", s.handleTorrServerStatus)
+	s.mux.HandleFunc("GET /api/torrents/state", s.handleTorrServerState)
+	s.mux.HandleFunc("GET /api/torrents/recent", s.handleRecentTorrents)
+	s.mux.HandleFunc("GET /api/torrents/torrent-stats", s.handleTorrentStats)
 	s.progress.Register(s.mux)
 	NewCompletion(s.progress.store, s.reviews.store, s.titleStates.store, s.username).Register(s.mux)
 	s.titleStates.Register(s.mux)
@@ -372,7 +386,7 @@ func (s *Server) routes() {
 	s.ExcludeFromPicks(library.MarkedFor(s.username))
 	s.PickFromWatchlist(s.titleStates.store, s.username)
 	s.releaseFilterPrefs.Register(s.mux)
-	s.mux.HandleFunc("GET /api/torrserver/stream/", s.handleTorrServerStreamProxy)
+	s.mux.HandleFunc("GET /api/torrents/stream/", s.handleTorrServerStreamProxy)
 
 	// Signed links for external players (VLC, TVs, playlists): no session.
 	s.mux.HandleFunc("GET /s/{rest...}", s.handleShareLink)
@@ -525,4 +539,16 @@ func logSSEError(r *http.Request, operation string, err error) {
 		return
 	}
 	slog.Warn("SSE write failed", "operation", operation, "path", logPath(r.URL.Path), "error", err)
+}
+
+// MovedTo answers a page that moved with a permanent redirect to path,
+// keeping the query, so saved links still open it.
+func MovedTo(path string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		to := path
+		if r.URL.RawQuery != "" {
+			to += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, to, http.StatusMovedPermanently) // #nosec G710 -- a fixed path on this server; only the query is the visitor's
+	}
 }

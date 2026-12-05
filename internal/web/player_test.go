@@ -10,7 +10,7 @@ import (
 
 func TestAUserCanChooseATorrentsFilesForDirectOrHLSPlayback(t *testing.T) {
 	h, session, _ := torrServers(t)
-	page := getWith(t, h, "/torrserver", session)
+	page := getWith(t, h, "/torrents", session)
 	for _, want := range []string{`id="torr-player-modal"`, `/static/player.js`, `tsPlayerLoad`, `$_tsPlayerProblem = evt.detail.problem || evt.detail.heartbeatProblem`, `$_queueHash !== $activeHash`, `$audioTrack &lt; 0`} {
 		if !strings.Contains(page.Body.String(), want) {
 			t.Errorf("player page lacks %q", want)
@@ -74,7 +74,7 @@ func TestPlayerRelaysRequireSignInAndRefuseInvalidOrOversizedMedia(t *testing.T)
 
 func TestCloudPlayerAndTorrentCardsUseTheExistingAppControls(t *testing.T) {
 	h, session, _ := torrServers(t)
-	page := getWith(t, h, "/torrserver", session).Body.String()
+	page := getWith(t, h, "/torrents", session).Body.String()
 	for _, want := range []string{`aria-label="Play or pause"`, `aria-label="Seek"`, `aria-label="Volume"`, `aria-label="Fullscreen"`, `aria-label="Picture in picture"`, `aria-label="Search torrents"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("shared UI lacks %s", want)
@@ -134,7 +134,7 @@ func TestALateRelayForAnEarlierFileCannotShowItsControlsForTheCurrentOne(t *test
 			}
 		}
 	}
-	page := getWith(t, h, "/torrserver", session).Body.String()
+	page := getWith(t, h, "/torrents", session).Body.String()
 	for _, slot := range []string{"ts-player-audio", "ts-player-subtitles", "ts-player-playlist", "ts-player-media-info"} {
 		if !strings.Contains(page, `id="`+slot+`"`) {
 			t.Errorf("player lacks the %s slot", slot)
@@ -145,7 +145,7 @@ func TestALateRelayForAnEarlierFileCannotShowItsControlsForTheCurrentOne(t *test
 // The web app shares the file menu; its links are the user's TorrServer's.
 func TestTheWebFileMenuOpensTheUsersTorrServerLinksInPlayers(t *testing.T) {
 	h, session, _ := torrServers(t)
-	page := html.UnescapeString(getWith(t, h, "/torrserver", session).Body.String())
+	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
 	for _, want := range []string{`<dialog id="torr-file-menu"`, `window.openInPlayer('vlc', $_file.clean, $linkOrigin)`, `clean: new URL(d.clean, $tsSelected + '/').href`, `hls: new URL(d.hls, $tsSelected + '/').href`, "vlc-protocol"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("web TorrServer page lacks %q", want)

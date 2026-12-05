@@ -14,7 +14,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/config"
 	"github.com/lieranderl/moviestracker-app/internal/streamlink"
 	playback "github.com/lieranderl/moviestracker-app/internal/streams"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
 
@@ -48,13 +48,13 @@ func linkSigner(store *config.Store) (*streamlink.Signer, error) {
 }
 
 // shareLink is the signed path an external player opens for one file.
-func (s *Server) shareLink(hash string, f torrserver.FileStat) string {
-	return "/s/" + s.links.Load().Token(hash, f.ID) + "/" + url.PathEscape(torrserver.StreamFileName(hash, f))
+func (s *Server) shareLink(hash string, f torrents.File) string {
+	return "/s/" + s.links.Load().Token(hash, f.Number) + "/" + url.PathEscape(torrents.StreamFileName(hash, f))
 }
 
 // hlsShareLink is the signed path of a file's GStreamer HLS master playlist.
-func (s *Server) hlsShareLink(hash string, f torrserver.FileStat) string {
-	return "/s/" + s.links.Load().Token(hash, f.ID) + "/hls/master.m3u8"
+func (s *Server) hlsShareLink(hash string, f torrents.File) string {
+	return "/s/" + s.links.Load().Token(hash, f.Number) + "/hls/master.m3u8"
 }
 
 // streamLinks gives views both share links of each file.
@@ -110,10 +110,9 @@ func (s *Server) handleShareLink(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	query := url.Values{"link": {grant.Hash}, "index": {strconv.Itoa(grant.File)}}
 	play := s.playRequest(r, sharedViewer)
 	play.Hash, play.File = grant.Hash, grant.File
-	s.proxyEngine(w, r, "stream/"+url.PathEscape(rest), query.Encode()+"&play", &play, nil)
+	s.proxyStream(w, r, grant.Hash, grant.File, &play, nil)
 }
 
 // safeHLSPath accepts the file names of GStreamer HLS: playlists, init and

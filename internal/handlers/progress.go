@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/store"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 	"github.com/starfederation/datastar-go/datastar"
@@ -32,10 +33,10 @@ var infoHash = regexp.MustCompile(`^[a-fA-F0-9]{40}$`)
 type Progress struct {
 	store store.ProgressStore
 	user  func(*http.Request) (uid string, ok bool)
-	// torrent finds a torrent in the TorrServer in use; nil when the
-	// browser relays it with each report (the web app).
-	torrent func(ctx context.Context, hash string) (torrserver.Torrent, bool)
-	// timecodes is the TorrServer in use, which keeps a timecode per file
+	// torrent finds a torrent in the engine in use; nil when the browser
+	// relays it with each report (the web app).
+	torrent func(ctx context.Context, hash string) (torrents.Torrent, bool)
+	// timecodes is the engine in use, which may keep a position per file
 	// for its other players; nil when the browser talks to it (the web app).
 	timecodes func() Timecodes
 	// watched marks movies watched once finished; nil marks nothing.
@@ -50,22 +51,23 @@ func (p *Progress) MarkFinishedMoviesIn(ts *TitleStates) { p.watched = ts }
 
 // MarkFinishedEpisodesIn marks a series' episode watched in e when the
 // player reports its file finished and the file's name gives the episode
-// exactly (torrserver.ExactEpisodes); uncertain ones are left to the user.
+// exactly (torrents.ExactEpisodes); uncertain ones are left to the user.
 func (p *Progress) MarkFinishedEpisodesIn(e *Episodes) { p.episodes = e }
 
-// Timecodes keeps where files were left in a TorrServer (its /viewed API).
+// Timecodes keeps where files were left in a torrent engine, for its other
+// players (torrents.Engine is one).
 type Timecodes interface {
-	SetViewed(ctx context.Context, hash string, index int, seconds float64) error
-	Timecode(ctx context.Context, hash string, index int) (time.Duration, error)
+	SaveResume(ctx context.Context, hash string, file int, at time.Duration) error
+	Resume(ctx context.Context, hash string, file int) (time.Duration, error)
 }
 
-// MirrorTo keeps the TorrServer in use told where users stop, and resumes
+// MirrorTo keeps the engine in use told where users stop, and resumes
 // files only it saw played from its timecode.
 func (p *Progress) MirrorTo(timecodes func() Timecodes) { p.timecodes = timecodes }
 
 // NewProgress keeps progress in s for the users user names. torrent, when
 // set, looks up the torrent a report names; when nil, reports carry it.
-func NewProgress(s store.ProgressStore, user func(*http.Request) (string, bool), torrent func(context.Context, string) (torrserver.Torrent, bool)) *Progress {
+func NewProgress(s store.ProgressStore, user func(*http.Request) (string, bool), torrent func(context.Context, string) (torrents.Torrent, bool)) *Progress {
 	return &Progress{store: s, user: user, torrent: torrent}
 }
 
@@ -178,7 +180,7 @@ func (p *Progress) otherPlayers(ctx context.Context, r *http.Request, hash strin
 		}
 		return time.Duration(at) * time.Second
 	}
-	at, err := p.timecodes().Timecode(ctx, hash, index)
+	at, err := p.timecodes().Resume(ctx, hash, index)
 	if err != nil {
 		slog.Warn("reading TorrServer's timecode failed", "error", err)
 	}
@@ -279,26 +281,32 @@ func (p *Progress) handleSave(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
 	defer cancel()
+	// The web app's browser relays the torrent as its TorrServer lists it.
+	var torrent *torrents.Torrent
+	if data.Torrent != nil {
+		t := torrserver.ToTorrent(*data.Torrent)
+		torrent = &t
+	}
 	if p.torrent != nil {
 		t, found := p.torrent(ctx, data.Hash)
-		data.Torrent = nil
+		torrent = nil
 		if found {
-			data.Torrent = &t
+			torrent = &t
 		}
 	}
-	if data.Torrent == nil || data.Torrent.Hash != data.Hash {
+	if torrent == nil || torrent.Hash != data.Hash {
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return
 	}
 	rec := store.Progress{
-		Hash: data.Hash, Index: data.Index, Title: data.Torrent.DisplayName(), Poster: data.Torrent.Poster,
+		Hash: data.Hash, Index: data.Index, Title: torrent.DisplayName(), Poster: torrent.Poster,
 		Position: time.Duration(data.Position) * time.Second, Duration: time.Duration(data.Duration) * time.Second,
 	}
-	rec.Kind, rec.TMDBID = data.Torrent.TMDB()
-	for _, f := range data.Torrent.FileStats {
-		if f.ID == data.Index {
-			rec.File = f.Path
-		}
+	if torrent.TMDB.Valid() {
+		rec.Kind, rec.TMDBID = torrent.TMDB.Kind, torrent.TMDB.ID
+	}
+	if f, ok := torrent.File(data.Index); ok {
+		rec.File = f.Path
 	}
 	if err := p.store.SaveProgress(ctx, uid, rec); err != nil {
 		slog.Warn("saving progress failed", "error", logError(err))
@@ -313,7 +321,7 @@ func (p *Progress) handleSave(w http.ResponseWriter, r *http.Request) {
 		episodeErr = p.episodes.markFinished(ctx, uid, rec)
 	}
 	if p.timecodes != nil {
-		if err := p.timecodes().SetViewed(ctx, data.Hash, data.Index, math.Floor(data.Position)); err != nil {
+		if err := p.timecodes().SaveResume(ctx, data.Hash, data.Index, time.Duration(math.Floor(data.Position))*time.Second); err != nil {
 			slog.Warn("telling TorrServer the timecode failed", "error", err)
 		}
 	}

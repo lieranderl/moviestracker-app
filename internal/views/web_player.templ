@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 func webStartPlay() string {
@@ -42,7 +42,7 @@ func confirmRemove(browser bool) string {
 	if browser {
 		return `tsTorrentAction($_list, $tsSelected, 'rem', $confirmHash); $confirmOpen = false`
 	}
-	return `@post('/api/torrserver/action?op=rem&hash=' + encodeURIComponent($confirmHash), {filterSignals: {include: /^$/}}); $confirmOpen = false`
+	return `@post('/api/torrents/action?op=rem&hash=' + encodeURIComponent($confirmHash), {filterSignals: {include: /^$/}}); $confirmOpen = false`
 }
 
 templ webPlayer() {
@@ -96,11 +96,11 @@ func webPlayback() string {
 }
 
 // WebPlayerControls guards late relay responses against a newer file or server.
-templ WebPlayerControls(hash string, index, nonce int, files []torrserver.FileStat) {
+templ WebPlayerControls(hash string, index, nonce int, files []torrents.File) {
 	{{
 		queue := make([]QueuedFile, len(files))
 		for i, f := range files {
-			queue[i] = QueuedFile{Index: f.ID, Title: fileLabel(f)}
+			queue[i] = QueuedFile{Index: f.Number, Title: fileLabel(f)}
 		}
 		data, _ := json.Marshal(queue)
 	}}

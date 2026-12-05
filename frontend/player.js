@@ -1,4 +1,4 @@
-// TorrServer page helpers. Loaded only on /torrserver as an ES module.
+// TorrServer page helpers. Loaded only on /torrents as an ES module.
 // Everything that Datastar can express declaratively (modals, toasts,
 // heartbeat polling, state) lives in the templates; this file only wraps
 // third-party/browser APIs that have no declarative equivalent.

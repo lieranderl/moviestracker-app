@@ -248,7 +248,7 @@ func TestMoviePageShowsDetailsCreditsAndSources(t *testing.T) {
 		`href="/movie/157336"`,
 		`data-video="YoHD9XEInc0"`,
 		`@get('/api/torrents?type=movie&id=27205', {filterSignals: {include: /^(sort|qual|hdr|sourceSeason)$/}})`,
-		`data-init="@get('/api/torrserver/status')"`,
+		`data-init="@get('/api/torrents/status')"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("movie page missing %q", want)
@@ -287,7 +287,7 @@ func TestSourcesAreSearchedOnlyOnRequest(t *testing.T) {
 
 	body := html.UnescapeString(get(t, server, "/movie/27205", true).Body.String())
 
-	if strings.Contains(body, `data-init="@get('/api/torrents`) {
+	if strings.Contains(body, `data-init="@get('/api/torrents?`) {
 		t.Error("JacRed must not be queried until the user asks for sources")
 	}
 	if !strings.Contains(body, "Find sources") {
@@ -442,7 +442,7 @@ func TestSendingReleaseToTorrServerUsesTMDBTitleAndPoster(t *testing.T) {
 	if !strings.Contains(body, "Added to TorrServer") {
 		t.Errorf("expected success toast, got %q", body)
 	}
-	if !strings.Contains(body, "/api/torrserver/torrent-stats?hash=911f37b11fdc42b79a0c77aef2f9289e9d73ecd9") {
+	if !strings.Contains(body, "/api/torrents/torrent-stats?hash=911f37b11fdc42b79a0c77aef2f9289e9d73ecd9") {
 		t.Errorf("expected live progress stream for the added torrent, got %q", body)
 	}
 }
@@ -464,12 +464,12 @@ func TestSendingNonMagnetLinkIsRejected(t *testing.T) {
 func TestTorrServerStatusReportsVersionOrOffline(t *testing.T) {
 	ts, _ := fakeTorrServer(t)
 	online := newMediaServer(t, &fakeTMDBDetails{}, &fakeJacRed{}, ts.URL)
-	if body := get(t, online, "/api/torrserver/status", true).Body.String(); !strings.Contains(body, "MatriX.136") {
+	if body := get(t, online, "/api/torrents/status", true).Body.String(); !strings.Contains(body, "MatriX.136") {
 		t.Errorf("online status = %q, want version", body)
 	}
 
 	offline := newMediaServer(t, &fakeTMDBDetails{}, &fakeJacRed{}, "http://127.0.0.1:1")
-	if body := get(t, offline, "/api/torrserver/status", true).Body.String(); !strings.Contains(body, "Offline") {
+	if body := get(t, offline, "/api/torrents/status", true).Body.String(); !strings.Contains(body, "Offline") {
 		t.Errorf("offline status = %q, want Offline", body)
 	}
 }

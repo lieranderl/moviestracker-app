@@ -62,7 +62,7 @@ func TestATorrServerWithALoginIsCheckedWithItAndUsed(t *testing.T) {
 	if !strings.Contains(body, "Connected to TorrServer MatriX.141") || strings.Contains(body, "nas-secret") {
 		t.Fatalf("right login: not connected, or the password came back:\n%s", body)
 	}
-	if page := l.do(t, httptest.NewRequest(http.MethodGet, "/torrserver", nil), admin).Body.String(); !strings.Contains(page, "Dune on the NAS") {
+	if page := l.do(t, httptest.NewRequest(http.MethodGet, "/torrents", nil), admin).Body.String(); !strings.Contains(page, "Dune on the NAS") {
 		t.Error("the TorrServer page does not list the NAS's torrents with the saved login")
 	}
 	if page := l.do(t, httptest.NewRequest(http.MethodGet, "/settings/sources", nil), admin).Body.String(); strings.Contains(page, "nas-secret") || !strings.Contains(page, "A password is saved") {
@@ -95,7 +95,7 @@ func TestASavedLoginIsUsedAfterARestart(t *testing.T) {
 			return nil
 		})
 	}, func(c *handlers.Config) { c.TorrServer = nil }) // the server builds its own, as at start-up
-	page := l.do(t, httptest.NewRequest(http.MethodGet, "/torrserver", nil), l.signIn(t, &auth.User{Username: "admin", Role: config.RoleAdmin})).Body.String()
+	page := l.do(t, httptest.NewRequest(http.MethodGet, "/torrents", nil), l.signIn(t, &auth.User{Username: "admin", Role: config.RoleAdmin})).Body.String()
 	if !strings.Contains(page, "Dune on the NAS") {
 		t.Error("after a restart the saved login is not used")
 	}

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 // Browser transport delegates the shared card's declared actions.
@@ -48,7 +48,7 @@ templ webTorrentsBox() {
 // Only request wiring differs; both apps render TorrAddForm.
 func torrentAddTransport(browser bool) templ.Attributes {
 	if !browser {
-		return templ.Attributes{"data-indicator:adding": true, "data-on:submit": `@post('/api/torrserver/add', {contentType: 'form'})`}
+		return templ.Attributes{"data-indicator:adding": true, "data-on:submit": `@post('/api/torrents/import', {contentType: 'form'})`}
 	}
 	return templ.Attributes{
 		"data-signals":     `{_tsAddResult:{adding:false,ok:false,problem:'',status:0}}`,
@@ -61,21 +61,21 @@ func torrentAddTransport(browser bool) templ.Attributes {
 // webStreamLinks describes relative TorrServer paths, resolved by the browser.
 // A torrent opens its title's page from its data, else from page (the
 // app's own match of a hash to a title, nil if none).
-func webStreamLinks(torrents []torrserver.Torrent, page func(hash string) string) StreamLinks {
+func webStreamLinks(list []torrents.Torrent, page func(hash string) string) StreamLinks {
 	pages := map[string]string{}
-	for _, t := range torrents {
-		if kind, id := t.TMDB(); kind != "" {
-			pages[t.Hash] = fmt.Sprintf("/%s/%d", kind, id)
+	for _, t := range list {
+		if t.TMDB.Valid() {
+			pages[t.Hash] = fmt.Sprintf("/%s/%d", t.TMDB.Kind, t.TMDB.ID)
 		} else if page != nil {
 			pages[t.Hash] = page(t.Hash)
 		}
 	}
 	return StreamLinks{Browser: true,
-		Direct: func(hash string, f torrserver.FileStat) string {
-			return fmt.Sprintf("stream?link=%s&index=%d&play", hash, f.ID)
+		Direct: func(hash string, f torrents.File) string {
+			return fmt.Sprintf("stream?link=%s&index=%d&play", hash, f.Number)
 		},
-		HLS: func(hash string, f torrserver.FileStat) string {
-			return fmt.Sprintf("gst/%s/master.m3u8?index=%d", hash, f.ID)
+		HLS: func(hash string, f torrents.File) string {
+			return fmt.Sprintf("gst/%s/master.m3u8?index=%d", hash, f.Number)
 		},
 		Page: func(hash string) string { return pages[hash] },
 	}
@@ -83,11 +83,11 @@ func webStreamLinks(torrents []torrserver.Torrent, page func(hash string) string
 
 // WebTorrents is the TorrServer page's list of the browser's torrents; page
 // is as for webStreamLinks.
-templ WebTorrents(torrents []torrserver.Torrent, page func(hash string) string) {
-	@TorrServerListFragment(webStreamLinks(torrents, page), torrents)
-	@torrCount(len(torrents))
+templ WebTorrents(list []torrents.Torrent, page func(hash string) string) {
+	@TorrServerListFragment(webStreamLinks(list, page), list)
+	@torrCount(len(list))
 }
 
-templ WebTorrent(t *torrserver.Torrent, page func(hash string) string) {
-	@torrentCard(webStreamLinks([]torrserver.Torrent{*t}, page), *t)
+templ WebTorrent(t *torrents.Torrent, page func(hash string) string) {
+	@torrentCard(webStreamLinks([]torrents.Torrent{*t}, page), *t)
 }

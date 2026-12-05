@@ -113,7 +113,7 @@ func TestPagesPostTheirListAgainWhileTitlesAreMatched(t *testing.T) {
 	if !strings.Contains(home, "$_tsRecentMatching && tsList(el, $_tsRecentUrl, true)") {
 		t.Error("Home does not post its torrents again while their titles are matched")
 	}
-	page := html.UnescapeString(getWith(t, h, "/torrserver", session).Body.String())
+	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
 	if !strings.Contains(page, "tsList(el, $tsSelected, $_tsListMatching)") {
 		t.Error("the TorrServer page does not post its torrents again while their titles are matched")
 	}
