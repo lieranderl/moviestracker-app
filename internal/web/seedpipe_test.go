@@ -102,13 +102,13 @@ func TestAUserAddsASeedpipeAndTheBrowserLearnsItsEngine(t *testing.T) {
 		t.Fatalf("Ann's servers = %+v, want one seedpipe", list)
 	}
 	body := html.UnescapeString(res.Body.String())
-	for _, want := range []string{`"http://localhost:8091":"seedpipe"`, `"tsEngine":""`, `"tsToken":""`} {
+	for _, want := range []string{`"http://localhost:8091":"seedpipe"`, `"tsEngine":""`, `"_tsToken":""`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("adding a seedpipe lacks %q:\n%s", want, body)
 		}
 	}
 	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
-	for _, want := range []string{"tsSaveEngines($_tsEngines)", `"http://localhost:8091":"seedpipe"`, "data-bind:ts-engine", "data-bind:ts-token", "tsSaveToken(", "/^ts(Name|Url|Engine)$/"} {
+	for _, want := range []string{"tsSaveEngines($_tsEngines)", `"http://localhost:8091":"seedpipe"`, "data-bind:ts-engine", "data-bind:_ts-token", "data-bind:_ts-user", "data-bind:_ts-pass", "tsSaveToken(", "/^ts(Name|Url|Engine)$/"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the servers page lacks %q", want)
 		}
@@ -145,5 +145,27 @@ func TestARemovedSeedpipeIsForgottenAsOne(t *testing.T) {
 	body := sendSignals(t, h, http.MethodDelete, "/api/torrservers/"+sp.ID, `{}`, session).Body.String()
 	if !strings.Contains(body, `{"_tsEngines":{"http://localhost:7373":null}}`) {
 		t.Errorf("removing a seedpipe does not drop its engine:\n%s", body)
+	}
+}
+
+// Public signals go with every Datastar request (signing out, too), so a
+// login or token typed into the add form must be private.
+func TestALoginOrTokenTypedIntoTheFormIsNeverSentToMoviestracker(t *testing.T) {
+	h, session, _ := torrServers(t)
+	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
+	for _, public := range []string{"data-bind:ts-user", "data-bind:ts-pass", "data-bind:ts-token", " tsUser:", " tsPass:", " tsToken:"} {
+		if strings.Contains(page, public) {
+			t.Errorf("the servers page keeps %q in a public signal", public)
+		}
+	}
+}
+
+func TestASeedpipeFilesLinksWaitForSeedpipeToSignOne(t *testing.T) {
+	h, session, _ := torrServers(t)
+	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
+	for _, want := range []string{"tsFileLink($tsSelected", "$_file.signing = true", `data-attr:disabled="!$_file.clean"`, "$_file.signFailed", "seedpipe could not make a link to this file."} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the file menu lacks %q", want)
+		}
 	}
 }

@@ -157,7 +157,7 @@ func openPlayer(ctx context.Context, player, name, link string) string {
 // series' video also asks for its confirmed episodes, keyed by a new epoch so
 // a reply for a file opened earlier finds no section to fill.
 func openFileMenu(clean, hls string) string {
-	return `$_file = {hash: d.hash, index: +d.index, title: d.path, format: d.format || '', clean: ` + clean + `, hls: ` + hls + `, video: d.video === 'true', tv: +d.tv || 0}; $fileMenuOpen = true; $_mappingEpoch++
+	return `$_file = {hash: d.hash, index: +d.index, title: d.path, format: d.format || '', clean: ` + clean + `, hls: ` + hls + `, video: d.video === 'true', tv: +d.tv || 0, signing: false, signFailed: false}; $fileMenuOpen = true; $_mappingEpoch++
 if ($_file.video && $_file.tv > 0) { @get('/api/episodes/mapping?' + new URLSearchParams({hash: $_file.hash, index: $_file.index, file: $_file.title, tv: $_file.tv, key: $_mappingEpoch}), {filterSignals: {include: /^$/}}) }`
 }
 
@@ -1245,11 +1245,11 @@ templ torrFileMenuFor(browser bool) {
 		<section class="mt-4 space-y-2" data-show="$_file.video">
 			<h4 class="text-xs font-bold uppercase tracking-wider text-base-content/70">{ tr(ctx, "Open in a player") }</h4>
 			<div class="flex flex-wrap items-center gap-2">
-				<button type="button" data-on:click={ "$fileMenuOpen = false; " + openPlayer(ctx, "vlc", "VLC", "$_file.clean") } class="btn btn-sm btn-outline btn-primary gap-1.5" title={ trf(ctx, "Open the original file in %s", "VLC") }>
+				<button type="button" data-attr:disabled="!$_file.clean" data-on:click={ "$fileMenuOpen = false; " + openPlayer(ctx, "vlc", "VLC", "$_file.clean") } class="btn btn-sm btn-outline btn-primary gap-1.5" title={ trf(ctx, "Open the original file in %s", "VLC") }>
 					@Icon("external-link", "size-4")
 					VLC
 				</button>
-				<button type="button" data-on:click={ "$fileMenuOpen = false; " + openPlayer(ctx, "iina", "IINA", "$_file.clean") } data-show={ onMac } class="btn btn-sm btn-outline btn-primary gap-1.5" title={ trf(ctx, "Open the original file in %s", "IINA") }>
+				<button type="button" data-attr:disabled="!$_file.clean" data-on:click={ "$fileMenuOpen = false; " + openPlayer(ctx, "iina", "IINA", "$_file.clean") } data-show={ onMac } class="btn btn-sm btn-outline btn-primary gap-1.5" title={ trf(ctx, "Open the original file in %s", "IINA") }>
 					@Icon("external-link", "size-4")
 					IINA
 				</button>
@@ -1259,7 +1259,7 @@ templ torrFileMenuFor(browser bool) {
 		<section class="mt-5 space-y-2">
 			<h4 class="text-xs font-bold uppercase tracking-wider text-base-content/70">{ tr(ctx, "Links") }</h4>
 			<div class="flex flex-wrap items-center gap-2">
-				<button type="button" data-on:click={ copyFileLink(ctx, "$_file.clean", "Direct link copied") } class="btn btn-sm btn-outline btn-primary gap-1.5">
+				<button type="button" data-attr:disabled="!$_file.clean" data-on:click={ copyFileLink(ctx, "$_file.clean", "Direct link copied") } class="btn btn-sm btn-outline btn-primary gap-1.5">
 					@Icon("link", "size-4")
 					{ tr(ctx, "Copy Direct link") }
 				</button>
@@ -1267,7 +1267,15 @@ templ torrFileMenuFor(browser bool) {
 					@Icon("link", "size-4")
 					{ tr(ctx, "Copy HLS link") }
 				</button>
+				<span class="loading loading-spinner loading-xs" aria-label={ tr(ctx, "Loading") } data-show="$_file.signing"></span>
 			</div>
+			if browser {
+				<div role="alert" class="alert alert-warning alert-soft text-sm" data-show="$_file.signFailed">
+					@Icon("triangle-alert", "size-4")
+					<span>{ tr(ctx, "seedpipe could not make a link to this file.") }</span>
+					<button type="button" class="btn btn-sm" data-on:click={ webSignFileLink }>{ tr(ctx, "Retry") }</button>
+				</div>
+			}
 		</section>
 		<button type="button" data-show="$gst && $_file.video" data-on:click="$fileMenuOpen = false; $probeHash = $_file.hash; $probeIndex = $_file.index; $probeOpen = true" class="btn btn-sm btn-ghost text-info gap-1.5 mt-4">
 			@Icon("info", "size-4")

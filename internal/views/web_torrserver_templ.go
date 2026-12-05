@@ -22,7 +22,7 @@ import (
 // webTorrServerSignals are the TorrServer page's signals: the address picked
 // in this browser (else the first), what it answered, and the add form
 // (closed: with no TorrServer, the explanation above it comes first). The
-// form's login never leaves the browser (filterSignals below).
+// form's login and token are private signals (_ts…), so no request sends them.
 //
 // With TorrServers the page starts as checking the picked one, so it opens on
 // the bar and the torrents rather than on the server list (tsCheck always
@@ -32,13 +32,13 @@ func webTorrServerSignals(servers []store.TorrServer) string {
 	if len(servers) > 0 {
 		first = servers[0].URL
 	}
-	return fmt.Sprintf(`{ _tsEngines: %s, tsEngine: '', tsToken: '', tsSelected: localStorage.getItem('mt-ts-selected') || %q, _readinessStatus: {}, _readinessHasStatus: false, _readinessServer: '', tsStatus: {checking: %t, ok: false, version: '', hls: false, hlsKnown: false, problem: '', status: 0}, tsAddOpen: false, _tsManageOpen: false, _tsSettingsJump: 0, _tsRemoveOpen: false, _tsRemoveID: '', _tsRemoveName: '', tsName: '', tsUrl: '', tsUser: '', tsPass: '', tsFormError: '', tsForget: '' }`, serverEnginesJSON(servers), first, len(servers) > 0)
+	return fmt.Sprintf(`{ _tsEngines: %s, tsEngine: '', _tsToken: '', tsSelected: localStorage.getItem('mt-ts-selected') || %q, _readinessStatus: {}, _readinessHasStatus: false, _readinessServer: '', tsStatus: {checking: %t, ok: false, version: '', hls: false, hlsKnown: false, problem: '', status: 0}, tsAddOpen: false, _tsManageOpen: false, _tsSettingsJump: 0, _tsRemoveOpen: false, _tsRemoveID: '', _tsRemoveName: '', tsName: '', tsUrl: '', _tsUser: '', _tsPass: '', tsFormError: '', tsForget: '' }`, serverEnginesJSON(servers), first, len(servers) > 0)
 }
 
 // webTorrServerAdd saves the form's login (a TorrServer's) or token (a
 // seedpipe's) and engine in this browser, then sends only the name, address
 // and engine.
-const webTorrServerAdd = `const url = $tsUrl.trim().replace(/\/+$/, ''); tsSaveEngine(url, $tsEngine); if ($tsEngine === 'seedpipe') { tsSaveToken(url, $tsToken.trim()) } else { tsSaveLogin(url, $tsUser.trim(), $tsPass) }; @post('/api/torrservers', {filterSignals: {include: /^ts(Name|Url|Engine)$/}})`
+const webTorrServerAdd = `const url = $tsUrl.trim().replace(/\/+$/, ''); tsSaveEngine(url, $tsEngine); if ($tsEngine === 'seedpipe') { tsSaveToken(url, $_tsToken.trim()) } else { tsSaveLogin(url, $_tsUser.trim(), $_tsPass) }; @post('/api/torrservers', {filterSignals: {include: /^ts(Name|Url|Engine)$/}})`
 
 // webTorrServerEffects keep the pick in this browser and tell the navbar's
 // status ($_tsNavUrl), and forget the login
@@ -663,7 +663,7 @@ func webTorrServerForm() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 45, "</legend> <input type=\"text\" autocomplete=\"off\" class=\"input w-full\" data-bind:ts-user></fieldset><fieldset class=\"fieldset\" data-show=\"$tsEngine !== 'seedpipe'\"><legend class=\"fieldset-legend\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 45, "</legend> <input type=\"text\" autocomplete=\"off\" class=\"input w-full\" data-bind:_ts-user></fieldset><fieldset class=\"fieldset\" data-show=\"$tsEngine !== 'seedpipe'\"><legend class=\"fieldset-legend\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -676,7 +676,7 @@ func webTorrServerForm() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 46, "</legend> <input type=\"password\" autocomplete=\"off\" class=\"input w-full\" data-bind:ts-pass></fieldset><fieldset class=\"fieldset\" data-show=\"$tsEngine === 'seedpipe'\"><legend class=\"fieldset-legend\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 46, "</legend> <input type=\"password\" autocomplete=\"off\" class=\"input w-full\" data-bind:_ts-pass></fieldset><fieldset class=\"fieldset\" data-show=\"$tsEngine === 'seedpipe'\"><legend class=\"fieldset-legend\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -689,7 +689,7 @@ func webTorrServerForm() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "</legend> <input type=\"password\" autocomplete=\"off\" class=\"input w-full\" data-bind:ts-token></fieldset></div><p class=\"text-xs text-base-content/70\" data-show=\"$tsEngine !== 'seedpipe'\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "</legend> <input type=\"password\" autocomplete=\"off\" class=\"input w-full\" data-bind:_ts-token></fieldset></div><p class=\"text-xs text-base-content/70\" data-show=\"$tsEngine !== 'seedpipe'\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

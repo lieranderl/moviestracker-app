@@ -96,7 +96,7 @@ func (a *app) handleAddTorrServer(w http.ResponseWriter, r *http.Request) {
 	}
 	a.patchTorrServers(ctx, sse, user.ID)
 	if err := sse.MarshalAndPatchSignals(map[string]any{
-		"tsSelected": saved.URL, "tsAddOpen": false, "tsName": "", "tsUrl": "", "tsUser": "", "tsPass": "", "tsToken": "", "tsEngine": "", "tsFormError": "",
+		"tsSelected": saved.URL, "tsAddOpen": false, "tsName": "", "tsUrl": "", "_tsUser": "", "_tsPass": "", "_tsToken": "", "tsEngine": "", "tsFormError": "",
 	}); err != nil {
 		slog.Warn("patching the TorrServer form failed", "error", err)
 	}
