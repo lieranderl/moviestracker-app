@@ -261,7 +261,7 @@ func (s *Server) handleTorrServerAdd(w http.ResponseWriter, r *http.Request) {
 	var failed []string
 	for _, link := range links {
 		if err := engine.Add(ctx, torrents.Add{Link: link, Title: title}); err != nil {
-			slog.Warn("TorrServer did not add a torrent link", "error", err)
+			slog.Warn("the engine did not add a torrent link", "error", logError(err))
 			failed = append(failed, link)
 			continue
 		}

@@ -182,7 +182,7 @@ func (p *Progress) otherPlayers(ctx context.Context, r *http.Request, hash strin
 	}
 	at, err := p.timecodes().Resume(ctx, hash, index)
 	if err != nil {
-		slog.Warn("reading TorrServer's timecode failed", "error", err)
+		slog.Warn("reading the engine's timecode failed", "error", logError(err))
 	}
 	return at
 }
@@ -322,7 +322,7 @@ func (p *Progress) handleSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.timecodes != nil {
 		if err := p.timecodes().SaveResume(ctx, data.Hash, data.Index, time.Duration(math.Floor(data.Position))*time.Second); err != nil {
-			slog.Warn("telling TorrServer the timecode failed", "error", err)
+			slog.Warn("telling the engine the timecode failed", "error", logError(err))
 		}
 	}
 	if episodeErr != nil {

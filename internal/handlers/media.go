@@ -443,7 +443,7 @@ func (s *Server) handleRecentTorrents(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	list, err := s.torrentEngine().List(ctx)
 	if err != nil {
-		slog.Debug("listing recent torrents failed", "error", err)
+		slog.Debug("listing recent torrents failed", "error", logError(err))
 		list = nil
 	}
 	if err := datastar.NewSSE(w, r).PatchElementTempl(views.RecentTorrents(list, s.titlePages())); err != nil {

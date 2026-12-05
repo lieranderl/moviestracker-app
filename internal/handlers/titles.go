@@ -85,7 +85,7 @@ func (s *Server) username(r *http.Request) (string, bool) {
 func (s *Server) progressTorrent(ctx context.Context, hash string) (torrents.Torrent, bool) {
 	list, err := s.torrentEngine().List(ctx)
 	if err != nil {
-		slog.Warn("listing torrents for progress failed", "error", err)
+		slog.Warn("listing torrents for progress failed", "error", logError(err))
 		return torrents.Torrent{}, false
 	}
 	i := slices.IndexFunc(list, func(t torrents.Torrent) bool { return strings.EqualFold(t.Hash, hash) })
