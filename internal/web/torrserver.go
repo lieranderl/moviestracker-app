@@ -147,6 +147,12 @@ func (a *app) handleRemoveTorrServer(w http.ResponseWriter, r *http.Request) {
 	}
 	sse := datastar.NewSSE(w, r)
 	patchServerList(sse, left)
+	if gone, ok := signals["tsForget"]; ok {
+		// Signals merge: null takes the removed server out of $_tsEngines.
+		if err := sse.MarshalAndPatchSignals(map[string]any{"_tsEngines": map[string]any{gone: nil}}); err != nil {
+			slog.Warn("patching the servers' engines failed", "error", err)
+		}
+	}
 	if len(signals) > 0 {
 		if err := sse.MarshalAndPatchSignals(signals); err != nil {
 			slog.Warn("patching the TorrServer pick failed", "error", err)

@@ -135,3 +135,15 @@ func TestAnAddResultNamesTheEngineItWasAddedTo(t *testing.T) {
 		t.Errorf("add result = %d, want seedpipe named:\n%s", res.Code, res.Body)
 	}
 }
+
+func TestARemovedSeedpipeIsForgottenAsOne(t *testing.T) {
+	h, session, users := torrServers(t)
+	sp, err := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Seedpipe", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := sendSignals(t, h, http.MethodDelete, "/api/torrservers/"+sp.ID, `{}`, session).Body.String()
+	if !strings.Contains(body, `{"_tsEngines":{"http://localhost:7373":null}}`) {
+		t.Errorf("removing a seedpipe does not drop its engine:\n%s", body)
+	}
+}
