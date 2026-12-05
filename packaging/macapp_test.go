@@ -33,8 +33,20 @@ func macApp(t *testing.T) (app, dmg string) {
 	if err := os.WriteFile(filepath.Join(fake, "LICENSE"), []byte("GNU GENERAL PUBLIC LICENSE\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// seedpipe ships one universal program with its licences.
+	seedpipe := t.TempDir()
+	for _, arch := range []string{"arm64", "amd64"} {
+		run(t, fake, []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0", "GO111MODULE=off"},
+			"go", "build", "-o", "seedpipe-"+arch, src)
+	}
+	run(t, fake, nil, "lipo", "-create", "-output", filepath.Join(seedpipe, "seedpipe"), "seedpipe-arm64", "seedpipe-amd64")
+	for _, f := range []string{"LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.txt"} {
+		if err := os.WriteFile(filepath.Join(seedpipe, f), []byte("Apache License\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	dist := t.TempDir()
-	run(t, root, []string{"TORRSERVER_FROM=" + fake, "DIST=" + dist}, "scripts/macapp.sh", version)
+	run(t, root, []string{"TORRSERVER_FROM=" + fake, "SEEDPIPE_FROM=" + seedpipe, "DIST=" + dist}, "scripts/macapp.sh", version)
 	dmg = filepath.Join(dist, "Moviestracker-"+version+".dmg")
 
 	// Open the DMG like a person would, and take the app from it.
@@ -64,7 +76,7 @@ func TestTheMacApp(t *testing.T) {
 }
 
 func runsOnAppleSiliconAndIntel(t *testing.T, app string) {
-	for _, exe := range []string{"Moviestracker", "moviestracker-server", "torrserver"} {
+	for _, exe := range []string{"Moviestracker", "moviestracker-server", "torrserver", "seedpipe"} {
 		archs := strings.Fields(run(t, app, nil, "lipo", "-archs", filepath.Join(app, "Contents", "MacOS", exe)))
 		if len(archs) != 2 || !strings.Contains(strings.Join(archs, " "), "arm64") || !strings.Contains(strings.Join(archs, " "), "x86_64") {
 			t.Errorf("%s is for %v, want arm64 and x86_64", exe, archs)
@@ -93,6 +105,7 @@ func isAMenuBarAppWithItsIconAndLicences(t *testing.T, app string) {
 	for _, f := range []string{
 		"Resources/AppIcon.icns", "Resources/MenuIcon.png", "Resources/MenuIcon@2x.png",
 		"Resources/LICENSE", "Resources/NOTICE", "Resources/licenses/TorrServer-LICENSE", "Resources/licenses/TorrServer-SOURCE.txt",
+		"Resources/licenses/seedpipe-LICENSE", "Resources/licenses/seedpipe-NOTICE", "Resources/licenses/seedpipe-THIRD-PARTY-LICENSES.txt",
 	} {
 		if _, err := os.Stat(filepath.Join(app, "Contents", f)); err != nil {
 			t.Errorf("app lacks %s: %v", f, err)

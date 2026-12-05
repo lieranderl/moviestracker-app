@@ -12,7 +12,7 @@ CONTAINER_TOOL ?= $(shell command -v docker 2>/dev/null || command -v container 
 CONTAINER_NAME ?= moviestracker-app
 CONTAINER_PORT ?= 8095
 
-.PHONY: all help torrserver dmg winapp assets templ templ-check assets-check lint lint-linux lint-windows test test-only security coverage ci build binary run dev web web-dev firestore test-store clean \
+.PHONY: all help torrserver seedpipe dmg winapp assets templ templ-check assets-check lint lint-linux lint-windows test test-only security coverage ci build binary run dev web web-dev firestore test-store clean \
 	docker-build docker-smoke container-run container-stop
 
 all: ci
@@ -29,6 +29,7 @@ help:
 	@echo "  make ci              Run the complete CI quality gate"
 	@echo "  make build           Build the self-contained binary at bin/server"
 	@echo "  make torrserver      Download the pinned TorrServer to bin/torrserver"
+	@echo "  make seedpipe        Download the pinned seedpipe to bin/seedpipe"
 	@echo "  make dmg VERSION=v0.1.0      Build only Moviestracker.app and its DMG (macOS)"
 	@echo "  make winapp VERSION=v0.1.0   Build the Windows installer (Windows, Inno Setup 7)"
 	@echo "  make run             Run locally over HTTP with secure cookies disabled"
@@ -128,9 +129,10 @@ container-stop:
 # Development keeps its accounts and keys apart from a real install, and runs
 # the pinned TorrServer (bin/torrserver), fetched again when the lock changes.
 DEV_DATA_DIR ?= .devdata
-DEV_ENV = MT_DATA_DIR=$(DEV_DATA_DIR) MT_TORRSERVER_BIN=$(CURDIR)/bin/torrserver
+DEV_ENV = MT_DATA_DIR=$(DEV_DATA_DIR) MT_TORRSERVER_BIN=$(CURDIR)/bin/torrserver MT_SEEDPIPE_BIN=$(CURDIR)/bin/seedpipe
 
 torrserver: bin/torrserver
+seedpipe: bin/seedpipe
 
 
 # Only the Mac app and its DMG:  make dmg VERSION=v0.1.0
@@ -146,10 +148,13 @@ winapp:
 bin/torrserver: scripts/torrserver.lock
 	scripts/fetch-torrserver.sh $@
 
-run: templ assets bin/torrserver
+bin/seedpipe: scripts/seedpipe.lock
+	scripts/fetch-seedpipe.sh $@
+
+run: templ assets bin/torrserver bin/seedpipe
 	$(DEV_ENV) $(GO) run ./cmd/server
 
-dev: assets bin/torrserver
+dev: assets bin/torrserver bin/seedpipe
 	$(DEV_ENV) $(AIR)
 
 # The cloud web app (cmd/web) on http://localhost:8080 (PORT changes it),

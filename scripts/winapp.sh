@@ -27,6 +27,7 @@ version="${1:?usage: winapp.sh <version>}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dist="${DIST:-$root/dist}"
 ts_version="$(awk '$1 == "version" {print $2}' "$root/scripts/torrserver.lock")"
+sp_version="$(awk '$1 == "version" {print $2}' "$root/scripts/seedpipe.lock")"
 # shellcheck source=scripts/shared-keys.sh
 . "$root/scripts/shared-keys.sh"
 # Windows wants a numeric version: v1.2.3-rc.1 → 1.2.3.
@@ -60,6 +61,14 @@ if [ -n "${TORRSERVER_FROM:-}" ]; then
 else
   TS_TARGET=windows/amd64 "$root/scripts/fetch-torrserver.sh" "$stage/torrserver.exe"
   "$root/scripts/fetch-torrserver.sh" --license "$stage/licenses/TorrServer-LICENSE.txt"
+fi
+if [ -n "${SEEDPIPE_FROM:-}" ]; then
+  install -m 0755 "$SEEDPIPE_FROM/seedpipe.exe" "$stage/seedpipe.exe"
+  install -m 0644 "$SEEDPIPE_FROM/LICENSE" "$stage/licenses/seedpipe-LICENSE"
+  install -m 0644 "$SEEDPIPE_FROM/NOTICE" "$stage/licenses/seedpipe-NOTICE"
+  install -m 0644 "$SEEDPIPE_FROM/THIRD-PARTY-LICENSES.txt" "$stage/licenses/seedpipe-THIRD-PARTY-LICENSES.txt"
+else
+  SP_TARGET=windows/amd64 "$root/scripts/fetch-seedpipe.sh" "$stage/seedpipe.exe" "$stage/licenses"
 fi
 install -m 0644 "$root/LICENSE" "$stage/LICENSE.txt"
 install -m 0644 "$root/NOTICE" "$stage/NOTICE.txt"

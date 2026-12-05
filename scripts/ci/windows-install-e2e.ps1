@@ -16,7 +16,7 @@ $base = 'http://127.0.0.1:8095'
 $app = Join-Path $env:LOCALAPPDATA 'Programs\Moviestracker'
 $data = Join-Path $env:LOCALAPPDATA 'Moviestracker'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$programs = 'Moviestracker', 'moviestracker-server', 'torrserver'
+$programs = 'Moviestracker', 'moviestracker-server', 'torrserver', 'seedpipe'
 
 function Step($text) { Write-Host "`n==> $text" }
 function Fail($text) {
@@ -67,7 +67,7 @@ function Uninstall([string[]] $extra) {
 
 Step 'Install'
 Install
-foreach ($file in 'Moviestracker.exe', 'moviestracker-server.exe', 'torrserver.exe', 'unins000.exe', 'LICENSE.txt', 'licenses\TorrServer-LICENSE.txt') {
+foreach ($file in 'Moviestracker.exe', 'moviestracker-server.exe', 'torrserver.exe', 'seedpipe.exe', 'unins000.exe', 'LICENSE.txt', 'licenses\TorrServer-LICENSE.txt', 'licenses\seedpipe-LICENSE') {
   if (-not (Test-Path (Join-Path $app $file))) { Fail "$file is not installed" }
 }
 if (-not (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Moviestracker.lnk'))) { Fail 'no Start menu shortcut' }

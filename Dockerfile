@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Moviestracker for Linux, NAS and home servers (linux/amd64, linux/arm64):
-# Moviestracker runs the bundled TorrServer (GStreamer build) itself, on
-# loopback inside the container, so only port 8095 is exposed.
+# Moviestracker runs the bundled TorrServer (GStreamer build) or seedpipe
+# itself, on loopback inside the container, so only port 8095 is exposed.
 #
 #   docker build -t moviestracker:local .
 #   docker compose up -d          (compose.yaml)
@@ -51,6 +51,9 @@ RUN TS_TARGET="$TARGETOS/$TARGETARCH" scripts/fetch-torrserver.sh /out/bin/torrs
       "Moviestracker runs it as a separate program and talks to it over HTTP." \
       > /out/doc/TorrServer-SOURCE.txt && \
     install -m 0644 LICENSE NOTICE packaging/docker/GSTREAMER.txt /out/doc/
+# seedpipe for the target CPU (statically linked), pinned and checked against
+# scripts/seedpipe.lock, with its licence, NOTICE and third-party licences.
+RUN SP_TARGET="$TARGETOS/$TARGETARCH" scripts/fetch-seedpipe.sh /out/bin/seedpipe /out/doc
 
 # The runtime without GStreamer: CI's Trivy scan gates this stage's Debian
 # packages (ci.yml), not GStreamer's codec libraries. tini forwards signals
@@ -84,11 +87,11 @@ ARG VERSION=dev
 LABEL org.opencontainers.image.title="Moviestracker" \
       org.opencontainers.image.description="Your own movie and TV catalog, with TorrServer streaming" \
       org.opencontainers.image.source="https://github.com/lieranderl/moviestracker-app" \
-      org.opencontainers.image.licenses="AGPL-3.0-only AND GPL-3.0-only" \
+      org.opencontainers.image.licenses="AGPL-3.0-only AND GPL-3.0-only AND Apache-2.0" \
       org.opencontainers.image.version=$VERSION
 
 # /data keeps accounts, settings and TorrServer's database, settings and log
-# (/data/engine). TorrServer listens on 127.0.0.1 only. MT_LAN_ADDRESS=off:
+# (/data/engine), or seedpipe's (/data/seedpipe). TorrServer listens on 127.0.0.1 only. MT_LAN_ADDRESS=off:
 # the container's own address is not one TVs can reach (set the host's).
 ENV MT_LISTEN=:8095 MT_DATA_DIR=/data MT_LAN_ADDRESS=off HOME=/data
 VOLUME /data
