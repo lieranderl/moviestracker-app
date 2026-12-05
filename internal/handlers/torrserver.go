@@ -705,6 +705,13 @@ type hlsOutputCache struct {
 	outputs map[hlsOutputKey]torrserver.HLSOutput
 }
 
+// clear forgets every output, as when the engine changes.
+func (c *hlsOutputCache) clear() {
+	c.mu.Lock()
+	c.outputs = nil
+	c.mu.Unlock()
+}
+
 func (c *hlsOutputCache) store(key hlsOutputKey, out torrserver.HLSOutput) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -810,6 +817,10 @@ func (s *Server) proxyStream(w http.ResponseWriter, r *http.Request, hash string
 // playlists are rewritten line by line by rewrite, so the player's next
 // requests come back through Moviestracker.
 func (s *Server) proxyEngine(w http.ResponseWriter, r *http.Request, enginePath, rawQuery string, play *playback.Request, rewrite func(string) string) {
+	if !s.usingTorrServer() {
+		http.NotFound(w, r) // GStreamer's HLS is TorrServer's
+		return
+	}
 	targetURL := s.torrServer.ActiveURL() + "/" + enginePath
 	if rawQuery != "" {
 		targetURL += "?" + rawQuery

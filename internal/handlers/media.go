@@ -325,7 +325,7 @@ type torrentAddSignals struct {
 	Magnet string `json:"torrMagnet"`
 }
 
-// handleTorrentAdd sends a release to the active TorrServer, titled and
+// handleTorrentAdd sends a release to the engine in use, titled and
 // postered from TMDB, then starts a live progress card for it.
 func (s *Server) handleTorrentAdd(w http.ResponseWriter, r *http.Request) {
 	if s.apiUser(w, r) == nil {
@@ -352,8 +352,8 @@ func (s *Server) handleTorrentAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	add := torrents.Add{Link: signals.Magnet, Title: title.label, Poster: title.poster, Category: mediaType, TMDB: torrents.TitleRef{Kind: mediaType, ID: title.id}}
 	if err := s.torrentEngine().Add(ctx, add); err != nil {
-		slog.Warn("torrserver add failed", "error", err)
-		patchToast(r, sse, "TorrServer did not accept the release. Check that it is running.", true)
+		slog.Warn("engine add failed", "engine", s.engineName(), "error", err)
+		patchToast(r, sse, i18n.Tf(r.Context(), "%s did not accept the release. Check that it is running.", s.engineName()), true)
 		return
 	}
 	if title.id > 0 && (mediaType == "movie" || mediaType == "tv") {
@@ -363,7 +363,7 @@ func (s *Server) handleTorrentAdd(w http.ResponseWriter, r *http.Request) {
 		logSSEError(r, "patch torrent activity", err)
 		return
 	}
-	patchToast(r, sse, "Added to TorrServer", false)
+	patchToast(r, sse, i18n.Tf(r.Context(), "Added to %s", s.engineName()), false)
 }
 
 func patchToast(r *http.Request, sse *datastar.ServerSentEventGenerator, message string, isError bool) {
@@ -407,7 +407,7 @@ func (s *Server) handleTorrServerStatus(w http.ResponseWriter, r *http.Request) 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	endpoint := s.torrServer.ActiveURL()
+	endpoint := s.engineURL()
 	info, err := s.torrentEngine().Info(ctx)
 	online := err == nil && info.Online()
 	sse := datastar.NewSSE(w, r)

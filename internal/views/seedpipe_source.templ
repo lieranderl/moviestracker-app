@@ -1,0 +1,90 @@
+package views
+
+// SeedpipeView is what Sources shows of seedpipe: never its token, only
+// whether one is saved.
+type SeedpipeView struct {
+	URL      string
+	TokenSet bool
+	Env      string     // SEEDPIPE_URL when it fixes the address
+	Engine   EngineView // the managed seedpipe
+}
+
+// seedpipeForm chooses between the seedpipe Moviestracker runs and an
+// existing one.
+templ seedpipeForm(v SourcesView) {
+	<div class="space-y-4">
+		<p class="text-sm text-base-content/70">
+			{ tr(ctx, "seedpipe streams torrents to any player, remembers where each file was left and lets idle torrents sleep.") }
+		</p>
+		if v.Seedpipe.Env != "" {
+			@envNote(v.Seedpipe.Env)
+		} else {
+			<form
+				class="space-y-4"
+				data-signals={ templ.JSONString(map[string]string{"seedpipeMode": v.Seedpipe.Engine.Mode, "seedpipeUrl": v.Seedpipe.URL, "seedpipeToken": ""}) }
+				data-indicator:seedpipe-saving
+				data-on:submit="@post('/api/settings/sources/seedpipe', {filterSignals: {include: /^seedpipe(Mode|Url|Token)$/}})"
+			>
+				<div class="space-y-2" role="radiogroup" aria-label={ tr(ctx, "Where seedpipe runs") }>
+					<label class="flex items-start gap-3 cursor-pointer rounded-box bg-base-100 border border-base-content/10 p-3">
+						<input type="radio" name="seedpipe-mode" value="managed" class="radio radio-primary mt-0.5" data-bind:seedpipe-mode disabled?={ !v.Seedpipe.Engine.Available }/>
+						<span class="space-y-1">
+							<span class="block text-sm font-semibold">{ tr(ctx, "Managed by Moviestracker") }</span>
+							<span class="block text-xs text-base-content/70">
+								{ tr(ctx, "Recommended. Moviestracker starts seedpipe, restarts it if it stops, and keeps it off your network.") }
+							</span>
+							if !v.Seedpipe.Engine.Available {
+								<span class="block text-xs text-warning">
+									{ tr(ctx, "The seedpipe program was not found: run") } <code class="font-mono">make seedpipe</code> { tr(ctx, "or put a") }
+									<code class="font-mono">seedpipe</code> { tr(ctx, "program next to Moviestracker.") }
+								</span>
+							}
+						</span>
+					</label>
+					<label class="flex items-start gap-3 cursor-pointer rounded-box bg-base-100 border border-base-content/10 p-3">
+						<input type="radio" name="seedpipe-mode" value="external" class="radio radio-primary mt-0.5" data-bind:seedpipe-mode/>
+						<span class="space-y-1">
+							<span class="block text-sm font-semibold">{ tr(ctx, "A seedpipe I already run") }</span>
+							<span class="block text-xs text-base-content/70">{ tr(ctx, "On this computer or another one at home.") }</span>
+						</span>
+					</label>
+				</div>
+				<div class="space-y-3" data-show="$seedpipeMode === 'external'">
+					<label class="input w-full">
+						@Icon("globe", "size-4 opacity-60")
+						<span class="sr-only">{ tr(ctx, "seedpipe address") }</span>
+						<input type="url" placeholder="http://127.0.0.1:7373" class="grow font-mono" data-bind:seedpipe-url/>
+					</label>
+					<label class="input w-full">
+						@Icon("key-round", "size-4 opacity-60")
+						<span class="sr-only">{ tr(ctx, "seedpipe token") }</span>
+						<input
+							type="password"
+							autocomplete="off"
+							class="grow"
+							if v.Seedpipe.TokenSet {
+								placeholder={ tr(ctx, "A token is saved — leave empty to keep it") }
+							} else {
+								placeholder={ tr(ctx, "Token (if it asks for one)") }
+							}
+							data-bind:seedpipe-token
+						/>
+					</label>
+					<p class="text-xs text-base-content/70">
+						{ tr(ctx, "seedpipe lets only this machine manage it. On another computer, start it with") } <code class="font-mono">--lan-control</code> { tr(ctx, "and a") } <code class="font-mono">--token</code>{ tr(ctx, ", and enter that token here.") }
+					</p>
+				</div>
+				<button type="submit" class="btn btn-primary" data-attr:disabled="$seedpipeSaving">
+					<span class="loading loading-spinner loading-xs hidden" data-class:hidden="!$seedpipeSaving"></span>
+					{ tr(ctx, "Connect and save") }
+				</button>
+			</form>
+			if v.Seedpipe.Engine.Available && v.Seedpipe.Engine.managed() && v.EngineKind == "seedpipe" {
+				@engineStatus(v.Seedpipe.Engine, "/api/settings/seedpipe/restart")
+			}
+		}
+		<p class="text-xs text-base-content/70">
+			{ tr(ctx, "With seedpipe, GStreamer, HTTPS and the door for other apps are not offered: apps such as Lampa connect to seedpipe itself with its own plugin.") }
+		</p>
+	</div>
+}

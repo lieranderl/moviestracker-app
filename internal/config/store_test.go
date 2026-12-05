@@ -209,3 +209,39 @@ func TestAStateReadEarlierIsNotChangedByLaterUpdates(t *testing.T) {
 		t.Errorf("the store has %d titles, want 51", n)
 	}
 }
+
+func TestTheTorrentEngineIsTorrServerUnlessSeedpipeIsChosen(t *testing.T) {
+	for _, tc := range []struct {
+		name, saved, env, want string
+	}{
+		{"an install from before seedpipe", "", "", config.EngineTorrServer},
+		{"seedpipe chosen in Sources", config.EngineSeedpipe, "", config.EngineSeedpipe},
+		{"MT_ENGINE wins over Sources", config.EngineSeedpipe, "torrserver", config.EngineTorrServer},
+		{"MT_ENGINE picks seedpipe", "", "seedpipe", config.EngineSeedpipe},
+		{"an unknown MT_ENGINE is ignored", config.EngineSeedpipe, "qbittorrent", config.EngineSeedpipe},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := config.EnvFrom(func(name string) string {
+				if name == "MT_ENGINE" {
+					return tc.env
+				}
+				return ""
+			})
+			if got := env.Apply(config.State{Engine: tc.saved}).EngineKind(); got != tc.want {
+				t.Errorf("engine = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSeedpipeEnvironmentVariablesOverrideTheSavedSeedpipe(t *testing.T) {
+	vars := map[string]string{"SEEDPIPE_URL": "http://nas.lan:7373", "SEEDPIPE_TOKEN": "env-token"} // #nosec G101 -- test fixtures
+	env := config.EnvFrom(func(name string) string { return vars[name] })
+	got := env.Apply(config.State{Seedpipe: config.Seedpipe{Mode: config.EngineManaged, URL: "http://other:7373", Token: "saved"}}).Seedpipe
+	if got.URL != "http://nas.lan:7373" || got.Token != "env-token" {
+		t.Errorf("seedpipe in use = %+v", got)
+	}
+	if env.SeedpipeURL == "" {
+		t.Error("SEEDPIPE_URL is not an override the Sources page can show")
+	}
+}

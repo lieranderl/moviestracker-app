@@ -49,7 +49,9 @@ const (
 // seedpipeOnly are the files outside internal/seedpipe that may import it:
 // building the seedpipe engine and running its program. Everything else
 // reaches seedpipe through internal/torrents.
-var seedpipeOnly = []string{}
+var seedpipeOnly = []string{
+	"internal/handlers/seedpipe_sources.go", // seedpipe address, token and process
+}
 
 // wiring are the only files that may know both engines: they build each and
 // hand the one in use to everything else.
@@ -147,7 +149,7 @@ func TestSeedpipeStandsApartFromTorrServer(t *testing.T) {
 			t.Errorf("%s imports internal/seedpipe: the engine model must know no engine", f)
 		} else if slices.Contains(torrServerOnly, f) && !slices.Contains(wiring, f) {
 			t.Errorf("%s imports internal/seedpipe and internal/torrserver: keep each engine's code apart", f)
-		} else if !slices.Contains(seedpipeOnly, f) {
+		} else if !slices.Contains(seedpipeOnly, f) && !slices.Contains(wiring, f) {
 			t.Errorf("%s imports internal/seedpipe: use internal/torrents, or list it as seedpipe-only with its reason", f)
 		}
 	}
