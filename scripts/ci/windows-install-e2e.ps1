@@ -16,7 +16,9 @@ $base = 'http://127.0.0.1:8095'
 $app = Join-Path $env:LOCALAPPDATA 'Programs\Moviestracker'
 $data = Join-Path $env:LOCALAPPDATA 'Moviestracker'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$programs = 'Moviestracker', 'moviestracker-server', 'torrserver', 'seedpipe'
+# TorrServer is the engine until one is chosen; seedpipe must never outlive a quit either.
+$programs = 'Moviestracker', 'moviestracker-server', 'torrserver'
+$everyProgram = $programs + 'seedpipe'
 
 function Step($text) { Write-Host "`n==> $text" }
 function Fail($text) {
@@ -74,6 +76,7 @@ if (-not (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Progra
 $run = (Get-ItemProperty $runKey -Name Moviestracker -ErrorAction SilentlyContinue).Moviestracker
 if ($run -ne "`"$app\Moviestracker.exe`"") { Fail "start at sign-in is '$run'" }
 foreach ($name in $programs) { if (-not (Running $name)) { Fail "$name is not running" } }
+if (Running 'seedpipe') { Fail 'seedpipe runs although TorrServer is the engine' }
 if (-not (Test-Path (Join-Path $data 'moviestracker.log'))) { Fail 'no log in the data folder' }
 
 Step "TorrServer's API stays on this computer"
@@ -110,7 +113,7 @@ Step 'Quit stops Moviestracker, its server and TorrServer'
 $p = Start-Process -FilePath (Join-Path $app 'Moviestracker.exe') -ArgumentList '--quit' -PassThru
 if (-not $p.WaitForExit(60000)) { Fail '--quit did not return' }
 if ($p.ExitCode -ne 0) { Fail "--quit exited with $($p.ExitCode)" }
-foreach ($name in $programs) { if (Running $name) { Fail "$name still runs after Quit" } }
+foreach ($name in $everyProgram) { if (Running $name) { Fail "$name still runs after Quit" } }
 if (Healthy) { Fail 'something still answers on 8095' }
 
 Step 'Opening it again starts everything'
@@ -120,7 +123,7 @@ if (-not (Running 'torrserver')) { Fail 'TorrServer did not start again' }
 
 Step 'Uninstall keeps settings, removes the programs, TorrServer and its GStreamer'
 Uninstall @()
-foreach ($name in $programs) { if (Running $name) { Fail "$name still runs" } }
+foreach ($name in $everyProgram) { if (Running $name) { Fail "$name still runs" } }
 if (Get-ItemProperty $runKey -Name Moviestracker -ErrorAction SilentlyContinue) { Fail 'start at sign-in is left behind' }
 if (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Moviestracker.lnk')) { Fail 'the Start menu shortcut is left behind' }
 if (Test-Path (Join-Path $data 'engine')) { Fail "TorrServer's data is left behind" }
