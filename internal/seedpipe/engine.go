@@ -144,7 +144,7 @@ type summary struct {
 	PosterURL        string `json:"poster_url"`
 	DescriptionURL   string `json:"description_url"`
 	Asleep           bool   `json:"asleep"`
-	Loaded           bool   `json:"loaded"`
+	FileCount        int    `json:"file_count"`
 	Peers            int    `json:"peers"`
 	PiecesResident   int64  `json:"pieces_resident"`
 	PiecesTotal      int64  `json:"pieces_total"`
@@ -190,7 +190,7 @@ func (e *Engine) List(ctx context.Context) ([]torrents.Torrent, error) {
 		}
 		for _, s := range page {
 			t := toTorrent(s)
-			if s.Loaded {
+			if s.FileCount > 0 {
 				t.Files, _ = e.cachedFiles(ctx, c, s.InfoHash)
 			}
 			seen[t.Hash] = true
@@ -231,7 +231,7 @@ func (e *Engine) Torrent(ctx context.Context, hash string) (torrents.Torrent, er
 	if _, err := c.get(ctx, "/api/v1/torrents/"+url.PathEscape(hash)+"/status", &st); err == nil {
 		t.Downloaded, t.Uploaded = st.Transfer.Downloaded, st.Transfer.Uploaded
 	}
-	if s.Loaded {
+	if s.FileCount > 0 {
 		t.Files, _ = e.cachedFiles(ctx, c, hash)
 	}
 	return t, nil
@@ -271,13 +271,15 @@ func (e *Engine) rawFiles(ctx context.Context, c *client, hash string) ([]file, 
 	return raw, err
 }
 
+// toTorrent maps a summary. seedpipe's "loaded" means awake in memory: an
+// asleep torrent still has its metadata, and file_count says whether it does.
 func toTorrent(s summary) torrents.Torrent {
 	state := torrents.StateActive
 	switch {
+	case s.FileCount == 0:
+		state = torrents.StateResolving
 	case s.Asleep:
 		state = torrents.StateIdle
-	case !s.Loaded:
-		state = torrents.StateResolving
 	}
 	var resident int64
 	if s.PiecesTotal > 0 {

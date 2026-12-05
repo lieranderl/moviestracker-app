@@ -158,7 +158,7 @@ func TestLiveStreamsReconnectAfterAServerRestart(t *testing.T) {
 }
 
 func TestSetupGuideExplainsHowToInstallTorrServerWhenItIsOffline(t *testing.T) {
-	out := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.EchoInfo{}, "http://127.0.0.1:8090", false)))
+	out := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.InfoOf(torrserver.EchoInfo{}), "http://127.0.0.1:8090", false)))
 	for _, want := range []string{
 		"bash ./installTorrServerMac.sh --install --gst", // macOS, GStreamer build
 		"brew install gstreamer",                         // macOS GStreamer runtime
@@ -174,7 +174,7 @@ func TestSetupGuideExplainsHowToInstallTorrServerWhenItIsOffline(t *testing.T) {
 }
 
 func TestSetupGuideSuggestsTheGStreamerBuildWhenMissing(t *testing.T) {
-	out := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.EchoInfo{Version: "MatriX.145"}, "http://nas:8090", false)))
+	out := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.InfoOf(torrserver.EchoInfo{Version: "MatriX.145"}), "http://nas:8090", false)))
 	for _, want := range []string{"GStreamer build", "--install --gst", "TorrServer-gst-windows-amd64.exe", "VLC"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no-GStreamer hint lacks %q", want)
@@ -186,7 +186,7 @@ func TestSetupGuideSuggestsTheGStreamerBuildWhenMissing(t *testing.T) {
 }
 
 func TestSetupGuideIsHiddenWhenGStreamerWorks(t *testing.T) {
-	out := render(t, views.TorrServerGuide(torrserver.EchoInfo{Version: "MatriX.145", GSTAvailable: true}, "http://nas:8090", false))
+	out := render(t, views.TorrServerGuide(torrserver.InfoOf(torrserver.EchoInfo{Version: "MatriX.145", GSTAvailable: true}), "http://nas:8090", false))
 	if strings.Contains(out, "install") || !strings.Contains(out, `id="torr-setup-guide"`) {
 		t.Errorf("want only the empty guide anchor, got:\n%s", out)
 	}
@@ -336,7 +336,7 @@ func TestEachStreamKindHasItsOwnPlayButtonAndThePlayerSwitchesBetweenThem(t *tes
 
 func TestTheMacAppsTorrServerOffersGStreamerInsteadOfAnotherBuild(t *testing.T) {
 	gst := views.GStreamerSetup{Can: true, Admin: true, Pinned: "1.28.7", Size: "146 MB"}
-	guide := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.EchoInfo{Version: "MatriX.145"}, "http://127.0.0.1:18090", true)))
+	guide := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.InfoOf(torrserver.EchoInfo{Version: "MatriX.145"}), "http://127.0.0.1:18090", true)))
 	if strings.Contains(guide, "GStreamer build") || strings.Contains(guide, "brew install") {
 		t.Errorf("Moviestracker's own TorrServer is the GStreamer build: no install advice, got:\n%s", guide)
 	}
@@ -794,6 +794,36 @@ func TestAFilesPlayButtonsAreFingerSizedOnTouchScreens(t *testing.T) {
 		}
 		if !strings.Contains(b, "btn-xs") || !strings.Contains(b, "pointer-coarse:btn-md") {
 			t.Errorf("a file's button is not finger-sized on touch screens: %s", b)
+		}
+	}
+}
+
+func TestTheTorrentsPageSpeaksOfSeedpipeWhileItIsTheEngine(t *testing.T) {
+	ctx := views.WithEngineKind(t.Context(), "seedpipe")
+	page := func(info torrents.Info) string {
+		var b strings.Builder
+		if err := views.TorrServer(testUser, "seedpipe", "", testLinks, info, nil, views.GStreamerSetup{}).Render(ctx, &b); err != nil {
+			t.Fatal(err)
+		}
+		return html.UnescapeString(b.String())
+	}
+	online := page(torrents.Info{Name: "seedpipe", Version: "0.2.0", HLS: torrents.Capability{Known: true}})
+	if !strings.Contains(online, ">0.2.0<") {
+		t.Error("the status line lacks seedpipe's version")
+	}
+	offline := page(torrents.Info{Name: "seedpipe"})
+	if !strings.Contains(offline, "seedpipe does not answer yet. Check it in Settings → Sources.") {
+		t.Error("an offline seedpipe should point to Sources")
+	}
+	for name, out := range map[string]string{"online": online, "offline": offline} {
+		// HLS parts stay hidden: seedpipe never turns $gst on.
+		if !strings.Contains(out, "gst: false") {
+			t.Errorf("%s seedpipe page turns HLS on", name)
+		}
+		for _, gone := range []string{"Set up TorrServer", "Couldn't check GStreamer", "GStreamer v", "GStreamer Inactive", "TorrServer address", "In-browser HLS streaming"} {
+			if strings.Contains(out, gone) {
+				t.Errorf("%s seedpipe page shows %q", name, gone)
+			}
 		}
 	}
 }

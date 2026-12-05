@@ -346,8 +346,7 @@ func titlePage(links StreamLinks, hash string) (href, label, icon string) {
 
 // TorrServer is the TorrServer page. Its address is set in Settings → Sources.
 templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, info torrents.Info, list []torrents.Torrent, gst GStreamerSetup) {
-	{{ echo := torrserver.EchoOf(info) }}
-	@layoutWithScripts(tr(ctx, "TorrServer Web Player & Stream Manager"), "/static/player.js") {
+	@layoutWithScripts(aboutEngine(ctx, "TorrServer Web Player & Stream Manager", "%s · web player and torrents"), "/static/player.js") {
 		@Navbar(user)
 		<main
 			id="torrserver-app"
@@ -364,15 +363,15 @@ templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, 
 								@Icon("server", "size-6")
 							</span>
 							<div>
-								<h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">{ tr(ctx, "TorrServer Web Hub") }</h1>
+								<h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">{ aboutEngine(ctx, "TorrServer Web Hub", "%s") }</h1>
 								<p class="text-xs sm:text-sm text-base-content/70">
-									{ tr(ctx, "In-browser HLS streaming, external player playlist export, and batch torrent management") }
+									{ aboutEngine(ctx, "In-browser HLS streaming, external player playlist export, and batch torrent management", "Streams in the browser, playlists for external players, and torrent management through %s") }
 								</p>
 							</div>
 						</div>
 						<div class="flex flex-wrap items-center gap-2">
 							if user.IsAdmin() {
-								<a href="/settings/sources" class="btn btn-outline btn-sm gap-2 font-mono text-xs" title={ tr(ctx, "Change the TorrServer address in Settings → Sources") }>
+								<a href="/settings/sources" class="btn btn-outline btn-sm gap-2 font-mono text-xs" title={ aboutEngine(ctx, "Change the TorrServer address in Settings → Sources", "Change %s in Settings → Sources") }>
 									@Icon("hard-drive", "size-4 text-secondary")
 									@torrActiveServer(engine)
 								</a>
@@ -401,12 +400,14 @@ templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, 
 							</button>
 						</div>
 					</div>
-					@torrStatus(echo)
+					@torrStatus(info)
 				</div>
 			</section>
 			<div id="torr-alert-container"></div>
-			@GStreamerLive(gst, true)
-			@TorrServerGuide(echo, engine, gst.Can)
+			if torrServerInUse(ctx) {
+				@GStreamerLive(gst, true)
+			}
+			@TorrServerGuide(info, engine, gst.Can)
 			<!-- Toolbar lives outside the streamed fragment so typing is never interrupted -->
 			<section class="space-y-4" aria-labelledby="torr-list-title">
 				@torrListToolbar(len(list))
@@ -433,8 +434,8 @@ templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, 
 // TorrServerLiveFragment bundles every server-owned region of the page into one
 // SSE patch; Datastar morphs each top-level element by id.
 templ TorrServerLiveFragment(list []torrents.Torrent, info torrents.Info, engine string, links StreamLinks, gstCan bool) {
-	@torrStatus(torrserver.EchoOf(info))
-	@TorrServerGuide(torrserver.EchoOf(info), engine, gstCan)
+	@torrStatus(info)
+	@TorrServerGuide(info, engine, gstCan)
 	@torrActiveServer(engine)
 	@torrCount(len(list))
 	@TorrServerListFragment(links, list)
@@ -448,14 +449,17 @@ templ torrCount(n int) {
 	<span id="torr-count" class="badge badge-neutral font-mono text-xs">{ fmt.Sprint(n) }</span>
 }
 
-templ torrStatus(echo torrserver.EchoInfo) {
+templ torrStatus(info torrents.Info) {
+	{{ echo := torrserver.EchoOf(info) }}
 	<div id="torr-status" class="pt-4 border-t border-base-content/10 flex flex-wrap items-center gap-3 text-xs">
-		if echo.Version != "" {
-			<span class="badge badge-sm badge-soft badge-primary font-mono">{ echo.Version }</span>
+		if info.Version != "" {
+			<span class="badge badge-sm badge-soft badge-primary font-mono">{ info.Version }</span>
 		} else {
 			<span class="badge badge-sm badge-soft badge-error font-mono">{ tr(ctx, "Offline") }</span>
 		}
-		if echo.GSTAvailable {
+		if !torrServerInUse(ctx) {
+			// Only TorrServer reports GStreamer.
+		} else if echo.GSTAvailable {
 			<span class="flex items-center gap-1.5 text-success font-semibold">
 				<span class="status status-success animate-pulse"></span>
 				{ trf(ctx, "GStreamer v%s Active (HLS / Remux Ready)", echo.GSTVersion) }
@@ -591,7 +595,7 @@ templ torrentCard(links StreamLinks, t torrents.Torrent) {
 						data-title={ name }
 						data-show="$canRemove"
 						class="btn btn-ghost btn-sm btn-circle text-error"
-						title={ tr(ctx, "Remove from TorrServer") }
+						title={ aboutEngine(ctx, "Remove from TorrServer", "Remove from %s") }
 						aria-label={ tr(ctx, "Remove torrent") }
 					>
 						@Icon("trash-2", "size-4")
@@ -644,7 +648,7 @@ templ torrentCard(links StreamLinks, t torrents.Torrent) {
 									data-action="files"
 									data-hash={ t.Hash }
 									class="btn btn-xs btn-ghost gap-1 text-primary font-mono"
-									title={ tr(ctx, "Refetch files from TorrServer") }
+									title={ aboutEngine(ctx, "Refetch files from TorrServer", "Refetch files from %s") }
 								>
 									@Icon("refresh-cw", "size-3")
 									{ tr(ctx, "Refetch") }
@@ -1166,7 +1170,7 @@ templ TorrAddForm(browser ...bool) {
 				<button type="button" data-on:click="$addModalOpen = false" class="btn btn-sm btn-ghost">{ tr(ctx, "Cancel") }</button>
 				<button type="submit" class="btn btn-sm btn-primary">
 					<span class="loading loading-spinner loading-xs hidden" data-class:hidden={ "!" + busy }></span>
-					{ tr(ctx, "Add to TorrServer") }
+					{ aboutEngine(ctx, "Add to TorrServer", "Add to %s") }
 				</button>
 			</div>
 		</fieldset>
@@ -1277,7 +1281,7 @@ templ torrConfirmModal() {
 }
 
 templ torrConfirmModalFor(browser bool) {
-	@removeConfirmModal("torr-confirm-modal", "confirmOpen", tr(ctx, "Remove torrent?"), "confirmName", tr(ctx, "will be removed from the TorrServer database. This cannot be undone."), confirmRemove(browser))
+	@removeConfirmModal("torr-confirm-modal", "confirmOpen", tr(ctx, "Remove torrent?"), "confirmName", aboutEngine(ctx, "will be removed from the TorrServer database. This cannot be undone.", "will be removed from %s. This cannot be undone."), confirmRemove(browser))
 }
 
 // removeConfirmModal asks before removing something: title, then the name in

@@ -362,8 +362,8 @@ func Navbar(user *auth.User) templ.Component {
 // torrServerNavTitle says in words what the dot shows.
 func torrServerNavTitle(ctx context.Context) string {
 	return fmt.Sprintf("{ online: %s, offline: %s, none: %s }[$_tsNav] || %s",
-		trJS(ctx, "TorrServer is online"), trJS(ctx, "TorrServer does not answer"),
-		trJS(ctx, "Add your TorrServer"), trJS(ctx, "Checking TorrServer…"))
+		jsString(aboutEngine(ctx, "TorrServer is online", "%s is online")), jsString(aboutEngine(ctx, "TorrServer does not answer", "%s does not answer")),
+		trJS(ctx, "Add your TorrServer"), jsString(aboutEngine(ctx, "Checking TorrServer…", "Checking %s…")))
 }
 
 // torrServerHref is the TorrServer page, whose link carries its status.

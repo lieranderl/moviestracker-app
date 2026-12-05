@@ -162,3 +162,10 @@ func TestMTEngineFixesTheEngine(t *testing.T) {
 		t.Errorf("switching away from MT_ENGINE = %d, want 409", rec.Code)
 	}
 }
+
+func TestTheAddResultNamesTheEngineInUse(t *testing.T) {
+	msg, kind := TorrentAddResult(t.Context(), "seedpipe", 2, nil, []string{"bad.torrent"})
+	if want := "Added to seedpipe: 2 torrents. seedpipe could not add: bad.torrent."; msg != want || kind != "warning" {
+		t.Errorf("got %q (%s), want %q (warning)", msg, kind, want)
+	}
+}

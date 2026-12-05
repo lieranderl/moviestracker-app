@@ -112,7 +112,7 @@ const (
 		"asleep":false,"loaded":true,"persisted":true,"peers":12,"pieces_resident":250,"pieces_total":1000,"streams":1,"added_at":1796478981,
 		"download_bytes_per_sec":2048,"upload_bytes_per_sec":512,"file_count":2,"health":"good","magnet_uri":"magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"}`
 	severance = `{"info_hash":"bbbb","name":"Severance.S01","size_bytes":5000,"connected_seeders":0,"category":"series","title":"",
-		"description_url":"https://www.themoviedb.org/tv/95396","asleep":true,"loaded":true,"persisted":true,"peers":0,
+		"description_url":"https://www.themoviedb.org/tv/95396","asleep":true,"loaded":false,"persisted":true,"peers":0,
 		"pieces_resident":0,"pieces_total":10,"streams":0,"added_at":1700000000,"download_bytes_per_sec":0,"upload_bytes_per_sec":0,"file_count":1}`
 	bunnyFiles = `[{"index":0,"path":["Big Buck Bunny.en.srt"],"bytes":140,"stream":"/stream/dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c/0/Big%20Buck%20Bunny.en.srt","watched":false},
 		{"index":1,"path":["Big Buck Bunny.mp4"],"bytes":276134947,"stream":"/stream/dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c/1/Big%20Buck%20Bunny.mp4",

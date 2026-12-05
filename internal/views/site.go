@@ -83,7 +83,16 @@ func navLinks(ctx context.Context) []navLink {
 	if siteOf(ctx).Cloud {
 		return cloudLinks
 	}
-	return appLinks
+	if torrServerInUse(ctx) {
+		return appLinks
+	}
+	links := slices.Clone(appLinks)
+	for i := range links {
+		if links[i].Href == torrServerHref {
+			links[i].Label = engineName(ctx)
+		}
+	}
+	return links
 }
 
 // homeHref is where the brand leads a signed-in user; signInHref is where

@@ -101,7 +101,7 @@ func TestTorrentsCanBeAddedFromLinksAndTorrentFilesAtOnce(t *testing.T) {
 	if len(engine.uploads) != 2 || !engine.saved {
 		t.Errorf("uploads = %v (saved %v), want both .torrent files kept by TorrServer", engine.uploads, engine.saved)
 	}
-	if !strings.Contains(rr.Body.String(), "Added 6 torrents") {
+	if !strings.Contains(rr.Body.String(), "Added to TorrServer: 6 torrents.") {
 		t.Errorf("response does not report 6 added:\n%s", rr.Body)
 	}
 }

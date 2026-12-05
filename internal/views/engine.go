@@ -17,3 +17,20 @@ func torrServerInUse(ctx context.Context) bool {
 	kind, _ := ctx.Value(engineKindKey{}).(string)
 	return kind == "" || kind == "torrserver"
 }
+
+// engineName names the engine in use for people.
+func engineName(ctx context.Context) string {
+	if torrServerInUse(ctx) {
+		return "TorrServer"
+	}
+	return "seedpipe"
+}
+
+// aboutEngine is a text about the engine in use: torrServer, translated,
+// while TorrServer runs; otherwise other, a format for the engine's name.
+func aboutEngine(ctx context.Context, torrServer, other string) string {
+	if torrServerInUse(ctx) {
+		return tr(ctx, torrServer)
+	}
+	return trf(ctx, other, engineName(ctx))
+}

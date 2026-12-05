@@ -611,13 +611,13 @@ templ TorrServerStatus(online bool, version, endpoint string) {
 	<a id="torrserver-status" href="/torrents" class="badge badge-lg gap-2 shrink-0 whitespace-nowrap bg-base-200 border-base-content/10 hover:border-primary" title={ endpoint }>
 		if online {
 			<span class="status status-success" aria-hidden="true"></span>
-			TorrServer { version }
+			{ engineName(ctx) } { version }
 		} else if endpoint != "" {
 			<span class="status status-error" aria-hidden="true"></span>
-			{ tr(ctx, "TorrServer Offline") }
+			{ aboutEngine(ctx, "TorrServer Offline", "%s offline") }
 		} else {
 			<span class="loading loading-ring loading-xs" aria-hidden="true"></span>
-			{ tr(ctx, "Checking TorrServer…") }
+			{ aboutEngine(ctx, "Checking TorrServer…", "Checking %s…") }
 		}
 	</a>
 }
@@ -990,7 +990,7 @@ templ torrentRow(gen string, i int, r jacred.Result) {
 				if siteOf(ctx).Cloud {
 					<span class="truncate max-w-32" data-text={ "$_tsSelectedName ? " + sendLabel(ctx) + " : 'TorrServer'" }>TorrServer</span>
 				} else {
-					<span>TorrServer</span>
+					<span>{ engineName(ctx) }</span>
 				}
 			</button>
 			@comparePick(gen, i, r)

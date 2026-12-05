@@ -182,7 +182,7 @@ func (a *app) handleBrowserAddResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	message, kind := handlers.TorrentAddResult(r.Context(), data.Added, data.Refused, data.Failed)
+	message, kind := handlers.TorrentAddResult(r.Context(), "TorrServer", data.Added, data.Refused, data.Failed)
 	sse := datastar.NewSSE(w, r)
 	inline := message
 	if kind == "success" {
