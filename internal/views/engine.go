@@ -11,10 +11,22 @@ func WithEngineKind(ctx context.Context, kind string) context.Context {
 	return context.WithValue(ctx, engineKindKey{}, kind)
 }
 
+// WithEngineKindOf tells the pages rendered with ctx to ask kind which engine
+// is in use each time they render, so a long-lived stream follows a switch.
+func WithEngineKindOf(ctx context.Context, kind func() string) context.Context {
+	return context.WithValue(ctx, engineKindKey{}, kind)
+}
+
 // torrServerInUse reports whether TorrServer is the engine in use; pages
 // rendered without one (tests, the web app) assume TorrServer.
 func torrServerInUse(ctx context.Context) bool {
-	kind, _ := ctx.Value(engineKindKey{}).(string)
+	var kind string
+	switch v := ctx.Value(engineKindKey{}).(type) {
+	case string:
+		kind = v
+	case func() string:
+		kind = v()
+	}
 	return kind == "" || kind == "torrserver"
 }
 
