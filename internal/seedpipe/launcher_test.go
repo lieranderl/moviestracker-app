@@ -31,7 +31,7 @@ func TestMain(m *testing.M) {
 }
 
 func runFake() {
-	_ = os.WriteFile("args", []byte(strings.Join(os.Args[1:], "\n")), 0o600)
+	_ = os.WriteFile("args", []byte(strings.Join(os.Args[1:], "\n")), 0o600) // #nosec G703 -- the stand-in's own working directory
 	listen := ""
 	for i, a := range os.Args {
 		if a == "--listen" && i+1 < len(os.Args) {
@@ -124,7 +124,7 @@ func TestSeedpipeRunsOnLoopbackBehindAGeneratedToken(t *testing.T) {
 	if st.State != seedpipe.Running || st.Version != "0.2.0" || st.Port != port || st.PID == 0 {
 		t.Errorf("status = %+v", st)
 	}
-	args, _ := os.ReadFile(filepath.Join(dir, "args"))
+	args, _ := os.ReadFile(filepath.Join(dir, "args")) // #nosec G304 -- the test's temporary directory
 	if strings.Contains(string(args), token) {
 		t.Error("the token is on the command line, where any local user can read it")
 	}

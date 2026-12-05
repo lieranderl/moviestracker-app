@@ -82,9 +82,10 @@ func (c *client) request(ctx context.Context, method, path, contentType string, 
 	return req, nil
 }
 
-// do sends a request and decodes a JSON reply into out (unless nil). Any
-// status outside 2xx is a *problem; ok lists more statuses that are not.
-func (c *client) do(req *http.Request, out any, ok ...int) (*http.Response, error) {
+// do sends a request and decodes a JSON reply into out (unless nil),
+// returning the reply's headers. Any status outside 2xx is a *problem; ok
+// lists more statuses that are not.
+func (c *client) do(req *http.Request, out any, ok ...int) (http.Header, error) {
 	resp, err := c.http.Do(req) // #nosec G704 -- the configured engine
 	if err != nil {
 		return nil, err
@@ -94,14 +95,14 @@ func (c *client) do(req *http.Request, out any, ok ...int) (*http.Response, erro
 		p := &problem{Status: resp.StatusCode}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(p)
 		p.Status = resp.StatusCode
-		return resp, p
+		return resp.Header, p
 	}
 	if out != nil {
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(out); err != nil {
-			return resp, fmt.Errorf("seedpipe %s: %w", req.URL.Path, err)
+			return resp.Header, fmt.Errorf("seedpipe %s: %w", req.URL.Path, err)
 		}
 	}
-	return resp, nil
+	return resp.Header, nil
 }
 
 func contains(list []int, n int) bool {
@@ -113,7 +114,7 @@ func contains(list []int, n int) bool {
 	return false
 }
 
-func (c *client) get(ctx context.Context, path string, out any) (*http.Response, error) {
+func (c *client) get(ctx context.Context, path string, out any) (http.Header, error) {
 	req, err := c.request(ctx, http.MethodGet, path, "", nil)
 	if err != nil {
 		return nil, err
@@ -121,7 +122,7 @@ func (c *client) get(ctx context.Context, path string, out any) (*http.Response,
 	return c.do(req, out)
 }
 
-func (c *client) sendJSON(ctx context.Context, method, path string, in any, ok ...int) (*http.Response, error) {
+func (c *client) sendJSON(ctx context.Context, method, path string, in any, ok ...int) (http.Header, error) {
 	raw, err := json.Marshal(in)
 	if err != nil {
 		return nil, err

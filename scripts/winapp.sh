@@ -27,7 +27,6 @@ version="${1:?usage: winapp.sh <version>}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dist="${DIST:-$root/dist}"
 ts_version="$(awk '$1 == "version" {print $2}' "$root/scripts/torrserver.lock")"
-sp_version="$(awk '$1 == "version" {print $2}' "$root/scripts/seedpipe.lock")"
 # shellcheck source=scripts/shared-keys.sh
 . "$root/scripts/shared-keys.sh"
 # Windows wants a numeric version: v1.2.3-rc.1 → 1.2.3.

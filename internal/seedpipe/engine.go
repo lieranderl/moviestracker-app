@@ -184,7 +184,7 @@ func (e *Engine) List(ctx context.Context) ([]torrents.Torrent, error) {
 			q.Set("cursor", cursor)
 		}
 		var page []summary
-		resp, err := c.get(ctx, "/api/v1/torrents?"+q.Encode(), &page)
+		header, err := c.get(ctx, "/api/v1/torrents?"+q.Encode(), &page)
 		if err != nil {
 			return nil, err
 		}
@@ -196,7 +196,7 @@ func (e *Engine) List(ctx context.Context) ([]torrents.Torrent, error) {
 			seen[t.Hash] = true
 			out = append(out, t)
 		}
-		if cursor = resp.Header.Get("X-Next-Cursor"); cursor == "" || len(page) == 0 {
+		if cursor = header.Get("X-Next-Cursor"); cursor == "" || len(page) == 0 {
 			break
 		}
 	}
