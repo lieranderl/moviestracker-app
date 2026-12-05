@@ -58,7 +58,7 @@ test("a user adds a magnet directly to their TorrServer with title and poster", 
   });
   expect(events).toEqual([
     { adding: true, ok: false, problem: "", status: 0 },
-    { adding: false, ok: true, problem: "", status: 0, added:1, refused:[], failed:[] },
+    { adding: false, ok: true, problem: "", status: 0, added:1, refused:[], failed:[], engine: "" },
   ]);
 });
 
@@ -670,4 +670,78 @@ test("a file-menu capability check reports readiness separately from torrent-lis
   await client.tsCheck(el, server, "ts-readiness");
   expect(connection).toEqual([]);
   expect(readiness.at(-1)).toMatchObject({ok:true,hls:true,hlsKnown:true});
+});
+
+const seedpipeServer = "https://seedpipe.example:8443";
+const seedpipeHash = "08ada5a7a6183aae1e09d831df6748d566095a10";
+
+test("a server the user added as a seedpipe is checked with its token, not as a TorrServer", async () => {
+  client.tsSaveEngines({ [seedpipeServer]: "seedpipe" });
+  client.tsSaveToken(seedpipeServer, "s3cret");
+  requests = mock(async () => new Response(JSON.stringify({ version: "0.2.0" })));
+  globalThis.fetch = requests;
+  const el = new EventTarget();
+  const events = [];
+  el.addEventListener("ts-status", (evt) => events.push(evt.detail));
+  await client.tsCheck(el, seedpipeServer);
+  const [target, init] = requests.mock.calls[0];
+  expect(target.href).toBe(`${seedpipeServer}/api/v1/status`);
+  expect(init.headers.Authorization).toBe("Bearer s3cret");
+  expect(events.at(-1)).toMatchObject({ ok: true, version: "seedpipe 0.2.0", hls: false, hlsKnown: true });
+});
+
+test("a seedpipe's list is told with its engine, so the page relays it as seedpipe's", async () => {
+  client.tsSaveEngine(seedpipeServer, "seedpipe");
+  requests = mock(async (target) => new Response(target.pathname === "/api/v1/torrents" ? JSON.stringify([{ info_hash: seedpipeHash, file_count: 0 }]) : "[]"));
+  globalThis.fetch = requests;
+  const el = new EventTarget();
+  const events = [];
+  el.addEventListener("ts-torrents", (evt) => events.push(evt.detail));
+  await client.tsList(el, seedpipeServer);
+  expect(events).toEqual([{ engine: "seedpipe", torrents: [{ info_hash: seedpipeHash, file_count: 0 }] }]);
+});
+
+test("a TorrServer's list is told with no engine", async () => {
+  requests = mock(async () => new Response("[]"));
+  globalThis.fetch = requests;
+  const el = new EventTarget();
+  const events = [];
+  el.addEventListener("ts-torrents", (evt) => events.push(evt.detail));
+  await client.tsList(el, server);
+  expect(events).toEqual([{ engine: "", torrents: [] }]);
+});
+
+test("a seedpipe file plays from the signed link seedpipe makes", async () => {
+  client.tsSaveEngine(seedpipeServer, "seedpipe");
+  requests = mock(async () => new Response(JSON.stringify({ path: `/stream/${seedpipeHash}/0/Sintel.mkv?playback=1.0.ab` })));
+  globalThis.fetch = requests;
+  const links = await client.tsPlayerLease(new EventTarget(), seedpipeServer, seedpipeHash, 1, "direct", 0);
+  const signed = `${seedpipeServer}/stream/${seedpipeHash}/0/Sintel.mkv?playback=1.0.ab`;
+  expect(links).toEqual({ direct: signed, hls: "", file: `${seedpipeHash}:1`, stream: signed });
+  expect(requests.mock.calls[0][0].href).toBe(`${seedpipeServer}/api/v1/torrents/${seedpipeHash}/playback`);
+});
+
+test("removing a torrent from a seedpipe deletes it there, and its cache cannot be dropped", async () => {
+  client.tsSaveEngine(seedpipeServer, "seedpipe");
+  requests = mock(async () => new Response("[]"));
+  globalThis.fetch = requests;
+  await client.tsTorrentAction(new EventTarget(), seedpipeServer, "drop", seedpipeHash);
+  expect(requests.mock.calls.some(([, init]) => init.method === "DELETE")).toBe(false);
+  await client.tsTorrentAction(new EventTarget(), seedpipeServer, "rem", seedpipeHash);
+  expect(requests.mock.calls.find(([, init]) => init.method === "DELETE")[0].href).toBe(`${seedpipeServer}/api/v1/torrents/${seedpipeHash}`);
+});
+
+test("forgetting a seedpipe forgets its token and engine too", async () => {
+  client.tsSaveEngine(seedpipeServer, "seedpipe");
+  client.tsSaveToken(seedpipeServer, "s3cret");
+  client.tsForgetLogin(seedpipeServer);
+  expect(storage.size).toBe(0);
+});
+
+test("a seedpipe file's link for VLC or a TV is one seedpipe signed", async () => {
+  client.tsSaveEngine(seedpipeServer, "seedpipe");
+  requests = mock(async () => new Response(JSON.stringify({ path: `/stream/${seedpipeHash}/1/a.mkv?playback=9.1.cd` })));
+  globalThis.fetch = requests;
+  expect(await client.tsFileLink(seedpipeServer, seedpipeHash, 2)).toBe(`${seedpipeServer}/stream/${seedpipeHash}/1/a.mkv?playback=9.1.cd`);
+  expect(await client.tsFileLink(server, seedpipeHash, 2)).toBe(`${server}/stream?link=${seedpipeHash}&index=2&play`);
 });

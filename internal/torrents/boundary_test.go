@@ -26,7 +26,6 @@ var torrServerOnly = []string{
 	"internal/handlers/handlers.go",         // builds the TorrServer engine
 	"internal/handlers/https.go",            // TorrServer's certificate
 	"internal/handlers/live.go",             // GStreamer probe on the player topic
-	"internal/handlers/progress.go",         // TorrServer JSON posted by the web app
 	"internal/handlers/settings.go",         // TorrServer settings pages
 	"internal/handlers/sources.go",          // TorrServer address and login
 	"internal/handlers/torrserver.go",       // drop, probe, tracks, GStreamer HLS

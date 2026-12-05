@@ -62,10 +62,12 @@ func (a *app) handleTorrServerSelector(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// torrServerSignals are the add form's fields; its login is never sent.
+// torrServerSignals are the add form's fields; its login or token is
+// never sent. Engine is store.EngineSeedpipe or empty (TorrServer).
 type torrServerSignals struct {
-	Name string `json:"tsName"`
-	URL  string `json:"tsUrl"`
+	Name   string `json:"tsName"`
+	URL    string `json:"tsUrl"`
+	Engine string `json:"tsEngine"`
 }
 
 // handleAddTorrServer keeps a TorrServer's address, picks it in the
@@ -84,7 +86,7 @@ func (a *app) handleAddTorrServer(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
 	defer cancel()
 	sse := datastar.NewSSE(w, r)
-	saved, err := a.cfg.Store.SaveTorrServer(ctx, user.ID, store.TorrServer{Name: form.Name, URL: form.URL})
+	saved, err := a.cfg.Store.SaveTorrServer(ctx, user.ID, store.TorrServer{Name: form.Name, URL: form.URL, Engine: form.Engine})
 	if err != nil {
 		msg := i18n.T(r.Context(), "Enter TorrServer's web address, such as http://localhost:8090 or https://nas.example:8091.")
 		if err := sse.MarshalAndPatchSignals(map[string]string{"tsFormError": msg}); err != nil {
@@ -94,7 +96,7 @@ func (a *app) handleAddTorrServer(w http.ResponseWriter, r *http.Request) {
 	}
 	a.patchTorrServers(ctx, sse, user.ID)
 	if err := sse.MarshalAndPatchSignals(map[string]any{
-		"tsSelected": saved.URL, "tsAddOpen": false, "tsName": "", "tsUrl": "", "tsUser": "", "tsPass": "", "tsFormError": "",
+		"tsSelected": saved.URL, "tsAddOpen": false, "tsName": "", "tsUrl": "", "tsUser": "", "tsPass": "", "tsToken": "", "tsEngine": "", "tsFormError": "",
 	}); err != nil {
 		slog.Warn("patching the TorrServer form failed", "error", err)
 	}
@@ -144,9 +146,7 @@ func (a *app) handleRemoveTorrServer(w http.ResponseWriter, r *http.Request) {
 		signals["tsSelected"] = left[0].URL
 	}
 	sse := datastar.NewSSE(w, r)
-	if err := sse.PatchElementTempl(views.WebTorrServers(left)); err != nil {
-		slog.Warn("patching TorrServers failed", "error", err)
-	}
+	patchServerList(sse, left)
 	if len(signals) > 0 {
 		if err := sse.MarshalAndPatchSignals(signals); err != nil {
 			slog.Warn("patching the TorrServer pick failed", "error", err)
@@ -161,8 +161,18 @@ func (a *app) patchTorrServers(ctx context.Context, sse *datastar.ServerSentEven
 		slog.Warn("reading TorrServers failed", "error", handlers.LogError(err))
 		return
 	}
+	patchServerList(sse, servers)
+}
+
+// patchServerList sends the user's servers and, for the browser to keep,
+// which engine each is ($_tsEngines).
+func patchServerList(sse *datastar.ServerSentEventGenerator, servers []store.TorrServer) {
 	if err := sse.PatchElementTempl(views.WebTorrServers(servers)); err != nil {
 		slog.Warn("patching TorrServers failed", "error", err)
+		return
+	}
+	if err := sse.MarshalAndPatchSignals(map[string]any{"_tsEngines": views.ServerEngines(servers)}); err != nil {
+		slog.Warn("patching the servers' engines failed", "error", err)
 	}
 }
 
@@ -173,6 +183,7 @@ func (a *app) handleBrowserAddResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var data struct {
+		Engine  string   `json:"engine"`
 		Added   int      `json:"added"`
 		Refused []string `json:"refused"`
 		Failed  []string `json:"failed"`
@@ -182,7 +193,11 @@ func (a *app) handleBrowserAddResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	message, kind := handlers.TorrentAddResult(r.Context(), "TorrServer", data.Added, data.Refused, data.Failed)
+	engine := "TorrServer"
+	if data.Engine == store.EngineSeedpipe {
+		engine = "seedpipe"
+	}
+	message, kind := handlers.TorrentAddResult(r.Context(), engine, data.Added, data.Refused, data.Failed)
 	sse := datastar.NewSSE(w, r)
 	inline := message
 	if kind == "success" {

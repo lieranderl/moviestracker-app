@@ -16,6 +16,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/handlers"
 	"github.com/lieranderl/moviestracker-app/internal/sources"
 	"github.com/lieranderl/moviestracker-app/internal/store"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
@@ -211,6 +212,7 @@ func confirmedProgress(t *testing.T, users *store.Memory, mappings store.Episode
 	episodes := handlers.NewEpisodes(episodeStore, owner, catalog)
 	episodes.UseFileMappings(mappings)
 	progress := handlers.NewProgress(users, owner, nil)
+	progress.ReadRelayedWith(relayedTorrServer)
 	progress.MarkFinishedEpisodesIn(episodes)
 	progress.MarkFinishedMoviesIn(handlers.NewTitleStates(users, owner, catalog))
 	mux := http.NewServeMux()
@@ -315,4 +317,14 @@ func reportConfirmedProgress(t *testing.T, h http.Handler, cookie *http.Cookie, 
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
+}
+
+// relayedTorrServer reads a torrent relayed as TorrServer lists it, as the
+// web app does.
+func relayedTorrServer(_ string, raw json.RawMessage) (torrents.Torrent, error) {
+	var t torrserver.Torrent
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return torrents.Torrent{}, err
+	}
+	return torrserver.ToTorrent(t), nil
 }

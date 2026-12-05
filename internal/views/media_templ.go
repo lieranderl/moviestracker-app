@@ -1783,7 +1783,7 @@ func TorrentAddURL(mediaType string, id int) string {
 func sourcesSignals(ctx context.Context, mediaType string, selected int) string {
 	cloud := ""
 	if siteOf(ctx).Cloud {
-		cloud = ", tsSelectorReady: false, _tsSelectedName: '', tsSelected: localStorage.getItem('mt-ts-selected') || '', _tsAddResult: {adding: false, ok: false, problem: '', status: 0}"
+		cloud = ", tsSelectorReady: false, _tsSelectedName: '', tsSelected: localStorage.getItem('mt-ts-selected') || '', _tsAddResult: {adding: false, ok: false, problem: '', status: 0, engine: ''}"
 	}
 	if mediaType == "tv" {
 		return fmt.Sprintf("{ %s, sourcesRequested: false, sourcesLoading: false, sourceSeason: '%d'%s }", releaseFilterSignals(ctx), selected, cloud)
@@ -1899,9 +1899,9 @@ func sourcesSection(mediaType string, item tmdb.MediaItem, seasons []tmdb.Season
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var84 string
-			templ_7745c5c3_Var84, templ_7745c5c3_Err = templruntime.NewAttributeExpression("$sending = evt.detail.adding; $_tsAddResult = evt.detail; if (evt.detail.ok) { $toastError = false; $toast = " + trJS(ctx, "Added to TorrServer") + " }").Resolve(ctx)
+			templ_7745c5c3_Var84, templ_7745c5c3_Err = templruntime.NewAttributeExpression("$sending = evt.detail.adding; $_tsAddResult = evt.detail; if (evt.detail.ok) { $toastError = false; $toast = evt.detail.engine === 'seedpipe' ? " + trJS(ctx, "Added to seedpipe") + " : " + trJS(ctx, "Added to TorrServer") + " }").Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 474, Col: 175}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 474, Col: 251}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var84)
 			if templ_7745c5c3_Err != nil {

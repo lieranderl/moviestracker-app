@@ -456,7 +456,7 @@ func TorrentAddURL(mediaType string, id int) string {
 func sourcesSignals(ctx context.Context, mediaType string, selected int) string {
 	cloud := ""
 	if siteOf(ctx).Cloud {
-		cloud = ", tsSelectorReady: false, _tsSelectedName: '', tsSelected: localStorage.getItem('mt-ts-selected') || '', _tsAddResult: {adding: false, ok: false, problem: '', status: 0}"
+		cloud = ", tsSelectorReady: false, _tsSelectedName: '', tsSelected: localStorage.getItem('mt-ts-selected') || '', _tsAddResult: {adding: false, ok: false, problem: '', status: 0, engine: ''}"
 	}
 	if mediaType == "tv" {
 		return fmt.Sprintf("{ %s, sourcesRequested: false, sourcesLoading: false, sourceSeason: '%d'%s }", releaseFilterSignals(ctx), selected, cloud)
@@ -471,7 +471,7 @@ templ sourcesSection(mediaType string, item tmdb.MediaItem, seasons []tmdb.Seaso
 	<section id="sources" class="max-w-7xl mx-auto px-4 sm:px-8 py-6 space-y-5 scroll-mt-20" data-signals={ sourcesSignals(ctx, mediaType, selected) } data-on:change__debounce.1s={ saveReleaseFilters } data-media-id={ fmt.Sprint(id) } data-media-type={ mediaType } data-title={ PageTitle(item) } data-poster={ item.PosterURL() }
 		if siteOf(ctx).Cloud {
 			data-effect="localStorage.setItem('mt-ts-selected', $tsSelected); $_tsNavUrl = $tsSelected; tsResetAdd(el, $tsSelected)"
-			data-on:ts-added={ "$sending = evt.detail.adding; $_tsAddResult = evt.detail; if (evt.detail.ok) { $toastError = false; $toast = " + trJS(ctx, "Added to TorrServer") + " }" }
+			data-on:ts-added={ "$sending = evt.detail.adding; $_tsAddResult = evt.detail; if (evt.detail.ok) { $toastError = false; $toast = evt.detail.engine === 'seedpipe' ? " + trJS(ctx, "Added to seedpipe") + " : " + trJS(ctx, "Added to TorrServer") + " }" }
 		}
 	>
 		@sectionHeading(tr(ctx, "Sources"), tr(ctx, "Torrent releases found by JacRed. Send one to your TorrServer to watch.")) {

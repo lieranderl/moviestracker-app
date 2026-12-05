@@ -1,10 +1,14 @@
 package web_test
 
 import (
+	"context"
 	"html"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lieranderl/moviestracker-app/internal/store"
 )
 
 // seedpipeList is what the browser posts after reading a seedpipe: its own
@@ -60,5 +64,68 @@ func TestASeedpipeTorrentPlaysInTheSharedPlayer(t *testing.T) {
 	other := strings.Replace(body, `"info_hash":"dd82`, `"info_hash":"ee82`, 1)
 	if res := postPlayer(t, h, "/api/ts/player", other, session); res.Code != http.StatusBadRequest {
 		t.Errorf("a torrent other than the hash = %d, want 400", res.Code)
+	}
+}
+
+func TestThePlayerSavesWhereAUserStoppedASeedpipeFile(t *testing.T) {
+	h, session, users := torrServers(t)
+	body := `{"engine":"seedpipe","hash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c","index":2,"position":61,"duration":596,
+		"torrent":{"info_hash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c","name":"Big Buck Bunny","title":"Big Buck Bunny (2008)",
+		"category":"movie","description_url":"https://www.themoviedb.org/movie/10378","file_count":2,
+		"files":[{"index":0,"path":["Big Buck Bunny.en.srt"],"bytes":140},{"index":1,"path":["Big Buck Bunny.mp4"],"bytes":276134947}]}}`
+	if res := postPlayer(t, h, "/api/progress", body, session); res.Code != http.StatusNoContent {
+		t.Fatalf("saving progress = %d %s, want 204", res.Code, res.Body)
+	}
+	got, ok, err := users.Progress(context.Background(), "1098765", "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c", 2)
+	if err != nil || !ok {
+		t.Fatalf("progress = %v, %v; want kept", ok, err)
+	}
+	if got.Position != 61*time.Second || got.File != "Big Buck Bunny.mp4" || got.Title != "Big Buck Bunny (2008)" || got.Kind != "movie" || got.TMDBID != 10378 {
+		t.Errorf("progress = %+v, want Big Buck Bunny.mp4 at 1:01, linked to TMDB movie 10378", got)
+	}
+}
+
+func TestAUserAddsASeedpipeAndTheBrowserLearnsItsEngine(t *testing.T) {
+	h, session, users := torrServers(t)
+	res := sendSignals(t, h, http.MethodPost, "/api/torrservers", `{"tsName":"Seedpipe","tsUrl":"http://localhost:8091","tsEngine":"seedpipe"}`, session)
+	if res.Code != http.StatusOK {
+		t.Fatalf("adding a seedpipe = %d:\n%s", res.Code, res.Body)
+	}
+	list, _ := users.TorrServers(context.Background(), "1098765")
+	if len(list) != 1 || list[0].Engine != store.EngineSeedpipe {
+		t.Fatalf("Ann's servers = %+v, want one seedpipe", list)
+	}
+	body := html.UnescapeString(res.Body.String())
+	for _, want := range []string{`"http://localhost:8091":"seedpipe"`, `"tsEngine":""`, `"tsToken":""`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("adding a seedpipe lacks %q:\n%s", want, body)
+		}
+	}
+	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
+	for _, want := range []string{"tsSaveEngines($_tsEngines)", `"http://localhost:8091":"seedpipe"`, "data-bind:ts-engine", "data-bind:ts-token", "tsSaveToken(", "/^ts(Name|Url|Engine)$/"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the servers page lacks %q", want)
+		}
+	}
+}
+
+func TestTheSourcesSelectorTellsTheBrowserEachServersEngine(t *testing.T) {
+	h, session, users := torrServers(t)
+	if _, err := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Seedpipe", URL: "http://localhost:8091", Engine: store.EngineSeedpipe}); err != nil {
+		t.Fatal(err)
+	}
+	body := html.UnescapeString(send(t, h, http.MethodGet, "/api/ts/selector", session).Body.String())
+	for _, want := range []string{`data-server-engines="{"http://localhost:8091":"seedpipe"}"`, "tsSaveEngines(JSON.parse(el.dataset.serverEngines))"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the selector lacks %q:\n%s", want, body)
+		}
+	}
+}
+
+func TestAnAddResultNamesTheEngineItWasAddedTo(t *testing.T) {
+	h, session, _ := torrServers(t)
+	res := postPlayer(t, h, "/api/ts/add-result", `{"engine":"seedpipe","added":0,"refused":[],"failed":["magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"]}`, session)
+	if !strings.Contains(html.UnescapeString(res.Body.String()), "seedpipe could not add") {
+		t.Errorf("add result = %d, want seedpipe named:\n%s", res.Code, res.Body)
 	}
 }
