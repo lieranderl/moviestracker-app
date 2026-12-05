@@ -547,6 +547,8 @@ window.tsPlayerLease = async (el, url, hash, index, kind, audio) => {
     const link = await seedpipe.streamLink(url, hash, index);
     if (playerSessions.get(el) !== session) return null;
     if (!link.value) {
+      // Forget this lease, so a retry asks seedpipe again.
+      playerSessions.delete(el);
       tell(el, "ts-player-stats", { engine: session.engine, hash, index, kind, audio, probe: null, master: "", torrent: null, ...playerProblem(link), heartbeatProblem: "", cacheSize: 0 });
       return null;
     }

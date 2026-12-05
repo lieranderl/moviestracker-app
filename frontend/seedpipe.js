@@ -111,14 +111,19 @@ const withFiles = async (url, summary, signal) => {
   return Array.isArray(files.value) ? { ...summary, files: files.value } : summary;
 };
 
-// list is every torrent seedpipe holds, page by page, each with its files,
-// then the magnets it is still resolving: { value } or a problem.
+// maxListed is how many torrents the page relays (internal/web's
+// maxTorrents): a bigger library shows its first ones.
+const maxListed = 500;
+
+// list is the torrents seedpipe holds, page by page, each with its files,
+// then the magnets it is still resolving, up to maxListed: { value } or a
+// problem.
 export const list = async (url, signal) => {
   const out = [];
   const seen = new Set();
   let cursor = "";
   for (let page = 0; page < 20; page++) {
-    const query = new URLSearchParams({ limit: "500" });
+    const query = new URLSearchParams({ limit: String(maxListed) });
     if (cursor) query.set("cursor", cursor);
     const res = await call(url, `api/v1/torrents?${query}`, { signal });
     if (res.problem) return res;
@@ -128,13 +133,13 @@ export const list = async (url, signal) => {
       seen.add(summary.info_hash);
     }
     cursor = res.headers?.get("X-Next-Cursor") || "";
-    if (!cursor || !res.value.length) break;
+    if (!cursor || !res.value.length || out.length >= maxListed) break;
   }
   const adds = await call(url, "api/v1/adds", { signal });
   for (const job of Array.isArray(adds.value) ? adds.value : []) {
     if (job?.state === "resolving" && !seen.has(job.info_hash)) out.push({ info_hash: job.info_hash, file_count: 0 });
   }
-  return { value: out };
+  return { value: out.slice(0, maxListed) };
 };
 
 // torrent is one torrent with its files: { value } or a problem; a torrent

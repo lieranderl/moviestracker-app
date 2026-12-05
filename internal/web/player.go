@@ -79,6 +79,7 @@ func (a *app) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	r = r.WithContext(views.WithEngineKind(r.Context(), data.Engine))
 	sse := datastar.NewSSE(w, r)
 	var audio, subs []torrserver.ProbeTrack
 	if data.Probe != nil {
@@ -119,6 +120,7 @@ func (a *app) handlePlayerStats(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	r = r.WithContext(views.WithEngineKind(r.Context(), data.Engine))
 	sse := datastar.NewSSE(w, r)
 	if err := sse.PatchElementTempl(playerMediaInfo(data)); err != nil {
 		slog.Warn("patching media info failed", "error", err)
@@ -134,6 +136,7 @@ func (a *app) handlePlayerFiles(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	r = r.WithContext(views.WithEngineKind(r.Context(), data.Engine))
 	if err := datastar.NewSSE(w, r).PatchElementTempl(views.WebTorrent(data.torrent, a.titles.pagesOf([]torrents.Torrent{*data.torrent}))); err != nil {
 		slog.Warn("patching torrent files failed", "error", err)
 	}

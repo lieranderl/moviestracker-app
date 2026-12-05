@@ -33,6 +33,12 @@ func TestASeedpipesTorrentListIsShownAsCards(t *testing.T) {
 			t.Errorf("the seedpipe cards lack %q", want)
 		}
 	}
+	if !strings.Contains(body, "Remove from seedpipe") {
+		t.Error("the seedpipe cards do not name seedpipe")
+	}
+	if strings.Contains(body, `data-action="drop"`) {
+		t.Error("the seedpipe cards offer to drop a cache, which only TorrServer does")
+	}
 }
 
 func TestASeedpipeListIsBoundedLikeTorrServers(t *testing.T) {

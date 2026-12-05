@@ -745,3 +745,12 @@ test("a seedpipe file's link for VLC or a TV is one seedpipe signed", async () =
   expect(await client.tsFileLink(seedpipeServer, seedpipeHash, 2)).toBe(`${seedpipeServer}/stream/${seedpipeHash}/1/a.mkv?playback=9.1.cd`);
   expect(await client.tsFileLink(server, seedpipeHash, 2)).toBe(`${server}/stream?link=${seedpipeHash}&index=2&play`);
 });
+
+test("a seedpipe file whose link could not be signed plays when the user retries", async () => {
+  client.tsSaveEngine(seedpipeServer, "seedpipe");
+  const el = new EventTarget();
+  globalThis.fetch = mock(async () => new Response("", { status: 503 }));
+  expect(await client.tsPlayerLease(el, seedpipeServer, seedpipeHash, 1, "direct", 0)).toBeNull();
+  globalThis.fetch = mock(async () => new Response(JSON.stringify({ path: `/stream/${seedpipeHash}/0/a.mkv?playback=1.0.ab` })));
+  expect((await client.tsPlayerLease(el, seedpipeServer, seedpipeHash, 1, "direct", 0))?.stream).toBe(`${seedpipeServer}/stream/${seedpipeHash}/0/a.mkv?playback=1.0.ab`);
+});

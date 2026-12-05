@@ -29,7 +29,7 @@ const (
 // TorrServer (tsList), into #ts-torrents. The server itself never reaches
 // the TorrServer.
 func (a *app) handleTorrents(w http.ResponseWriter, r *http.Request) {
-	list, ok := a.readTorrents(w, r)
+	list, r, ok := a.readTorrents(w, r)
 	if !ok {
 		return
 	}
@@ -47,7 +47,7 @@ func (a *app) handleTorrents(w http.ResponseWriter, r *http.Request) {
 // handleRecentTorrents renders home's row of the torrents last added to the
 // TorrServer the browser listed.
 func (a *app) handleRecentTorrents(w http.ResponseWriter, r *http.Request) {
-	list, ok := a.readTorrents(w, r)
+	list, r, ok := a.readTorrents(w, r)
 	if !ok {
 		return
 	}
@@ -63,12 +63,13 @@ func (a *app) handleRecentTorrents(w http.ResponseWriter, r *http.Request) {
 }
 
 // readTorrents is the signed-in visitor's torrent list the browser posted,
-// within bounds; otherwise it answers the request and returns false. The
-// browser posts the list as the user's torrent server sends it.
-func (a *app) readTorrents(w http.ResponseWriter, r *http.Request) ([]torrents.Torrent, bool) {
+// within bounds, and r telling the views which engine listed it; otherwise
+// it answers the request and returns false. The browser posts the list as
+// the user's torrent server sends it.
+func (a *app) readTorrents(w http.ResponseWriter, r *http.Request) ([]torrents.Torrent, *http.Request, bool) {
 	if _, ok := a.currentUser(r); !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return nil, false
+		return nil, r, false
 	}
 	var list struct {
 		Engine   string          `json:"engine"`
@@ -78,11 +79,11 @@ func (a *app) readTorrents(w http.ResponseWriter, r *http.Request) ([]torrents.T
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
 		http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
-		return nil, false
+		return nil, r, false
 	}
 	if err != nil {
 		http.Error(w, "Bad Request", http.StatusBadRequest)
-		return nil, false
+		return nil, r, false
 	}
 	if len(list.Torrents) == 0 {
 		list.Torrents = json.RawMessage("[]")
@@ -91,12 +92,12 @@ func (a *app) readTorrents(w http.ResponseWriter, r *http.Request) ([]torrents.T
 	switch {
 	case errors.Is(err, errTooLarge):
 		http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
-		return nil, false
+		return nil, r, false
 	case err != nil:
 		http.Error(w, "Bad Request", http.StatusBadRequest)
-		return nil, false
+		return nil, r, false
 	}
-	return mapped, true
+	return mapped, r.WithContext(views.WithEngineKind(r.Context(), list.Engine)), true
 }
 
 // maxSSLStatus bounds a posted certificate status: a few names and paths.

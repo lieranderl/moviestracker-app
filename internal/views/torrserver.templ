@@ -576,7 +576,7 @@ templ torrentCard(links StreamLinks, t torrents.Torrent) {
 					>
 						@Icon("magnet", "size-4")
 					</button>
-					if !t.GettingInfo() {
+					if !t.GettingInfo() && torrServerInUse(ctx) {
 						<button
 							type="button"
 							data-action="drop"

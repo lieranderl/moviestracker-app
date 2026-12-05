@@ -1393,7 +1393,7 @@ func torrentCard(links StreamLinks, t torrents.Torrent) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if !t.GettingInfo() {
+		if !t.GettingInfo() && torrServerInUse(ctx) {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 86, "<button type=\"button\" data-action=\"drop\" data-hash=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
