@@ -5,6 +5,46 @@
 // data-on:ts-status="$tsStatus = evt.detail".
 //
 // A TorrServer's login stays in this browser (localStorage, by address).
+//
+// A server may be a seedpipe instead (store.EngineSeedpipe): which engine
+// each address is stays in this browser too, and its calls go to
+// seedpipe.js, which knows nothing of TorrServer. Dropping TorrServer later
+// leaves only those branches.
+
+import * as seedpipe from "./seedpipe.js";
+
+const engineKey = (url) => `mt-engine:${url}`;
+
+// engineOf is the engine of the server at url: "seedpipe", or "" for
+// TorrServer.
+const engineOf = (url) => {
+  try {
+    return localStorage.getItem(engineKey(url)) === "seedpipe" ? "seedpipe" : "";
+  } catch {
+    return "";
+  }
+};
+const isSeedpipe = (url) => Boolean(url) && engineOf(url) === "seedpipe";
+
+// tsSaveEngine keeps which engine the server at url is; the page writes it
+// wherever it learns the servers (the selector, a server just added).
+window.tsSaveEngine = (url, engine) => {
+  try {
+    if (engine === "seedpipe") localStorage.setItem(engineKey(url), engine);
+    else localStorage.removeItem(engineKey(url));
+  } catch {
+    // Storage blocked: the server is taken for a TorrServer.
+  }
+};
+
+// tsSaveEngines keeps the engines of the user's servers ({url: engine}).
+window.tsSaveEngines = (engines) => {
+  for (const [url, engine] of Object.entries(engines || {})) window.tsSaveEngine(url, engine);
+};
+
+// tsSaveToken keeps a seedpipe's token in this browser; an empty one
+// forgets it.
+window.tsSaveToken = (url, token) => seedpipe.saveToken(url, token);
 
 const loginKey = (url) => `mt-ts-login:${url}`;
 const timeoutMs = 6000;
@@ -28,8 +68,13 @@ window.tsSaveLogin = (url, user, pass) => {
   }
 };
 
-// tsForgetLogin forgets a TorrServer's login in this browser.
-window.tsForgetLogin = (url) => window.tsSaveLogin(url, "", "");
+// tsForgetLogin forgets a server's login (or token) and engine in this
+// browser.
+window.tsForgetLogin = (url) => {
+  window.tsSaveLogin(url, "", "");
+  seedpipe.saveToken(url, "");
+  window.tsSaveEngine(url, "");
+};
 
 // base64 encodes text as UTF-8, so logins beyond Latin-1 (Cyrillic) work;
 // btoa alone takes Latin-1 only.
@@ -124,6 +169,12 @@ window.tsCheck = async (el, url, event = "ts-status") => {
   await Promise.resolve();
   if (signal.aborted) return;
   tell(el, event, status({ checking: true }));
+  if (isSeedpipe(url)) {
+    const sp = await seedpipe.check(url, signal);
+    if (signal.aborted) return;
+    tell(el, event, sp.problem ? status({ problem: sp.problem, status: sp.status || 0 }) : status({ ok: true, version: sp.version, hlsKnown: true }));
+    return;
+  }
   const echo = await call(url, "echo", { signal });
   if (signal.aborted) return;
   if (echo.problem) {
@@ -148,16 +199,17 @@ window.tsList = async (el, url, force = false) => {
   const signal = begin(el);
   await Promise.resolve();
   if (signal.aborted) return;
-  const list = await call(url, "torrents", {
+  const engine = engineOf(url);
+  const list = engine === "seedpipe" ? await seedpipe.list(url, signal) : await call(url, "torrents", {
     init: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "list" }) },
     read: async (res) => { const value = await res.json(); return Array.isArray(value) ? value.map(withFiles) : value; },
     signal,
   });
   if (signal.aborted || list.problem || !Array.isArray(list.value)) return;
-  const key = `${url} ${JSON.stringify(list.value)}`;
+  const key = `${url} ${engine} ${JSON.stringify(list.value)}`;
   if (!force && shown.get(el) === key) return;
   shown.set(el, key);
-  tell(el, "ts-torrents", list.value);
+  tell(el, "ts-torrents", { engine, torrents: list.value });
 };
 
 // tsSSL reads the HTTPS certificate of the TorrServer at url (MatriX.146 or
@@ -170,7 +222,7 @@ window.tsSSL = async (el, url) => {
   const signal = begin(el);
   await Promise.resolve();
   if (signal.aborted) return;
-  const st = url ? await call(url, "ssl/status", { read: (res) => res.json(), signal }) : {};
+  const st = url && !isSeedpipe(url) ? await call(url, "ssl/status", { read: (res) => res.json(), signal }) : {};
   if (signal.aborted) return;
   showSSL(el, url, st.value?.enabled === true ? st.value : null);
 };
@@ -210,7 +262,7 @@ const sslChanges = {
 // ts-ssl-change on el with { busy, ok, problem, status, error, url }, and
 // ts-ssl with the certificate TorrServer serves afterwards (see showSSL).
 window.tsSSLChange = async (el, url, action, fields = {}) => {
-  const change = Object.hasOwn(sslChanges, action) && url ? sslChanges[action](fields) : undefined;
+  const change = Object.hasOwn(sslChanges, action) && url && !isSeedpipe(url) ? sslChanges[action](fields) : undefined;
   if (change === undefined) return;
   const report = (detail) => tell(el, "ts-ssl-change", { busy: "", ok: false, problem: "", status: 0, error: "", url, ...detail });
   if (change === null) {
@@ -231,7 +283,7 @@ window.tsSSLChange = async (el, url, action, fields = {}) => {
 // url, to trust it on a device; it needs this browser's login, so a plain
 // link cannot fetch it.
 window.tsSSLDownload = async (url) => {
-  if (!webAddress(url)) return;
+  if (!webAddress(url) || isSeedpipe(url)) return;
   const res = await call(url, "ssl/cert", { read: (r) => r.blob() });
   if (!res.value) return;
   const href = URL.createObjectURL(res.value);
@@ -248,9 +300,14 @@ window.tsSSLDownload = async (url) => {
 // localStorage): that one's list is already being read.
 window.tsTorrentAction = async (el, url, action, hash) => {
   if (!url || !["drop", "rem"].includes(action)) return;
-  await call(url, "torrents", {
-    init: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, hash }) },
-  });
+  if (isSeedpipe(url)) {
+    // seedpipe frees a torrent's cache itself: only removing applies.
+    if (action === "rem") await seedpipe.remove(url, hash);
+  } else {
+    await call(url, "torrents", {
+      init: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, hash }) },
+    });
+  }
   let picked = url;
   try {
     picked = localStorage.getItem("mt-ts-selected") ?? url;
@@ -322,13 +379,21 @@ window.tsAddTorrent = async (el, url, { link = "", title = "", poster = "", file
     }
     if (signal.aborted) return;
     if (!accepted.length) {
-      tell(el, "ts-added", { adding: false, ok: false, problem: "input", status: 0, added:0, refused, failed });
+      tell(el, "ts-added", { adding: false, ok: false, problem: "input", status: 0, added:0, refused, failed, engine: engineOf(url) });
       return;
     }
     if (accepted.length > 1) title = poster = "";
     let result = {}, addedCount = 0, failure = {};
+    const toSeedpipe = isSeedpipe(url);
     for (const job of accepted) {
       const {link,file}=job;
+      if (toSeedpipe) {
+        result = await seedpipe.add(url, { link, file, title, poster, mediaId, mediaType }, signal);
+        if (signal.aborted) return;
+        if (result.problem) { failed.push((job.file?.name || job.link).slice(0,512)); failure = result; }
+        else addedCount++;
+        continue;
+      }
       let path = "torrents";
       const metadata = Number.isSafeInteger(mediaId) && mediaId > 0 && ["movie", "tv"].includes(mediaType)
         ? { category: mediaType, data: JSON.stringify({ tmdb: { id: mediaId, type: mediaType } }) }
@@ -362,7 +427,7 @@ window.tsAddTorrent = async (el, url, { link = "", title = "", poster = "", file
       if (result.problem) { failed.push((job.file?.name || job.link).slice(0,512)); failure = result; }
       else addedCount++;
     }
-    tell(el, "ts-added", { adding: false, ok: addedCount > 0 && !refused.length && !failed.length, problem: failure.problem || (refused.length ? "input" : ""), status: failure.status || 0, added:addedCount, refused, failed });
+    tell(el, "ts-added", { adding: false, ok: addedCount > 0 && !refused.length && !failed.length, problem: failure.problem || (refused.length ? "input" : ""), status: failure.status || 0, added:addedCount, refused, failed, engine: engineOf(url) });
   } finally {
     if (adding.get(el) === signal) adding.delete(el);
   }
@@ -397,6 +462,18 @@ window.tsPlayerLoad = async (el, url, hash, index, kind, nonce) => {
   playerLoads.set(el, ctl);
   await Promise.resolve();
   if (ctl.signal.aborted) return;
+  const engine = engineOf(url);
+  if (engine === "seedpipe") {
+    let result = await seedpipe.torrent(url, hash, ctl.signal);
+    if (ctl.signal.aborted) return;
+    // seedpipe numbers files from 0, Moviestracker from 1.
+    if ((result.problem === "status" && result.status === 404) || (result.value?.files?.length && !result.value.files.some((f) => f.index === index - 1))) {
+      result = { problem: "missing", status: 404 };
+    }
+    playerMedia.set(el, { url, hash, index, probe: null });
+    tell(el, "ts-player", { engine, hash, index, kind, nonce, torrent: result.value || null, probe: null, ...playerProblem(result), probeProblem: "" });
+    return;
+  }
   let result = await getTorrent(url, hash, ctl.signal);
   if (ctl.signal.aborted) return;
   // TorrServer answered without the torrent, or listed the torrent's files
@@ -422,11 +499,13 @@ const viewedCall = (url, body, read) => call(url, "viewed", {
 
 window.tsViewedSet = (url, hash, index, seconds) => {
   if (!webAddress(url) || !hashOK(hash) || !Number.isSafeInteger(index) || index < 1 || !(seconds >= 0)) return Promise.resolve();
+  if (isSeedpipe(url)) return seedpipe.saveResume(url, hash, index, seconds);
   return viewedCall(url, { action: "set", hash, file_index: index, timecode: Math.floor(seconds) }, (res) => res.text());
 };
 
 window.tsTimecode = async (url, hash, index) => {
   if (!webAddress(url) || !hashOK(hash)) return 0;
+  if (isSeedpipe(url)) return Number.isSafeInteger(index) && index > 0 ? seedpipe.resumeAt(url, hash, index) : 0;
   const list = await viewedCall(url, { action: "list", hash }, (res) => res.json());
   const at = Array.isArray(list.value) ? list.value.find((v) => v?.file_index === index)?.timecode : 0;
   return Number.isFinite(at) && at > 0 ? Math.floor(at) : 0;
@@ -461,10 +540,33 @@ window.tsPlayerLease = async (el, url, hash, index, kind, audio) => {
   playerLeases.set(el,lease);
   await cleanup;
   if (playerLeases.get(el)!==lease) return null;
-  playerSessions.set(el,{key,url,hash,index,kind,audio});
+  const session={key,url,hash,index,kind,audio,engine:engineOf(url)};
+  playerSessions.set(el,session);
+  if (session.engine === "seedpipe") {
+    // A <video> cannot send the token: it plays a link seedpipe signed.
+    const link = await seedpipe.streamLink(url, hash, index);
+    if (playerSessions.get(el) !== session) return null;
+    if (!link.value) {
+      // Forget this lease, so a retry asks seedpipe again.
+      playerSessions.delete(el);
+      tell(el, "ts-player-stats", { engine: session.engine, hash, index, kind, audio, probe: null, master: "", torrent: null, ...playerProblem(link), heartbeatProblem: "", cacheSize: 0 });
+      return null;
+    }
+    return { direct: link.value, hls: "", file: `${hash}:${index}`, stream: link.value };
+  }
   const direct=new URL(`stream?link=${hash}&index=${index}&play`,`${url}/`).href;
   const hls=new URL(`gst/${hash}/master.m3u8?index=${index}&audio=${audio}`,`${url}/`).href;
   return {direct,hls,file:`${hash}:${index}`,stream:kind==="hls"?hls:direct};
+};
+
+// tsFileLink is a link to a torrent's file that VLC, a TV or a copied link
+// opens without this browser's login: a seedpipe signs one (it lives
+// seedpipe.linkSeconds); a TorrServer's is its plain stream address. ''
+// when there is none.
+window.tsFileLink = async (url, hash, index) => {
+  if (!webAddress(url) || !hashOK(hash) || !Number.isSafeInteger(index) || index < 1) return "";
+  if (isSeedpipe(url)) return (await seedpipe.streamLink(url, hash, index)).value || "";
+  return new URL(`stream?link=${hash}&index=${index}&play`, `${url}/`).href;
 };
 
 window.tsPlayerTick = async (el) => {
@@ -473,6 +575,12 @@ window.tsPlayerTick = async (el) => {
   const ctl=new AbortController();
   session.tick=ctl;
   try {
+    if (session.engine === "seedpipe") {
+      const torrent = await seedpipe.torrent(session.url, session.hash, ctl.signal);
+      if (ctl.signal.aborted || playerSessions.get(el) !== session) return;
+      tell(el, "ts-player-stats", { engine: session.engine, hash: session.hash, index: session.index, kind: session.kind, audio: session.audio, probe: null, master: "", torrent: torrent.value || null, ...playerProblem(torrent), heartbeatProblem: "", cacheSize: 0 });
+      return;
+    }
     const torrent=await getTorrent(session.url,session.hash,ctl.signal);
     if (session.cacheSize === undefined && !ctl.signal.aborted) {
       const settings = await settingsGet(session.url,"streaming",ctl.signal);
@@ -506,9 +614,10 @@ window.tsPlayerFiles = async (el, url, hash) => {
   const ctl = new AbortController();
   playerFileLoads.set(el, ctl);
   const signal = ctl.signal;
-  const result=await getTorrent(url,hash,signal);
+  const engine = engineOf(url);
+  const result = engine === "seedpipe" ? await seedpipe.torrent(url, hash, signal) : await getTorrent(url,hash,signal);
   if (signal.aborted) return;
-  tell(el,"ts-files",{url,hash,index:1,kind:"direct",torrent:result.value || null,...playerProblem(result)});
+  tell(el,"ts-files",{engine,url,hash,index:1,kind:"direct",torrent:result.value || null,...playerProblem(result)});
 };
 
 // Settings requests have their own lifetime, independent of list polling.
@@ -538,7 +647,7 @@ let settingsNonce = 0;
 window.tsSettingsRead = async (el, url, section, keys, nonce = ++settingsNonce) => {
   const signal = settingsBegin(el);
   await Promise.resolve();
-  if (!url || signal.aborted) return;
+  if (!url || isSeedpipe(url) || signal.aborted) return;
   tell(el, "ts-settings-loading", {url,section,nonce});
   const result = await settingsGet(url, section, signal);
   if (signal.aborted) return;
@@ -551,7 +660,7 @@ window.tsSettingsRead = async (el, url, section, keys, nonce = ++settingsNonce) 
 window.tsSettingsWrite = async (el, url, section, changes, nonce) => {
   const signal = settingsBegin(el);
   await Promise.resolve();
-  if (!url || signal.aborted) return;
+  if (!url || isSeedpipe(url) || signal.aborted) return;
   const report = (fields) => tell(el, "ts-settings-saved", {url, nonce, busy:false, ok:false, problem:"", status:0, ...fields});
   report({busy:true});
   const current = await settingsGet(url, section, signal);
@@ -575,7 +684,7 @@ window.tsProbe = async (el,url,hash,index) => {
   probeLoads.get(el)?.abort();
   const ctl = new AbortController(); probeLoads.set(el,ctl);
   await Promise.resolve();
-  if (ctl.signal.aborted || !webAddress(url) || !hashOK(hash) || !Number.isSafeInteger(index) || index < 1) return;
+  if (ctl.signal.aborted || !webAddress(url) || isSeedpipe(url) || !hashOK(hash) || !Number.isSafeInteger(index) || index < 1) return;
   tell(el,"ts-probe-loading",{});
   const result = await call(url,`gst/${hash}/probe?index=${index}`,{signal:ctl.signal,read:res=>res.json(),timeout:30000});
   if (!ctl.signal.aborted) tell(el,"ts-probe",{url,hash,index,probe:result.value || null,...playerProblem(result)});
@@ -586,11 +695,19 @@ window.tsProbeCancel = el => probeLoads.get(el)?.abort();
 // direct TorrServer URLs rather than the local app's signed proxy URLs.
 window.tsDownloadPlaylist = async (el,url,hash,kind) => {
   if (!webAddress(url) || !hashOK(hash) || !["direct","hls"].includes(kind)) return;
-  const result = await getTorrent(url,hash);
-  if (!result.value) return;
-  const response = await fetch("/api/ts/playlist",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,kind,torrent:result.value})});
-  if (!response.ok) return;
-  const blob = await response.blob();
+  let blob;
+  if (isSeedpipe(url)) {
+    // seedpipe signs its own playlist's links, so it is saved as it sends it.
+    const list = await seedpipe.playlist(url, hash);
+    if (typeof list.value !== "string") return;
+    blob = new Blob([list.value], { type: "audio/x-mpegurl" });
+  } else {
+    const result = await getTorrent(url,hash);
+    if (!result.value) return;
+    const response = await fetch("/api/ts/playlist",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,kind,torrent:result.value})});
+    if (!response.ok) return;
+    blob = await response.blob();
+  }
   const href = URL.createObjectURL(blob);
   const anchor = document.createElement("a"); anchor.href = href; anchor.download = `${hash}-${kind}.m3u8`;
   anchor.click(); URL.revokeObjectURL(href);

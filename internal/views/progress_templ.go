@@ -41,7 +41,7 @@ func clockTime(d time.Duration) string {
 func progressSave(browser bool) string {
 	report := "@post('/api/progress', {payload: {hash: $activeHash, index: +$activeFileIndex, position: $_time, duration: $_dur}})"
 	if browser {
-		report = "(tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time), @post('/api/progress', {payload: {hash: $activeHash, index: +$activeFileIndex, position: $_time, duration: $_dur, torrent: $_progressTorrent}}))"
+		report = "(tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time), @post('/api/progress', {payload: {hash: $activeHash, index: +$activeFileIndex, position: $_time, duration: $_dur, engine: $_progressEngine, torrent: $_progressTorrent}}))"
 	}
 	// Nothing is saved in a file's first minute, nor while its resume offer
 	// is unanswered: playing its start must not overwrite where the user

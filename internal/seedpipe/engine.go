@@ -254,10 +254,7 @@ func (e *Engine) cachedFiles(ctx context.Context, c *client, hash string) ([]tor
 	if err != nil {
 		return nil, err
 	}
-	files = make([]torrents.File, 0, len(raw))
-	for _, f := range raw {
-		files = append(files, torrents.File{Number: f.Index + 1, Path: strings.Join(f.Path, "/"), Size: f.Bytes})
-	}
+	files = toFiles(raw)
 	if len(files) > 0 && e.c.Load() == c {
 		e.mu.Lock()
 		e.files[hash] = files
@@ -274,6 +271,39 @@ func (e *Engine) rawFiles(ctx context.Context, c *client, hash string) ([]file, 
 
 // toTorrent maps a summary. seedpipe's "loaded" means awake in memory: an
 // asleep torrent still has its metadata, and file_count says whether it does.
+// toFiles maps seedpipe's files, numbered from 0, to Moviestracker's,
+// numbered from 1.
+func toFiles(raw []file) []torrents.File {
+	files := make([]torrents.File, 0, len(raw))
+	for _, f := range raw {
+		files = append(files, torrents.File{Number: f.Index + 1, Path: strings.Join(f.Path, "/"), Size: f.Bytes})
+	}
+	return files
+}
+
+// Listed is a torrent as a browser read it from seedpipe for the web app:
+// its summary (GET /api/v1/torrents) and, once read, its files (GET
+// /api/v1/torrents/{ih}/files). A magnet still resolving is just its
+// info_hash.
+type Listed struct {
+	summary
+	Files []file `json:"files,omitempty"`
+}
+
+// FromBrowser maps torrents a browser read from seedpipe, as the engine
+// maps its own reads.
+func FromBrowser(list []Listed) []torrents.Torrent {
+	out := make([]torrents.Torrent, 0, len(list))
+	for _, l := range list {
+		t := toTorrent(l.summary)
+		if len(l.Files) > 0 {
+			t.Files = toFiles(l.Files)
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
 func toTorrent(s summary) torrents.Torrent {
 	state := torrents.StateActive
 	switch {

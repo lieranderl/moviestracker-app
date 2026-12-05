@@ -16,6 +16,22 @@ func torrServerURLs(servers []store.TorrServer) string {
 	return string(data)
 }
 
+// ServerEngines are the servers' engines by address: store.EngineSeedpipe,
+// or empty for TorrServer. The browser keeps them (tsSaveEngines) to talk to
+// each server as what it is.
+func ServerEngines(servers []store.TorrServer) map[string]string {
+	engines := make(map[string]string, len(servers))
+	for _, s := range servers {
+		engines[s.URL] = s.Engine
+	}
+	return engines
+}
+
+func serverEnginesJSON(servers []store.TorrServer) string {
+	data, _ := json.Marshal(ServerEngines(servers))
+	return string(data)
+}
+
 // torrServerNames are the servers' names by address.
 func torrServerNames(servers []store.TorrServer) string {
 	names := make(map[string]string, len(servers))
@@ -34,9 +50,10 @@ templ WebSourceSelector(servers []store.TorrServer) {
 	<div id="ts-source-selector" class="flex flex-wrap items-center gap-2"
 		data-server-addresses={ torrServerURLs(servers) }
 		data-server-names={ torrServerNames(servers) }
+		data-server-engines={ serverEnginesJSON(servers) }
 		data-first-server={ first }
 		data-effect="$_tsSelectedName = JSON.parse(el.dataset.serverNames)[$tsSelected] || ''"
-		data-init="if (!JSON.parse(el.dataset.serverAddresses).includes($tsSelected)) { $tsSelected = el.dataset.firstServer }; $tsSelectorReady = true"
+		data-init="tsSaveEngines(JSON.parse(el.dataset.serverEngines)); if (!JSON.parse(el.dataset.serverAddresses).includes($tsSelected)) { $tsSelected = el.dataset.firstServer }; $tsSelectorReady = true"
 	>
 		if len(servers) > 0 {
 			<select class="select select-sm w-full sm:w-auto" aria-label={ tr(ctx, "Send releases to") } data-bind:ts-selected>
@@ -61,7 +78,13 @@ templ webSourceProblems() {
 		<span>{ tr(ctx, "That is not a magnet link.") }</span>
 	</div>
 	for _, p := range tsProblems {
-		<div role="alert" class="alert alert-warning alert-soft text-sm" data-show={ fmt.Sprintf("$_tsAddResult.problem === %q", p.Problem) }>
+		<div role="alert" class="alert alert-warning alert-soft text-sm" data-show={ fmt.Sprintf("$_tsAddResult.problem === %q && $_tsAddResult.engine !== 'seedpipe'", p.Problem) }>
+			@Icon("triangle-alert", "size-4")
+			<span>{ tr(ctx, p.Message) }</span>
+		</div>
+	}
+	for _, p := range seedpipeProblems {
+		<div role="alert" class="alert alert-warning alert-soft text-sm" data-show={ fmt.Sprintf("$_tsAddResult.problem === %q && $_tsAddResult.engine === 'seedpipe'", p.Problem) }>
 			@Icon("triangle-alert", "size-4")
 			<span>{ tr(ctx, p.Message) }</span>
 		</div>

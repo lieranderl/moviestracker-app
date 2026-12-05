@@ -224,3 +224,32 @@ func TestATorrServerNeedsAnHTTPAddress(t *testing.T) {
 		}
 	})
 }
+
+func TestATorrentServerKeepsWhichEngineItIs(t *testing.T) {
+	eachStore(t, func(t *testing.T, s store.Store, uid string, clock *time.Time) {
+		ctx := context.Background()
+		home, err := s.SaveTorrServer(ctx, uid, store.TorrServer{Name: "Home", URL: "http://localhost:8090"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		*clock = clock.Add(time.Minute)
+		pipe, err := s.SaveTorrServer(ctx, uid, store.TorrServer{Name: "Pipe", URL: "https://nas.example:7373", Engine: store.EngineSeedpipe})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pipe.Name = "seedpipe NAS"
+		if _, err := s.SaveTorrServer(ctx, uid, pipe); err != nil {
+			t.Fatal(err)
+		}
+		list, err := s.TorrServers(ctx, uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list) != 2 || list[0].ID != home.ID || list[0].Engine != "" || list[1].Engine != store.EngineSeedpipe || list[1].Name != "seedpipe NAS" {
+			t.Fatalf("TorrServers() = %+v, want TorrServer Home, then seedpipe NAS", list)
+		}
+		if _, err := s.SaveTorrServer(ctx, uid, store.TorrServer{Name: "x", URL: "http://localhost:1", Engine: "qbittorrent"}); err == nil {
+			t.Error("an unknown engine was kept")
+		}
+	})
+}

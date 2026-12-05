@@ -21,14 +21,16 @@ import (
 
 var playerHash = regexp.MustCompile(`^[a-fA-F0-9]{40}$`)
 
-// playerData is what the browser relays: the torrent as its TorrServer
-// sends it (Torrent), and as Moviestracker shows it (torrent).
+// playerData is what the browser relays: the torrent as the user's torrent
+// server sends it (Torrent, from Engine), and as Moviestracker shows it
+// (torrent).
 type playerData struct {
+	Engine    string                  `json:"engine"`
 	Hash      string                  `json:"hash"`
 	Index     int                     `json:"index"`
 	Kind      string                  `json:"kind"`
 	Nonce     int                     `json:"nonce"`
-	Torrent   *torrserver.Torrent     `json:"torrent"`
+	Torrent   json.RawMessage         `json:"torrent"`
 	Probe     *torrserver.ProbeResult `json:"probe"`
 	Audio     int                     `json:"audio"`
 	Master    string                  `json:"master"`
@@ -48,15 +50,23 @@ func (a *app) readPlayer(w http.ResponseWriter, r *http.Request) (playerData, bo
 		http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
 		return data, false
 	}
-	if err != nil || !playerHash.MatchString(data.Hash) || data.Torrent == nil || data.Torrent.Hash != data.Hash || data.Index < 1 || data.Audio < 0 || (data.Kind != "direct" && data.Kind != "hls") {
+	if err != nil || !playerHash.MatchString(data.Hash) || data.Index < 1 || data.Audio < 0 || (data.Kind != "direct" && data.Kind != "hls") {
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return data, false
 	}
-	if len(data.Master) > 65536 || len(data.Torrent.FileStats) > maxFilesPerTorrent || (data.Probe != nil && len(data.Probe.Tracks) > 256) {
+	if len(data.Master) > 65536 || (data.Probe != nil && len(data.Probe.Tracks) > 256) {
 		http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
 		return data, false
 	}
-	t := torrserver.ToTorrent(*data.Torrent)
+	t, err := relayedTorrent(data.Engine, data.Torrent)
+	switch {
+	case errors.Is(err, errTooLarge):
+		http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
+		return data, false
+	case err != nil || t.Hash != data.Hash:
+		http.Error(w, "Bad Request", http.StatusBadRequest)
+		return data, false
+	}
 	data.torrent = &t
 	w.Header().Set("Cache-Control", "no-store")
 	return data, true
@@ -69,6 +79,7 @@ func (a *app) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	r = r.WithContext(views.WithEngineKind(r.Context(), data.Engine))
 	sse := datastar.NewSSE(w, r)
 	var audio, subs []torrserver.ProbeTrack
 	if data.Probe != nil {
@@ -109,6 +120,7 @@ func (a *app) handlePlayerStats(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	r = r.WithContext(views.WithEngineKind(r.Context(), data.Engine))
 	sse := datastar.NewSSE(w, r)
 	if err := sse.PatchElementTempl(playerMediaInfo(data)); err != nil {
 		slog.Warn("patching media info failed", "error", err)
@@ -124,6 +136,7 @@ func (a *app) handlePlayerFiles(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	r = r.WithContext(views.WithEngineKind(r.Context(), data.Engine))
 	if err := datastar.NewSSE(w, r).PatchElementTempl(views.WebTorrent(data.torrent, a.titles.pagesOf([]torrents.Torrent{*data.torrent}))); err != nil {
 		slog.Warn("patching torrent files failed", "error", err)
 	}

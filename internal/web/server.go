@@ -149,6 +149,7 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /api/ts/settings", a.handleBrowserSettings)
 	mux.HandleFunc("POST /api/ts/settings/validate", a.handleValidateBrowserSettings)
 	a.progress = handlers.NewProgress(a.cfg.Store, a.userID, nil)
+	a.progress.ReadRelayedWith(relayedTorrent)
 	a.progress.Register(mux)
 	handlers.NewCompletion(a.cfg.Store, a.cfg.Store, a.cfg.Store, a.userID).Register(mux)
 	a.catalog.ShowProgress(a.progress)
@@ -293,7 +294,7 @@ var recentTorrents = templ.OrderedAttributes{
 	{Key: "data-signals:_ts-recent-matching", Value: "false"},
 	{Key: "data-effect", Value: "$_tsRecentUrl && tsList(el, $_tsRecentUrl)"},
 	{Key: "data-on-interval__duration.3s", Value: "$_tsRecentUrl && $_tsRecentMatching && tsList(el, $_tsRecentUrl, true)"},
-	{Key: "data-on:ts-torrents", Value: "@post('/api/ts/recent', {payload: {torrents: evt.detail}})"},
+	{Key: "data-on:ts-torrents", Value: "@post('/api/ts/recent', {payload: evt.detail})"},
 }
 
 // webSite marks every page as the web app's, served at baseURL, so shared

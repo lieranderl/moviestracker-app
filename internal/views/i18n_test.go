@@ -73,7 +73,7 @@ func tableTexts() []string {
 	for _, l := range append(appLinks, cloudLinks...) {
 		out = append(out, l.Label)
 	}
-	for _, p := range tsProblems {
+	for _, p := range append(tsProblems, seedpipeProblems...) {
 		out = append(out, p.Message)
 	}
 	for _, l := range cloudBrowseLists {

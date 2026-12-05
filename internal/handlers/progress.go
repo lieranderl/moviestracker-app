@@ -15,7 +15,6 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/store"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 	"github.com/starfederation/datastar-go/datastar"
 )
@@ -36,6 +35,9 @@ type Progress struct {
 	// torrent finds a torrent in the engine in use; nil when the browser
 	// relays it with each report (the web app).
 	torrent func(ctx context.Context, hash string) (torrents.Torrent, bool)
+	// relayed reads a torrent the browser relays as its engine lists it;
+	// nil refuses relayed torrents.
+	relayed func(engine string, raw json.RawMessage) (torrents.Torrent, error)
 	// timecodes is the engine in use, which may keep a position per file
 	// for its other players; nil when the browser talks to it (the web app).
 	timecodes func() Timecodes
@@ -64,6 +66,12 @@ type Timecodes interface {
 // MirrorTo keeps the engine in use told where users stop, and resumes
 // files only it saw played from its timecode.
 func (p *Progress) MirrorTo(timecodes func() Timecodes) { p.timecodes = timecodes }
+
+// ReadRelayedWith reads the torrent each report carries, as the engine the
+// browser read it from (engine) lists it, with read: the web app's.
+func (p *Progress) ReadRelayedWith(read func(engine string, raw json.RawMessage) (torrents.Torrent, error)) {
+	p.relayed = read
+}
 
 // NewProgress keeps progress in s for the users user names. torrent, when
 // set, looks up the torrent a report names; when nil, reports carry it.
@@ -262,11 +270,12 @@ func (p *Progress) handleSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var data struct {
-		Hash     string              `json:"hash"`
-		Index    int                 `json:"index"`
-		Position float64             `json:"position"`
-		Duration float64             `json:"duration"`
-		Torrent  *torrserver.Torrent `json:"torrent"`
+		Hash     string          `json:"hash"`
+		Index    int             `json:"index"`
+		Position float64         `json:"position"`
+		Duration float64         `json:"duration"`
+		Engine   string          `json:"engine"`
+		Torrent  json.RawMessage `json:"torrent"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*maxRequestBodyBytes)).Decode(&data)
 	var tooBig *http.MaxBytesError
@@ -281,11 +290,12 @@ func (p *Progress) handleSave(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
 	defer cancel()
-	// The web app's browser relays the torrent as its TorrServer lists it.
+	// The web app's browser relays the torrent as its engine lists it.
 	var torrent *torrents.Torrent
-	if data.Torrent != nil {
-		t := torrserver.ToTorrent(*data.Torrent)
-		torrent = &t
+	if len(data.Torrent) > 0 && string(data.Torrent) != "null" && p.relayed != nil {
+		if t, err := p.relayed(data.Engine, data.Torrent); err == nil {
+			torrent = &t
+		}
 	}
 	if p.torrent != nil {
 		t, found := p.torrent(ctx, data.Hash)
