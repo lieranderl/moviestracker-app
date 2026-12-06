@@ -107,7 +107,7 @@ func (m *EpisodeMappings) load(r *http.Request, uid string, v views.EpisodeMappi
 		file, fileOK := torrent.File(v.Context.Index)
 		fileOK = fileOK && file.Path == v.Context.File
 		if !found || !strings.EqualFold(torrent.Hash, v.Context.Hash) || !torrent.TMDB.Valid() || torrent.TMDB.Kind != "tv" || torrent.TMDB.ID != v.Context.TMDBID || !fileOK {
-			v.Problem = i18n.T(r.Context(), "File details are unavailable. Refresh TorrServer and try again.")
+			v.Problem = i18n.T(r.Context(), "File details are unavailable. Refresh the torrent list and try again.")
 			v.Blocked = true
 			return v
 		}

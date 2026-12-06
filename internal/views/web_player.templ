@@ -73,7 +73,7 @@ templ webPlayerProblems() {
 		@missingFileAlert("", "/search", nil, templ.Attributes{"data-attr:href": "$_resumeHref"})
 	</div>
 	<div class="alert alert-warning alert-soft mt-3" role="alert" data-show="($_tsPlayerProblem && $_tsPlayerProblem !== 'missing') || $_tsProbeProblem">
-		<span>{ tr(ctx,"TorrServer could not load playback information. Check the connection or login, then retry.") }</span>
+		<span>{ tr(ctx,"The torrent server could not load playback information. Check the connection or login, then retry.") }</span>
 		<button class="btn btn-sm" type="button" data-on:click={ webStartPlay() }>{ tr(ctx,"Retry") }</button>
 	</div>
 	<span class="loading loading-spinner loading-sm mt-3" data-show="$audioTrack < 0 && !$_tsPlayerProblem"></span>

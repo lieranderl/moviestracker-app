@@ -164,7 +164,7 @@ func (a *app) handleBrowserProbe(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	component := views.TorrServerProbeFragment(data.Probe)
 	if data.Probe == nil {
-		component = views.TorrServerProbeError(i18n.T(r.Context(), "TorrServer could not load playback information. Check the connection or login, then retry."))
+		component = views.TorrServerProbeError(i18n.T(r.Context(), "The torrent server could not load playback information. Check the connection or login, then retry."))
 	}
 	if err := datastar.NewSSE(w, r).PatchElementTempl(component); err != nil {
 		slog.Warn("patching media analysis failed", "error", err)

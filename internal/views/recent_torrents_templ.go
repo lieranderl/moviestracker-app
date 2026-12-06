@@ -111,11 +111,11 @@ func RecentTorrents(list []torrents.Torrent, page func(hash string) string) temp
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = rowTitle("", "server", true, tr(ctx, "Recently added to TorrServer")).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = rowTitle("", "server", true, tr(ctx, "Recently added torrents")).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = rowLink("/torrents", tr(ctx, "Open TorrServer"), "").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = rowLink("/torrents", tr(ctx, "All torrents"), "").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

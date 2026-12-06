@@ -136,9 +136,9 @@ func AccountPage(user *auth.User) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var8 string
-			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "A JSON file of everything kept for your account: favourites, watch marks, where you stopped watching, release alerts, lists, ratings and notes, release filters, TorrServers and your language."))
+			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "A JSON file of everything kept for your account: favourites, watch marks, where you stopped watching, release alerts, lists, ratings and notes, release filters, torrent servers and your language."))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_account.templ`, Line: 37, Col: 229}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_account.templ`, Line: 37, Col: 233}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 			if templ_7745c5c3_Err != nil {

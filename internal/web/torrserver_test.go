@@ -69,7 +69,7 @@ func TestAUserCanAddALinkOrTorrentFileFromTheBrowser(t *testing.T) {
 		`id="torr-add-form"`, `name="addLinks"`, `name="addFiles"`, `multiple`, `name="addTitle"`,
 		`data-on:submit="tsAddTorrent(`, `data-on:ts-added=`, `tsResetAdd(el, $tsSelected)`,
 		`tsList($_list, $tsSelected, true)`,
-		"One per line", "Up to 20", "Custom title", "Add to TorrServer", `id="torr-alert-container"`,
+		"One per line", "Up to 20", "Custom title", "Add to torrent server", `id="torr-alert-container"`,
 	} {
 		if !strings.Contains(page.Body.String(), want) {
 			t.Errorf("the browser add form lacks %q", want)

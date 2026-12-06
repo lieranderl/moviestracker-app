@@ -21,11 +21,11 @@ type signInStep struct{ Title, Body string }
 var signInSteps = []signInStep{
 	{Title: "Browse what is trending", Body: "Movies and series from TMDB, with IMDb ratings."},
 	{Title: "Get its sources", Body: "Torrent releases from JacRed, with their quality, size and seeders."},
-	{Title: "Add one to your TorrServer", Body: "Then watch it from your TorrServer."},
+	{Title: "Add one to your torrent server", Body: "TorrServer or seedpipe: then watch it in your browser."},
 }
 
 // homeDescription is the web app's summary in search results.
-const homeDescription = "Browse trending movies and series, find their torrent releases with quality, size and seeders, and watch them on your own TorrServer."
+const homeDescription = "Browse trending movies and series, find their torrent releases with quality, size and seeders, and watch them on your own TorrServer or seedpipe."
 
 // webAppLD describes the web app to search engines (schema.org).
 func webAppLD(ctx context.Context) map[string]any {
@@ -184,9 +184,9 @@ func WebSignIn(posters []tmdb.MediaItem) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var8 string
-			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Find a film and its sources. Watch it on your own TorrServer."))
+			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Find a film and its sources. Watch it on your own server."))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_signin.templ`, Line: 52, Col: 152}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_signin.templ`, Line: 52, Col: 148}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 			if templ_7745c5c3_Err != nil {
@@ -309,7 +309,7 @@ func WebSignIn(posters []tmdb.MediaItem) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = layoutWithMeta(PageMeta{Title: tr(ctx, "Find movies and series, watch them on your TorrServer"), Description: tr(ctx, homeDescription), Path: "/"}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = layoutWithMeta(PageMeta{Title: tr(ctx, "Find movies and series, watch them on your own server"), Description: tr(ctx, homeDescription), Path: "/"}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

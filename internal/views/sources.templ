@@ -89,9 +89,9 @@ templ SourcesPage(user *auth.User, v SourcesView) {
 				<div>
 					<p class="font-semibold">{ tr(ctx, "Your account is ready.") }</p>
 					if v.TMDBShared {
-						<p class="text-sm">{ tr(ctx, "Search already works with Moviestracker's shared TMDB key. Check JacRed and choose where TorrServer runs; you can change all of this later under Settings.") }</p>
+						<p class="text-sm">{ tr(ctx, "Search already works with Moviestracker's shared TMDB key. Check JacRed and choose your torrent engine; you can change all of this later under Settings.") }</p>
 					} else {
-						<p class="text-sm">{ tr(ctx, "Add a TMDB key, check JacRed and choose where TorrServer runs. You can change all of this later under Settings.") }</p>
+						<p class="text-sm">{ tr(ctx, "Add a TMDB key, check JacRed and choose your torrent engine. You can change all of this later under Settings.") }</p>
 					}
 				</div>
 				<a href="/movies" class="btn btn-sm btn-primary">{ tr(ctx, "Continue") }</a>

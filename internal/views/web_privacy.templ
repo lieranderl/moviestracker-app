@@ -54,13 +54,13 @@ templ WebPrivacy() {
 						<li>{ tr(ctx, "the titles you hid from recommendations or asked for more like;") }</li>
 						<li>{ tr(ctx, "your saved discovery filters and their names;") }</li>
 						<li>{ tr(ctx, "your release filters: sorting, qualities, HDR and hiding recordings;") }</li>
-						<li>{ tr(ctx, "the names and addresses of the TorrServers you add;") }</li>
+						<li>{ tr(ctx, "the names and addresses of the torrent servers (TorrServer or seedpipe) you add;") }</li>
 						<li>{ tr(ctx, "the interface language you picked.") }</li>
 					</ul>
 				}
 				@privacySection(tr(ctx, "What stays in your browser")) {
-					<p>{ tr(ctx, "Your browser talks to your TorrServer directly; our server never connects to it. TorrServer usernames and passwords stay in your browser and are never sent to us.") }</p>
-					<p>{ tr(ctx, "Your browser also keeps the TorrServer you last picked, your theme and your subtitle and audio languages in its local storage. When a page shows your TorrServer's torrents or settings, your browser sends them to us only to draw that page; we do not keep them.") }</p>
+					<p>{ tr(ctx, "Your browser talks to your torrent server directly; our server never connects to it. Its username, password or token stays in your browser and is never sent to us.") }</p>
+					<p>{ tr(ctx, "Your browser also keeps the torrent server you last picked, your theme and your subtitle and audio languages in its local storage. When a page shows your torrent server's torrents or settings, your browser sends them to us only to draw that page; we do not keep them.") }</p>
 				}
 				@privacySection(tr(ctx, "Cookies")) {
 					<p>{ tr(ctx, "We use only the cookies the app needs to work. There are no advertising or analytics cookies and no trackers.") }</p>
@@ -94,7 +94,7 @@ templ WebPrivacy() {
 					</ul>
 				}
 				@privacySection(tr(ctx, "Your choices")) {
-					<p>{ tr(ctx, "You can remove favourites, watch marks, lists, ratings, notes and TorrServers and change your release filters and language in the app at any time, and stop sharing a list. Signing out deletes your session cookie.") }</p>
+					<p>{ tr(ctx, "You can remove favourites, watch marks, lists, ratings, notes and torrent servers and change your release filters and language in the app at any time, and stop sharing a list. Signing out deletes your session cookie.") }</p>
 					<p>
 						{ tr(ctx, "On the Your data page you can download everything we keep for your account, or delete your account with all of it at once.") }
 						<a href={ templ.SafeURL(AccountPath) } class="link link-primary">{ tr(ctx, "Your data") }</a>

@@ -88,7 +88,7 @@ func (a *app) handleAddTorrServer(w http.ResponseWriter, r *http.Request) {
 	sse := datastar.NewSSE(w, r)
 	saved, err := a.cfg.Store.SaveTorrServer(ctx, user.ID, store.TorrServer{Name: form.Name, URL: form.URL, Engine: form.Engine})
 	if err != nil {
-		msg := i18n.T(r.Context(), "Enter TorrServer's web address, such as http://localhost:8090 or https://nas.example:8091.")
+		msg := i18n.T(r.Context(), "Enter the server's web address, such as http://localhost:8090 or https://nas.example:8091.")
 		if err := sse.MarshalAndPatchSignals(map[string]string{"tsFormError": msg}); err != nil {
 			slog.Warn("patching the TorrServer form failed", "error", err)
 		}
@@ -127,7 +127,7 @@ func (a *app) handleRemoveTorrServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Warn("removing a TorrServer failed", "error", handlers.LogError(err))
-		http.Error(w, i18n.T(r.Context(), "The TorrServer could not be removed. Please try again."), http.StatusServiceUnavailable)
+		http.Error(w, i18n.T(r.Context(), "The server could not be removed. Please try again."), http.StatusServiceUnavailable)
 		return
 	}
 	signals := map[string]string{}

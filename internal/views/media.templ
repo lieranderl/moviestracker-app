@@ -474,7 +474,7 @@ templ sourcesSection(mediaType string, item tmdb.MediaItem, seasons []tmdb.Seaso
 			data-on:ts-added={ "$sending = evt.detail.adding; $_tsAddResult = evt.detail; if (evt.detail.ok) { $toastError = false; $toast = evt.detail.engine === 'seedpipe' ? " + trJS(ctx, "Added to seedpipe") + " : " + trJS(ctx, "Added to TorrServer") + " }" }
 		}
 	>
-		@sectionHeading(tr(ctx, "Sources"), tr(ctx, "Torrent releases found by JacRed. Send one to your TorrServer to watch.")) {
+		@sectionHeading(tr(ctx, "Sources"), tr(ctx, "Torrent releases found by JacRed. Send one to your torrent server to watch.")) {
 			if siteOf(ctx).Cloud {
 				<div id="ts-source-selector" data-init="@get('/api/ts/selector', {filterSignals: {include: /^$/}})"></div>
 			} else {
@@ -979,8 +979,8 @@ templ torrentRow(gen string, i int, r jacred.Result) {
 				} else {
 					data-attr:disabled="$sending"
 				}
-				title={ tr(ctx, "Send to TorrServer") }
-				aria-label={ tr(ctx, "Send to TorrServer") }
+				title={ tr(ctx, "Send to torrent server") }
+				aria-label={ tr(ctx, "Send to torrent server") }
 				if siteOf(ctx).Cloud {
 					data-attr:title={ sendLabel(ctx) }
 					data-attr:aria-label={ sendLabel(ctx) }
@@ -988,7 +988,7 @@ templ torrentRow(gen string, i int, r jacred.Result) {
 			>
 				@Icon("send", "size-4 shrink-0")
 				if siteOf(ctx).Cloud {
-					<span class="truncate max-w-32" data-text={ "$_tsSelectedName ? " + sendLabel(ctx) + " : 'TorrServer'" }>TorrServer</span>
+					<span class="truncate max-w-32" data-text={ "$_tsSelectedName ? " + sendLabel(ctx) + " : " + trJS(ctx, "Send") }>{ tr(ctx, "Send") }</span>
 				} else {
 					<span>{ engineName(ctx) }</span>
 				}
@@ -1034,7 +1034,7 @@ templ TorrActivityStats(t *torrents.Torrent) {
 		if t == nil {
 			<span class="inline-flex items-center gap-2">
 				<span class="loading loading-spinner loading-xs"></span>
-				{ tr(ctx, "Waiting for TorrServer…") }
+				{ tr(ctx, "Waiting for the torrent server…") }
 			</span>
 		} else {
 			<span class={ "badge badge-sm", t.StatusBadgeClass() }>{ tr(ctx, t.StatusLabel()) }</span>

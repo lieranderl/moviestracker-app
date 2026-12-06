@@ -14,7 +14,7 @@ import (
 
 func TestTheSignInPageExplainsHowMoviestrackerWorks(t *testing.T) {
 	body := get(t, web.New(web.Config{}), "/").Body.String()
-	for _, step := range []string{"Browse what is trending", "Get its sources", "Add one to your TorrServer"} {
+	for _, step := range []string{"Browse what is trending", "Get its sources", "Add one to your torrent server"} {
 		if !strings.Contains(body, step) {
 			t.Errorf("sign-in page lacks the step %q", step)
 		}

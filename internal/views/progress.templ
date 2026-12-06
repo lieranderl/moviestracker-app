@@ -239,9 +239,9 @@ templ missingFileAlert(title, href string, attrs, linkAttrs templ.Attributes) {
 		@Icon("file-question", "size-5")
 		<span>
 			if title != "" {
-				{ trf(ctx, "%s is no longer on your TorrServer.", title) }
+				{ trf(ctx, "%s is no longer on your torrent server.", title) }
 			} else {
-				{ tr(ctx, "This file is no longer on your TorrServer.") }
+				{ tr(ctx, "This file is no longer on your torrent server.") }
 			}
 			{ tr(ctx, "Add a release again to keep watching.") }
 		</span>

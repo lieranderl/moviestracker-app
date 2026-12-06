@@ -31,7 +31,7 @@ func TestTheSendButtonNamesTheSelectedTorrServer(t *testing.T) {
 // The local app has one TorrServer: its button keeps the plain label.
 func TestTheLocalSendButtonSaysTorrServer(t *testing.T) {
 	out := render(t, views.TorrentResults(releases(), "seeders", "", false))
-	if strings.Contains(out, "_tsSelectedName") || !strings.Contains(out, `aria-label="Send to TorrServer"`) {
+	if strings.Contains(out, "_tsSelectedName") || !strings.Contains(out, `aria-label="Send to torrent server"`) {
 		t.Error("the local app's send button should say TorrServer, with an accessible name")
 	}
 }

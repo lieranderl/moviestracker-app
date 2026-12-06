@@ -19,7 +19,7 @@ var appLinks = []navLink{
 	{Href: "/search", Label: "Search", Icon: "search"},
 	{Href: "/lists/want", Label: "My lists", Icon: "library"},
 	{Href: "/dashboard", Label: "Dashboard", Icon: "gauge"},
-	{Href: "/torrents", Label: "TorrServer", Icon: "server"},
+	{Href: "/torrents", Label: "Streaming", Icon: "server"},
 }
 
 templ brand(href string) {
@@ -112,8 +112,8 @@ templ Navbar(user *auth.User) {
 // torrServerNavTitle says in words what the dot shows.
 func torrServerNavTitle(ctx context.Context) string {
 	return fmt.Sprintf("{ online: %s, offline: %s, none: %s }[$_tsNav] || %s",
-		jsString(aboutEngine(ctx, "TorrServer is online", "%s is online")), jsString(aboutEngine(ctx, "TorrServer does not answer", "%s does not answer")),
-		trJS(ctx, "Add a torrent server"), jsString(aboutEngine(ctx, "Checking TorrServer…", "Checking %s…")))
+		trJS(ctx, "Torrent server is online"), trJS(ctx, "Torrent server does not answer"),
+		trJS(ctx, "Add a torrent server"), trJS(ctx, "Checking torrent server…"))
 }
 
 // torrServerHref is the TorrServer page, whose link carries its status.

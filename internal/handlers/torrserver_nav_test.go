@@ -60,7 +60,7 @@ func TestTheAppsHomeListsWhatWasAddedToTorrServerLast(t *testing.T) {
 		t.Error("the app's home has no row of what was added to TorrServer last, loaded from its server")
 	}
 	row := get(t, server, "/api/torrents/recent", true).Body.String()
-	if !strings.Contains(row, "Recently added to TorrServer") || strings.Index(row, "Newer") > strings.Index(row, "Older") {
+	if !strings.Contains(row, "Recently added torrents") || strings.Index(row, "Newer") > strings.Index(row, "Older") {
 		t.Errorf("the row does not list TorrServer's torrents newest first:\n%s", row)
 	}
 	if rec := get(t, server, "/api/torrents/recent", false); strings.Contains(rec.Body.String(), "Newer") {
