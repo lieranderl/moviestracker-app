@@ -9,9 +9,9 @@ import (
 	"sync"
 )
 
-// Files contains the compiled CSS, JavaScript and Datastar client.
+// Files contains the compiled CSS, JavaScript and image assets.
 //
-//go:embed *.css *.js
+//go:embed *.css *.js seedpipe-icon.svg
 var Files embed.FS
 
 // versions is each file's version: the start of its content's SHA-256.

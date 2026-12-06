@@ -45,7 +45,7 @@ func TestNoFavouritesYetLeadsToSomethingToKeep(t *testing.T) {
 func TestNoTorrServerYetOffersToAddOne(t *testing.T) {
 	out := renderIn(t, context.Background(), views.WebTorrServers(nil))
 	card := emptyState(t, out, "No server yet")
-	if !strings.Contains(card, `data-on:click="$tsAddOpen = true"`) || !strings.Contains(card, "Add server") {
+	if !strings.Contains(card, `data-on:click="$tsEngine = $_tsGuideEngine; $tsAddOpen = true"`) || !strings.Contains(card, "Add server") {
 		t.Error("the empty TorrServer list does not offer to add one")
 	}
 	if !strings.Contains(card, `role="status"`) {
@@ -53,9 +53,13 @@ func TestNoTorrServerYetOffersToAddOne(t *testing.T) {
 	}
 }
 
-func TestANewcomerWithoutATorrServerLearnsWhatItIsAndHowToInstallIt(t *testing.T) {
+func TestANewcomerCanChooseBetweenStreamingServerGuides(t *testing.T) {
 	out := renderIn(t, context.Background(), views.WebTorrServers(nil))
 	for _, want := range []string{
+		"What is seedpipe?",
+		"seedpipe-icon.svg",
+		"seedpipe serve --cors-origin",
+		"https://github.com/lieranderl/seedpipe/releases/latest",
 		"What is TorrServer?",
 		`href="https://github.com/YouROK/TorrServer"`,
 		"Moviestracker never downloads, stores or relays any video",
@@ -63,11 +67,16 @@ func TestANewcomerWithoutATorrServerLearnsWhatItIsAndHowToInstallIt(t *testing.T
 		"Why GStreamer?",
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("the empty TorrServer list does not explain TorrServer: no %q", want)
+			t.Errorf("the empty server list is missing guide content: no %q", want)
 		}
 	}
+	seedpipeTab := regexp.MustCompile(`<input[^>]*name="streaming-guide-engine"[^>]*aria-label="seedpipe"[^>]*checked[^>]*>`).FindString(out)
+	torrServerTab := regexp.MustCompile(`<input[^>]*name="streaming-guide-engine"[^>]*aria-label="TorrServer"[^>]*>`).FindString(out)
+	if seedpipeTab == "" || torrServerTab == "" || strings.Index(out, seedpipeTab) >= strings.Index(out, torrServerTab) || strings.Contains(torrServerTab, "checked") {
+		t.Error("seedpipe must be the first selected guide, followed by TorrServer")
+	}
 	saved := renderIn(t, context.Background(), views.WebTorrServers([]store.TorrServer{{ID: "1", Name: "Home", URL: "http://localhost:8090"}}))
-	if strings.Contains(saved, "What is TorrServer?") {
+	if strings.Contains(saved, "What is seedpipe?") || strings.Contains(saved, "What is TorrServer?") {
 		t.Error("the explanation stays once the user has a TorrServer")
 	}
 }

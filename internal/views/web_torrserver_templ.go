@@ -32,7 +32,7 @@ func webTorrServerSignals(servers []store.TorrServer) string {
 	if len(servers) > 0 {
 		first = servers[0].URL
 	}
-	return fmt.Sprintf(`{ _tsEngines: %s, tsEngine: '', _tsToken: '', tsSelected: localStorage.getItem('mt-ts-selected') || %q, _readinessStatus: {}, _readinessHasStatus: false, _readinessServer: '', tsStatus: {checking: %t, ok: false, version: '', hls: false, hlsKnown: false, problem: '', status: 0}, tsAddOpen: false, _tsManageOpen: false, _tsSettingsJump: 0, _tsRemoveOpen: false, _tsRemoveID: '', _tsRemoveName: '', tsName: '', tsUrl: '', _tsUser: '', _tsPass: '', tsFormError: '', tsForget: '' }`, serverEnginesJSON(servers), first, len(servers) > 0)
+	return fmt.Sprintf(`{ _tsEngines: %s, tsEngine: '', _tsGuideEngine: 'seedpipe', _tsToken: '', tsSelected: localStorage.getItem('mt-ts-selected') || %q, _readinessStatus: {}, _readinessHasStatus: false, _readinessServer: '', tsStatus: {checking: %t, ok: false, version: '', hls: false, hlsKnown: false, problem: '', status: 0}, tsAddOpen: false, _tsManageOpen: false, _tsSettingsJump: 0, _tsRemoveOpen: false, _tsRemoveID: '', _tsRemoveName: '', tsName: '', tsUrl: '', _tsUser: '', _tsPass: '', tsFormError: '', tsForget: '' }`, serverEnginesJSON(servers), first, len(servers) > 0)
 }
 
 // webTorrServerAdd saves the form's login (a TorrServer's) or token (a
@@ -132,9 +132,9 @@ func WebTorrServerPage(user *auth.User, servers []store.TorrServer, settings []S
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var6 string
-			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Your own torrent server, TorrServer or seedpipe, streams to this browser directly: Moviestracker only keeps its address, and its login stays in this browser."))
+			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Your torrent server streams directly to this browser. Moviestracker saves the server address, and your credentials stay in this browser."))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrserver.templ`, Line: 52, Col: 226}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrserver.templ`, Line: 52, Col: 205}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 			if templ_7745c5c3_Err != nil {
@@ -161,7 +161,7 @@ func WebTorrServerPage(user *auth.User, servers []store.TorrServer, settings []S
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "</button> <button type=\"button\" class=\"btn btn-outline btn-sm gap-2\" data-on:click=\"$tsAddOpen = !$tsAddOpen\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "</button> <button type=\"button\" class=\"btn btn-outline btn-sm gap-2\" data-on:click=\"if (!$tsAddOpen) $tsEngine = $_tsGuideEngine; $tsAddOpen = !$tsAddOpen\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -624,7 +624,7 @@ func webTorrServerForm() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "</legend><div class=\"join\"><input type=\"radio\" name=\"ts-engine\" value=\"\" class=\"join-item btn btn-sm\" aria-label=\"TorrServer\" data-bind:ts-engine> <input type=\"radio\" name=\"ts-engine\" value=\"seedpipe\" class=\"join-item btn btn-sm\" aria-label=\"seedpipe\" data-bind:ts-engine></div></fieldset><div class=\"grid sm:grid-cols-2 gap-3\"><fieldset class=\"fieldset\"><legend class=\"fieldset-legend\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "</legend><div class=\"join\"><input type=\"radio\" name=\"ts-engine\" value=\"seedpipe\" class=\"join-item btn btn-sm\" aria-label=\"seedpipe\" data-bind:ts-engine> <input type=\"radio\" name=\"ts-engine\" value=\"\" class=\"join-item btn btn-sm\" aria-label=\"TorrServer\" data-bind:ts-engine></div></fieldset><div class=\"grid sm:grid-cols-2 gap-3\"><fieldset class=\"fieldset\"><legend class=\"fieldset-legend\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -819,7 +819,7 @@ func WebTorrServers(servers []store.TorrServer) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		if len(servers) == 0 {
-			templ_7745c5c3_Err = webTorrServerIntro().Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = webStreamingIntro().Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -835,7 +835,7 @@ func WebTorrServers(servers []store.TorrServer) templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 57, "<button type=\"button\" class=\"btn btn-primary btn-sm gap-2\" data-on:click=\"$tsAddOpen = true\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 57, "<button type=\"button\" class=\"btn btn-primary btn-sm gap-2\" data-on:click=\"$tsEngine = $_tsGuideEngine; $tsAddOpen = true\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -862,7 +862,7 @@ func WebTorrServers(servers []store.TorrServer) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = emptyState("server", tr(ctx, "No server yet"), tr(ctx, "Once TorrServer or seedpipe runs, add its address here to list and play its torrents. On this computer TorrServer is usually at http://localhost:8090.")).Render(templ.WithChildren(ctx, templ_7745c5c3_Var41), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = emptyState("server", tr(ctx, "No server yet"), tr(ctx, "Once your streaming server is running, add its address here to list and play its torrents.")).Render(templ.WithChildren(ctx, templ_7745c5c3_Var41), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

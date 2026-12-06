@@ -97,8 +97,10 @@ func tableTexts() []string {
 	for _, tab := range listTabs(WithSite(context.Background(), Site{Cloud: true})) {
 		out = append(out, tab.Label, tab.Empty, tab.EmptyHelp, tab.Failed)
 	}
-	for _, b := range torrServerReasons {
-		out = append(out, b.Title, b.Body)
+	for _, cards := range [][]featureCard{seedpipeReasons, torrServerReasons} {
+		for _, b := range cards {
+			out = append(out, b.Title, b.Body)
+		}
 	}
 	out = append(out, torrServerFlow...)
 	for _, q := range torrServerQuestions {
