@@ -21,54 +21,67 @@ var torrServerQuestions = []struct{ Question, Answer string }{
 	{"Is it safe and legal?", "Like any torrent client, TorrServer shares the pieces it downloads with other people. Watch only what you have the right to, and follow the rules where you live."},
 }
 
-// webTorrServerIntro explains TorrServer to someone who has none yet: what
-// it is, why Moviestracker needs it, and how to install it.
-templ webTorrServerIntro() {
-	<section class="card bg-base-200/60 border border-primary/20 shadow-sm" aria-labelledby="ts-intro-title" data-on:click={ copyCommand(ctx) }>
-		<div class="card-body gap-6 p-6 sm:p-8">
-			<header class="space-y-2">
-				<h2 id="ts-intro-title" class="text-xl font-bold flex items-center gap-2">
-					@Icon("circle-help", "size-5 text-primary")
-					{ tr(ctx, "What is TorrServer?") }
-				</h2>
-				<p class="text-sm text-base-content/70 leading-relaxed max-w-3xl">
-					{ tr(ctx, "Moviestracker finds films, series and their torrent releases. To play one, it needs") }
-					<a href={ templ.SafeURL(torrServerRepoURL) } target="_blank" rel="noopener noreferrer" class="link link-primary">TorrServer</a>{ tr(ctx, ": a small free program you run yourself, on this computer, a home server or a NAS.") }
-				</p>
-			</header>
-			@featureGrid(torrServerReasons)
-			<div class="space-y-3">
-				<h3 class="text-sm font-semibold">{ tr(ctx, "How it works") }</h3>
-				<ul class="steps steps-vertical sm:steps-horizontal w-full text-sm">
-					for _, step := range torrServerFlow {
-						<li class="step step-primary">{ tr(ctx, step) }</li>
-					}
-				</ul>
-			</div>
-			<div class="space-y-3">
-				<h3 class="text-sm font-semibold">{ tr(ctx, "Install it in a few minutes") }</h3>
-				@torrInstallTabs()
-				<p class="text-xs text-base-content/70">
-					{ tr(ctx, "Downloads, source code and documentation are on") }
-					<a href={ templ.SafeURL(torrServerRepoURL) } target="_blank" rel="noopener noreferrer" class="link link-primary inline-flex items-center gap-1">
-						@Icon("external-link", "size-3.5")
-						github.com/YouROK/TorrServer
-					</a>.
-				</p>
-			</div>
-			<div class="space-y-2">
-				for _, q := range torrServerQuestions {
-					<details class="collapse collapse-arrow bg-base-100 border border-base-content/10">
-						<summary class="collapse-title text-sm font-semibold">{ tr(ctx, q.Question) }</summary>
-						<div class="collapse-content">
-							<p class="text-sm text-base-content/70 leading-relaxed">{ tr(ctx, q.Answer) }</p>
-						</div>
-					</details>
-				}
-				@gstreamerWhy()
+// webStreamingIntro is the first-run guide for the cloud Streaming page.
+templ webStreamingIntro() {
+	<section class="card bg-base-200/60 border border-primary/20 shadow-sm" aria-labelledby="streaming-guide-title" data-on:click={ copyCommand(ctx) }>
+		<div class="card-body gap-4 p-6 sm:p-8">
+			<h2 id="streaming-guide-title" class="text-xl font-bold">{ tr(ctx, "Choose a streaming server") }</h2>
+			<div class="tabs tabs-border" role="group" aria-labelledby="streaming-guide-title">
+				<input type="radio" name="streaming-guide-engine" class="tab" value="seedpipe" aria-label="seedpipe" checked data-bind:_ts-guide-engine/>
+				<div class="tab-content space-y-6 pt-5">
+					@webSeedpipeGuide()
+				</div>
+				<input type="radio" name="streaming-guide-engine" class="tab" value="" aria-label="TorrServer" data-bind:_ts-guide-engine/>
+				<div class="tab-content space-y-6 pt-5">
+					@webTorrServerGuide()
+				</div>
 			</div>
 		</div>
 	</section>
+}
+
+templ webTorrServerGuide() {
+	<header class="space-y-2">
+		<h3 class="text-xl font-bold flex items-center gap-2">
+			@Icon("circle-help", "size-5 text-primary")
+			{ tr(ctx, "What is TorrServer?") }
+		</h3>
+		<p class="text-sm text-base-content/70 leading-relaxed max-w-3xl">
+			{ tr(ctx, "Moviestracker finds films, series and their torrent releases. To play one, it needs") }
+			<a href={ templ.SafeURL(torrServerRepoURL) } target="_blank" rel="noopener noreferrer" class="link link-primary">TorrServer</a>{ tr(ctx, ": a small free program you run yourself, on this computer, a home server or a NAS.") }
+		</p>
+	</header>
+	@featureGrid(torrServerReasons)
+	<div class="space-y-3">
+		<h4 class="text-sm font-semibold">{ tr(ctx, "How it works") }</h4>
+		<ul class="steps steps-vertical sm:steps-horizontal w-full text-sm">
+			for _, step := range torrServerFlow {
+				<li class="step step-primary">{ tr(ctx, step) }</li>
+			}
+		</ul>
+	</div>
+	<div class="space-y-3">
+		<h4 class="text-sm font-semibold">{ tr(ctx, "Install it in a few minutes") }</h4>
+		@torrInstallTabs()
+		<p class="text-xs text-base-content/70">
+			{ tr(ctx, "Downloads, source code and documentation are on") }
+			<a href={ templ.SafeURL(torrServerRepoURL) } target="_blank" rel="noopener noreferrer" class="link link-primary inline-flex items-center gap-1">
+				@Icon("external-link", "size-3.5")
+				github.com/YouROK/TorrServer
+			</a>.
+		</p>
+	</div>
+	<div class="space-y-2">
+		for _, q := range torrServerQuestions {
+			<details class="collapse collapse-arrow bg-base-100 border border-base-content/10">
+				<summary class="collapse-title text-sm font-semibold">{ tr(ctx, q.Question) }</summary>
+				<div class="collapse-content">
+					<p class="text-sm text-base-content/70 leading-relaxed">{ tr(ctx, q.Answer) }</p>
+				</div>
+			</details>
+		}
+		@gstreamerWhy()
+	</div>
 }
 
 templ featureGrid(cards []featureCard) {

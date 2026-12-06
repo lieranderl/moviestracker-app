@@ -23,7 +23,7 @@ func webTorrServerSignals(servers []store.TorrServer) string {
 	if len(servers) > 0 {
 		first = servers[0].URL
 	}
-	return fmt.Sprintf(`{ _tsEngines: %s, tsEngine: '', _tsToken: '', tsSelected: localStorage.getItem('mt-ts-selected') || %q, _readinessStatus: {}, _readinessHasStatus: false, _readinessServer: '', tsStatus: {checking: %t, ok: false, version: '', hls: false, hlsKnown: false, problem: '', status: 0}, tsAddOpen: false, _tsManageOpen: false, _tsSettingsJump: 0, _tsRemoveOpen: false, _tsRemoveID: '', _tsRemoveName: '', tsName: '', tsUrl: '', _tsUser: '', _tsPass: '', tsFormError: '', tsForget: '' }`, serverEnginesJSON(servers), first, len(servers) > 0)
+	return fmt.Sprintf(`{ _tsEngines: %s, tsEngine: '', _tsGuideEngine: 'seedpipe', _tsToken: '', tsSelected: localStorage.getItem('mt-ts-selected') || %q, _readinessStatus: {}, _readinessHasStatus: false, _readinessServer: '', tsStatus: {checking: %t, ok: false, version: '', hls: false, hlsKnown: false, problem: '', status: 0}, tsAddOpen: false, _tsManageOpen: false, _tsSettingsJump: 0, _tsRemoveOpen: false, _tsRemoveID: '', _tsRemoveName: '', tsName: '', tsUrl: '', _tsUser: '', _tsPass: '', tsFormError: '', tsForget: '' }`, serverEnginesJSON(servers), first, len(servers) > 0)
 }
 
 // webTorrServerAdd saves the form's login (a TorrServer's) or token (a
@@ -49,14 +49,14 @@ templ WebTorrServerPage(user *auth.User, servers []store.TorrServer, settings []
 							@Icon("server", "size-6 text-primary")
 							{ tr(ctx, "Streaming") }
 						</h1>
-						<p class="text-sm text-base-content/70 max-w-2xl">{ tr(ctx, "Your own torrent server, TorrServer or seedpipe, streams to this browser directly: Moviestracker only keeps its address, and its login stays in this browser.") }</p>
+						<p class="text-sm text-base-content/70 max-w-2xl">{ tr(ctx, "Your torrent server streams directly to this browser. Moviestracker saves the server address, and your credentials stay in this browser.") }</p>
 					</div>
 					<div class="flex flex-wrap items-center gap-2">
 						<button type="button" class="btn btn-primary btn-sm gap-2" data-show="$tsSelected" data-on:click="$addModalOpen = true">
 							@Icon("plus", "size-4")
 							{ tr(ctx, "Add Torrents") }
 						</button>
-						<button type="button" class="btn btn-outline btn-sm gap-2" data-on:click="$tsAddOpen = !$tsAddOpen">
+						<button type="button" class="btn btn-outline btn-sm gap-2" data-on:click="if (!$tsAddOpen) $tsEngine = $_tsGuideEngine; $tsAddOpen = !$tsAddOpen">
 							@Icon("plus", "size-4")
 							{ tr(ctx, "Add server") }
 						</button>
@@ -153,8 +153,8 @@ templ webTorrServerForm() {
 			<fieldset class="fieldset">
 				<legend class="fieldset-legend">{ tr(ctx, "Engine") }</legend>
 				<div class="join">
-					<input type="radio" name="ts-engine" value="" class="join-item btn btn-sm" aria-label="TorrServer" data-bind:ts-engine/>
 					<input type="radio" name="ts-engine" value="seedpipe" class="join-item btn btn-sm" aria-label="seedpipe" data-bind:ts-engine/>
+					<input type="radio" name="ts-engine" value="" class="join-item btn btn-sm" aria-label="TorrServer" data-bind:ts-engine/>
 				</div>
 			</fieldset>
 			<div class="grid sm:grid-cols-2 gap-3">
@@ -201,9 +201,9 @@ templ webTorrServerForm() {
 templ WebTorrServers(servers []store.TorrServer) {
 	<section id="ts-servers" class="space-y-2" aria-label={ tr(ctx, "Your servers") }>
 		if len(servers) == 0 {
-			@webTorrServerIntro()
-			@emptyState("server", tr(ctx, "No server yet"), tr(ctx, "Once TorrServer or seedpipe runs, add its address here to list and play its torrents. On this computer TorrServer is usually at http://localhost:8090.")) {
-				<button type="button" class="btn btn-primary btn-sm gap-2" data-on:click="$tsAddOpen = true">
+			@webStreamingIntro()
+			@emptyState("server", tr(ctx, "No server yet"), tr(ctx, "Once your streaming server is running, add its address here to list and play its torrents.")) {
+				<button type="button" class="btn btn-primary btn-sm gap-2" data-on:click="$tsEngine = $_tsGuideEngine; $tsAddOpen = true">
 					@Icon("plus", "size-4")
 					{ tr(ctx, "Add server") }
 				</button>

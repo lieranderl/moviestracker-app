@@ -1,0 +1,102 @@
+package views
+
+const seedpipeRepoURL = "https://github.com/lieranderl/seedpipe"
+
+var seedpipeReasons = []featureCard{
+	{Icon: "zap", Tone: "text-primary", Title: "Play while it downloads", Body: "seedpipe fetches the pieces the player needs next, so you can start watching and skip ahead while the torrent is still downloading."},
+	{Icon: "shield-check", Tone: "text-success", Title: "Light on memory and disk", Body: "A capped in-memory cache holds video pieces during playback. You do not need disk space for a full copy of the video."},
+	{Icon: "heart-handshake", Tone: "text-secondary", Title: "Free and open source", Body: "seedpipe runs on your computer, home server or Android TV. Your server sends video directly to this browser."},
+}
+
+templ webSeedpipeGuide() {
+	<header class="space-y-2">
+		<h3 class="text-xl font-bold flex items-center gap-2">
+			@seedpipeLogo()
+			{ tr(ctx, "What is seedpipe?") }
+		</h3>
+		<p class="text-sm text-base-content/70 leading-relaxed max-w-3xl">
+			{ tr(ctx, "seedpipe is a lightweight torrent streaming server you run yourself. Pick a release in Moviestracker and seedpipe will stream it to this browser as it downloads.") }
+		</p>
+	</header>
+	@featureGrid(seedpipeReasons)
+	<div class="space-y-3">
+		<h4 class="text-sm font-semibold">{ tr(ctx, "How it works") }</h4>
+		<ul class="steps steps-vertical sm:steps-horizontal w-full text-sm">
+			<li class="step step-primary">{ tr(ctx, "You pick a release on Moviestracker") }</li>
+			<li class="step step-primary">{ tr(ctx, "seedpipe fetches the pieces needed for playback") }</li>
+			<li class="step step-primary">{ tr(ctx, "You watch it in this browser") }</li>
+		</ul>
+	</div>
+	<div class="space-y-3">
+		<h4 class="text-sm font-semibold">{ tr(ctx, "Install it in a few minutes") }</h4>
+		<ol class="space-y-4 rounded-box bg-base-100 border border-base-content/10 p-4 sm:p-5 text-sm">
+			@installStep(1, tr(ctx, "Install seedpipe")) {
+				<div class="tabs tabs-box tabs-sm">
+					<input type="radio" name="seedpipe-install-os" class="tab" aria-label="macOS" checked/>
+					<div class="tab-content bg-base-100 border-base-content/10 rounded-box p-4">
+						@shellCommand("brew install lieranderl/seedpipe/seedpipe")
+					</div>
+					<input type="radio" name="seedpipe-install-os" class="tab" aria-label="Windows"/>
+					<div class="tab-content bg-base-100 border-base-content/10 rounded-box p-4 space-y-2">
+						<p>{ tr(ctx, "With Scoop installed, run these two commands in PowerShell.") }</p>
+						@shellCommand("scoop bucket add seedpipe https://github.com/lieranderl/scoop-seedpipe")
+						@shellCommand("scoop install seedpipe")
+					</div>
+					<input type="radio" name="seedpipe-install-os" class="tab" aria-label={ tr(ctx, "Linux, Docker, NAS") }/>
+					<div class="tab-content bg-base-100 border-base-content/10 rounded-box p-4">
+						<a href={ templ.SafeURL(seedpipeRepoURL + "#install") } target="_blank" rel="noopener noreferrer" class="link link-primary">{ tr(ctx, "Read the seedpipe installation guide") }</a>
+					</div>
+				</div>
+				<p>
+					<a href={ templ.SafeURL(seedpipeRepoURL + "/releases/latest") } target="_blank" rel="noopener noreferrer" class="link link-primary">{ tr(ctx, "Download a prebuilt binary or the Android TV app") }</a>
+				</p>
+			}
+			@installStep(2, tr(ctx, "Start seedpipe and allow Moviestracker")) {
+				@shellCommand("seedpipe serve --cors-origin https://moviestracker.net")
+				<p>{ tr(ctx, "If you use Moviestracker at another address, replace https://moviestracker.net with that site's origin. For Docker, pass the same option to the server command.") }</p>
+				<p><a href={ templ.SafeURL(seedpipeRepoURL + "/blob/main/docs/android-tv.md#settings") } target="_blank" rel="noopener noreferrer" class="link link-primary">{ tr(ctx, "See the Android TV settings for web apps") }</a>.</p>
+			}
+			@installStep(3, tr(ctx, "Connect it to Moviestracker")) {
+				<p>{ tr(ctx, "Choose Add server below and enter http://localhost:7373 for seedpipe on this computer. For another device, use its trusted HTTPS address. Enter the server token if you configured one.") }</p>
+			}
+		</ol>
+		<p class="text-xs text-base-content/70">
+			{ tr(ctx, "Browser playback depends on the video and audio formats your browser supports.") }
+			<a href={ templ.SafeURL(seedpipeRepoURL) } target="_blank" rel="noopener noreferrer" class="link link-primary">{ tr(ctx, "View seedpipe on GitHub") }</a>
+		</p>
+	</div>
+}
+
+// seedpipeLogo is the upstream mark, drawn in the current theme color.
+templ seedpipeLogo() {
+	<svg aria-hidden="true" viewBox="0 0 223 163" width="33" height="24" class="shrink-0 text-primary" fill="currentColor">
+		<g opacity="0.9">
+			<rect x="95" y="22" width="14" height="14" rx="4"></rect>
+			<rect x="95" y="43" width="14" height="14" rx="4"></rect>
+			<rect x="95" y="64" width="14" height="14" rx="4"></rect>
+			<rect x="95" y="85" width="14" height="14" rx="4"></rect>
+			<rect x="95" y="106" width="14" height="14" rx="4"></rect>
+		</g>
+		<g opacity="0.7">
+			<rect x="74" y="22" width="14" height="14" rx="4"></rect>
+			<rect x="74" y="43" width="14" height="14" rx="4"></rect>
+			<rect x="74" y="64" width="14" height="14" rx="4"></rect>
+			<rect x="74" y="85" width="14" height="14" rx="4"></rect>
+			<rect x="74" y="127" width="14" height="14" rx="4"></rect>
+		</g>
+		<g opacity="0.45">
+			<rect x="53" y="1" width="14" height="14" rx="4"></rect>
+			<rect x="53" y="22" width="14" height="14" rx="4"></rect>
+			<rect x="53" y="64" width="14" height="14" rx="4"></rect>
+			<rect x="53" y="85" width="14" height="14" rx="4"></rect>
+			<rect x="53" y="106" width="14" height="14" rx="4"></rect>
+			<rect x="53" y="148" width="14" height="14" rx="4"></rect>
+		</g>
+		<rect opacity="0.35" x="17" y="75" width="12" height="12" rx="3"></rect>
+		<rect opacity="0.3" x="29" y="21" width="10" height="10" rx="3"></rect>
+		<rect opacity="0.25" x="31" y="113" width="8" height="8" rx="3"></rect>
+		<rect opacity="0.2" x="1" y="49" width="7" height="7" rx="3"></rect>
+		<rect opacity="0.18" x="3" y="101" width="6" height="6" rx="3"></rect>
+		<path stroke="currentColor" stroke-width="14" stroke-linejoin="round" d="M123 19.6 L215 71 L123 122.4 Z"></path>
+	</svg>
+}
