@@ -62,9 +62,9 @@ templ WebSourceSelector(servers []store.TorrServer) {
 				}
 			</select>
 		} else {
-			<span class="text-sm text-base-content/70">{ tr(ctx, "Add your TorrServer to send releases to it.") }</span>
+			<span class="text-sm text-base-content/70">{ tr(ctx, "Add a torrent server to send releases to it.") }</span>
 		}
-		<a href="/torrents" class="btn btn-ghost btn-sm">{ tr(ctx, "TorrServer") }</a>
+		<a href="/torrents" class="btn btn-ghost btn-sm">{ tr(ctx, "Streaming") }</a>
 	</div>
 }
 
@@ -95,7 +95,7 @@ templ webSourceProblems() {
 templ WebSourceSelectorError() {
  <div id="ts-source-selector" role="alert" class="alert alert-warning alert-soft text-sm" data-init="$tsSelectorReady = false">
   @Icon("triangle-alert", "size-4")
-  <span>{ tr(ctx, "Your TorrServers could not be loaded. Please try again.") }</span>
+  <span>{ tr(ctx, "Your servers could not be loaded. Please try again.") }</span>
   <button type="button" class="btn btn-sm" data-on:click="@get('/api/ts/selector', {filterSignals: {include: /^$/}})">{ tr(ctx, "Retry") }</button>
  </div>
 }

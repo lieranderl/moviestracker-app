@@ -44,8 +44,8 @@ func TestNoFavouritesYetLeadsToSomethingToKeep(t *testing.T) {
 
 func TestNoTorrServerYetOffersToAddOne(t *testing.T) {
 	out := renderIn(t, context.Background(), views.WebTorrServers(nil))
-	card := emptyState(t, out, "No TorrServer yet")
-	if !strings.Contains(card, `data-on:click="$tsAddOpen = true"`) || !strings.Contains(card, "Add TorrServer") {
+	card := emptyState(t, out, "No server yet")
+	if !strings.Contains(card, `data-on:click="$tsAddOpen = true"`) || !strings.Contains(card, "Add server") {
 		t.Error("the empty TorrServer list does not offer to add one")
 	}
 	if !strings.Contains(card, `role="status"`) {

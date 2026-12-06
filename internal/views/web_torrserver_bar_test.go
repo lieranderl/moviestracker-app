@@ -1,6 +1,7 @@
 package views_test
 
 import (
+	"context"
 	"html"
 	"regexp"
 	"strings"
@@ -82,7 +83,7 @@ func TestAPageWithoutTorrServersOpensOnAddingOne(t *testing.T) {
 func TestTheTorrServerHeaderGroupsItsButtons(t *testing.T) {
 	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers, nil)))
 	head := regexp.MustCompile(`(?s)<header class="flex[^"]*">.*?</header>`).FindString(out)
-	group := regexp.MustCompile(`(?s)<div class="flex[^"]*">\s*<button[^>]*>.*?Add Torrents.*?Add TorrServer.*?</div>`).FindString(head)
+	group := regexp.MustCompile(`(?s)<div class="flex[^"]*">\s*<button[^>]*>.*?Add Torrents.*?Add server.*?</div>`).FindString(head)
 	if group == "" {
 		t.Errorf("the header's buttons are not grouped:\n%s", head)
 	}
@@ -141,7 +142,7 @@ func TestRemovingATorrServerAsksFirst(t *testing.T) {
 		t.Errorf("the bin removes the server at once or does not ask: %s", bin)
 	}
 	dialog := regexp.MustCompile(`(?s)<dialog id="ts-remove-modal".*?</dialog>`).FindString(out)
-	for _, want := range []string{"Remove TorrServer?", `data-text="$_tsRemoveName"`, "Cancel",
+	for _, want := range []string{"Remove server?", `data-text="$_tsRemoveName"`, "Cancel",
 		"@delete('/api/torrservers/' + $_tsRemoveID, {filterSignals: {include: /^tsSelected$/}}); $_tsRemoveOpen = false"} {
 		if !strings.Contains(dialog, want) {
 			t.Errorf("the removal dialog lacks %q", want)
@@ -158,5 +159,33 @@ func TestBothRemovalsAskWithTheSameDialog(t *testing.T) {
 	}
 	if a, b := shape("ts-remove-modal"), shape("torr-confirm-modal"); a == "" || a != b {
 		t.Errorf("the two removal dialogs differ:\n%s\n%s", a, b)
+	}
+}
+
+// The web app keeps TorrServers and seedpipes side by side, so its page
+// and the navbar link to it name neither engine.
+func TestTheWebStreamingPageNamesNoEngine(t *testing.T) {
+	ctx := views.WithSite(context.Background(), views.Site{Cloud: true})
+	out := html.UnescapeString(renderIn(t, ctx, views.WebTorrServerPage(testUser, twoServers, nil)))
+	if !strings.Contains(out, "<title>Streaming") {
+		t.Errorf("the page is not titled Streaming: %s", regexp.MustCompile(`<title>[^<]*</title>`).FindString(out))
+	}
+	if !regexp.MustCompile(`(?s)<h1[^>]*>.*?Streaming\s*</h1>`).MatchString(out) {
+		t.Error("the page heading is not Streaming")
+	}
+	for _, link := range regexp.MustCompile(`(?s)<a href="/torrents"[^>]*>.*?</a>`).FindAllString(out, -1) {
+		if !strings.Contains(link, "Streaming") || strings.Contains(link, ">TorrServer") {
+			t.Errorf("a navbar link to the page is not Streaming: %s", link)
+		}
+	}
+	for _, gone := range []string{"Add TorrServer", "Remove TorrServer?", "Your TorrServers", "Your own TorrServer"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("the page still says %q", gone)
+		}
+	}
+	for _, want := range []string{"Add server", "Remove server?"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the page lacks %q", want)
+		}
 	}
 }
