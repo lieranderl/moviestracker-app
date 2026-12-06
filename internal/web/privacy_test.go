@@ -19,7 +19,7 @@ func TestAnyoneCanReadThePrivacyPolicy(t *testing.T) {
 	for _, want := range []string{
 		"<h1", "Privacy policy",
 		"Google account", "favourites", "TorrServer",
-		"usernames and passwords stay in your browser",
+		"username, password or token stays in your browser",
 		"mt_session", "mt_lang",
 	} {
 		if !strings.Contains(body, want) {
@@ -44,7 +44,7 @@ func TestThePrivacyPolicyListsEverythingKeptAboutAUser(t *testing.T) {
 		"ratings and private notes",
 		"release filters",
 		"interface language",
-		"TorrServers you add",
+		"torrent servers (TorrServer or seedpipe) you add",
 		"Not interested or More like this",
 	} {
 		if !strings.Contains(body, want) {

@@ -97,7 +97,7 @@ func TestTheWebTorrServerPanelTellsAFailedGStreamerCheckFromNoGStreamer(t *testi
 	out := html.UnescapeString(renderIn(t, context.Background(), views.WebTorrServerPage(testUser, nil, nil)))
 	for _, want := range []string{
 		`data-show="$tsStatus.hlsKnown && !$tsStatus.hls && $_tsEngine !== `,
-		`data-show="!$tsStatus.hlsKnown"`, "Couldn't check whether this TorrServer can convert to HLS",
+		`data-show="!$tsStatus.hlsKnown"`, "Couldn't check whether this server can convert to HLS",
 		"$gstKnown = $tsStatus.hlsKnown",
 	} {
 		if !strings.Contains(out, want) {

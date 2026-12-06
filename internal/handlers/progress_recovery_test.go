@@ -46,7 +46,7 @@ func TestContinuingAFileTorrServerNoLongerHasLeadsBackToItsSources(t *testing.T)
 	if strings.Contains(page, `id="torr-autoplay"`) {
 		t.Error("the player opens on a file TorrServer does not have")
 	}
-	for _, want := range []string{`id="resume-missing"`, "is no longer on your TorrServer", `href="/movie/438631#sources"`, "Dune", "Find it again"} {
+	for _, want := range []string{`id="resume-missing"`, "is no longer on your torrent server", `href="/movie/438631#sources"`, "Dune", "Find it again"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the TorrServer page lacks %q", want)
 		}

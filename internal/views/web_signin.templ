@@ -12,11 +12,11 @@ type signInStep struct{ Title, Body string }
 var signInSteps = []signInStep{
 	{Title: "Browse what is trending", Body: "Movies and series from TMDB, with IMDb ratings."},
 	{Title: "Get its sources", Body: "Torrent releases from JacRed, with their quality, size and seeders."},
-	{Title: "Add one to your TorrServer", Body: "Then watch it from your TorrServer."},
+	{Title: "Add one to your torrent server", Body: "TorrServer or seedpipe: then watch it in your browser."},
 }
 
 // homeDescription is the web app's summary in search results.
-const homeDescription = "Browse trending movies and series, find their torrent releases with quality, size and seeders, and watch them on your own TorrServer."
+const homeDescription = "Browse trending movies and series, find their torrent releases with quality, size and seeders, and watch them on your own TorrServer or seedpipe."
 
 // webAppLD describes the web app to search engines (schema.org).
 func webAppLD(ctx context.Context) map[string]any {
@@ -41,7 +41,7 @@ const maxSignInPosters = 12
 // Google account can sign in. Posters are this week's trending titles, shown
 // beside the steps on wide screens; without them the steps stand alone.
 templ WebSignIn(posters []tmdb.MediaItem) {
-	@layoutWithMeta(PageMeta{Title: tr(ctx, "Find movies and series, watch them on your TorrServer"), Description: tr(ctx, homeDescription), Path: "/"}) {
+	@layoutWithMeta(PageMeta{Title: tr(ctx, "Find movies and series, watch them on your own server"), Description: tr(ctx, homeDescription), Path: "/"}) {
 		@templ.JSONScript("app-ld", webAppLD(ctx)).WithType("application/ld+json")
 		<main class="grow flex flex-col">
 			@authTopBar("/")
@@ -49,7 +49,7 @@ templ WebSignIn(posters []tmdb.MediaItem) {
 				<div class={ "space-y-8 max-w-xl", templ.KV("mx-auto", len(posters) == 0) }>
 					<header class="space-y-3">
 						<p class="text-sm font-semibold text-primary">{ tr(ctx, "Welcome to Moviestracker") }</p>
-						<h1 class="text-4xl sm:text-5xl font-black tracking-tight text-balance">{ tr(ctx, "Find a film and its sources. Watch it on your own TorrServer.") }</h1>
+						<h1 class="text-4xl sm:text-5xl font-black tracking-tight text-balance">{ tr(ctx, "Find a film and its sources. Watch it on your own server.") }</h1>
 					</header>
 					<ol class="steps steps-vertical">
 						for _, s := range signInSteps {

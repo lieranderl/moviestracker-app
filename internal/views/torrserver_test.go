@@ -660,8 +660,8 @@ func TestAnUnplayableFileOffersTheAlternativeThatApplies(t *testing.T) {
 		t.Errorf("with HLS the notice should switch to it:\n%s", notice)
 	}
 	for _, want := range []string{
-		`data-show="$gstKnown && !$gst"`, "This TorrServer cannot convert it to HLS",
-		`data-show="!$gstKnown"`, "Couldn't check whether this TorrServer can convert it to HLS",
+		`data-show="$gstKnown && !$gst"`, "This server cannot convert it to HLS",
+		`data-show="!$gstKnown"`, "Couldn't check whether this server can convert it to HLS",
 		"for VLC, another player or your TV",
 	} {
 		if !strings.Contains(notice, want) {

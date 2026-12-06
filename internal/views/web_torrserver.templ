@@ -272,7 +272,7 @@ templ webTorrServerStatus() {
 				</summary>
 				<div class="collapse-content p-0 space-y-3">
 					<p class="pt-3 text-sm text-base-content/70" data-show="$tsStatus.hlsKnown && !$tsStatus.hls && $_tsEngine !== 'seedpipe'">{ tr(ctx, "This TorrServer has no GStreamer, so videos play only in formats the browser supports. Its -gst build converts the others to HLS.") }</p>
-					<p class="pt-3 text-sm text-base-content/70" data-show="!$tsStatus.hlsKnown">{ tr(ctx, "Couldn't check whether this TorrServer can convert to HLS, so HLS stays off. Reconnect to check again.") }</p>
+					<p class="pt-3 text-sm text-base-content/70" data-show="!$tsStatus.hlsKnown">{ tr(ctx, "Couldn't check whether this server can convert to HLS, so HLS stays off. Reconnect to check again.") }</p>
 					<div
 						id="ts-https"
 						class="pt-3 space-y-3"

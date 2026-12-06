@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h/templ"
+
 	"github.com/lieranderl/moviestracker-app/internal/store"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
@@ -186,6 +188,28 @@ func TestTheWebStreamingPageNamesNoEngine(t *testing.T) {
 	for _, want := range []string{"Add server", "Remove server?"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the page lacks %q", want)
+		}
+	}
+}
+
+// Both apps play through TorrServer or seedpipe, so the navbar calls the
+// page Streaming and its status is a torrent server's, whichever runs.
+func TestTheNavbarNamesNoEngine(t *testing.T) {
+	for name, ctx := range map[string]context.Context{
+		"web app":             views.WithSite(context.Background(), views.Site{Cloud: true, TorrServerCheck: templ.Attributes{}}),
+		"app with TorrServer": views.WithSite(views.WithEngineKind(context.Background(), "torrserver"), views.Site{TorrServerCheck: templ.Attributes{}}),
+		"app with seedpipe":   views.WithSite(views.WithEngineKind(context.Background(), "seedpipe"), views.Site{TorrServerCheck: templ.Attributes{}}),
+	} {
+		out := html.UnescapeString(renderIn(t, ctx, views.Navbar(testUser)))
+		for _, want := range []string{"Streaming", "Torrent server is online", "Torrent server does not answer"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: the navbar lacks %q", name, want)
+			}
+		}
+		for _, engine := range []string{"TorrServer", "seedpipe"} {
+			if strings.Contains(out, engine) {
+				t.Errorf("%s: the navbar names %s", name, engine)
+			}
 		}
 	}
 }

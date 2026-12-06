@@ -14,7 +14,7 @@ const siteURL = "https://moviestracker.net"
 func TestTheHomePageDescribesMoviestrackerToSearchEnginesAndLinkPreviews(t *testing.T) {
 	body := html.UnescapeString(get(t, web.New(web.Config{BaseURL: siteURL}), "/").Body.String())
 	for _, want := range []string{
-		`<meta name="description" content="Browse trending movies and series, find their torrent releases with quality, size and seeders, and watch them on your own TorrServer.`,
+		`<meta name="description" content="Browse trending movies and series, find their torrent releases with quality, size and seeders, and watch them on your own TorrServer or seedpipe.`,
 		`<link rel="canonical" href="https://moviestracker.net/">`,
 		`<meta property="og:url" content="https://moviestracker.net/">`,
 		`<meta property="og:site_name" content="Moviestracker">`,

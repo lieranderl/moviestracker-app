@@ -28,8 +28,8 @@ templ RecentTorrents(list []torrents.Torrent, page func(hash string) string) {
 		if recent := recentTorrents(list); len(recent) > 0 {
 			<div class="space-y-4">
 				@rowHeader() {
-					@rowTitle("", "server", true, tr(ctx, "Recently added to TorrServer"))
-					@rowLink("/torrents", tr(ctx, "Open TorrServer"), "")
+					@rowTitle("", "server", true, tr(ctx, "Recently added torrents"))
+					@rowLink("/torrents", tr(ctx, "All torrents"), "")
 				}
 				@carousel() {
 					for _, t := range recent {

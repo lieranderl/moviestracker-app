@@ -169,7 +169,7 @@ func TestTheBillboardLeavesRoomForTheFirstRow(t *testing.T) {
 	}
 }
 
-// A torrent in "Recently added to TorrServer" opens its title's page when
+// A torrent in "Recently added torrents" opens its title's page when
 // the title is known (from the torrent's data, or the app's own match),
 // and TorrServer when it is not.
 func TestARecentTorrentOpensItsTitle(t *testing.T) {

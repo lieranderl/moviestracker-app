@@ -71,7 +71,7 @@ templ WebSourceSelector(servers []store.TorrServer) {
 templ webSourceProblems() {
 	<div role="status" class="flex items-center gap-2 text-sm" data-show="$_tsAddResult.adding">
 		<span class="loading loading-spinner loading-xs"></span>
-		{ tr(ctx, "Adding to TorrServer…") }
+		{ tr(ctx, "Adding to your torrent server…") }
 	</div>
 	<div role="alert" class="alert alert-warning alert-soft text-sm" data-show="$_tsAddResult.problem === 'input'">
 		@Icon("triangle-alert", "size-4")

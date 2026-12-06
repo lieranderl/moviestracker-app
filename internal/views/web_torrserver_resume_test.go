@@ -16,7 +16,7 @@ func TestTheWebPlayerLeadsBackToSourcesForAMissingFile(t *testing.T) {
 	out := html.UnescapeString(renderIn(t, ctx, views.WebTorrServerPage(testUser, nil, nil)))
 	for _, want := range []string{
 		`data-show="$_tsPlayerProblem === 'missing'"`,
-		"This file is no longer on your TorrServer.",
+		"This file is no longer on your torrent server.",
 		`data-attr:href="$_resumeHref"`,
 		`$_resumeHref = '/movie/438631#sources'`,
 		`data-show="($_tsPlayerProblem && $_tsPlayerProblem !== 'missing') || $_tsProbeProblem"`,
