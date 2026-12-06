@@ -363,7 +363,7 @@ func Navbar(user *auth.User) templ.Component {
 func torrServerNavTitle(ctx context.Context) string {
 	return fmt.Sprintf("{ online: %s, offline: %s, none: %s }[$_tsNav] || %s",
 		jsString(aboutEngine(ctx, "TorrServer is online", "%s is online")), jsString(aboutEngine(ctx, "TorrServer does not answer", "%s does not answer")),
-		trJS(ctx, "Add your TorrServer"), jsString(aboutEngine(ctx, "Checking TorrServer…", "Checking %s…")))
+		trJS(ctx, "Add a torrent server"), jsString(aboutEngine(ctx, "Checking TorrServer…", "Checking %s…")))
 }
 
 // torrServerHref is the TorrServer page, whose link carries its status.

@@ -75,7 +75,7 @@ var cloudLinks = []navLink{
 	{Href: "/", Label: "Home", Icon: "house"},
 	{Href: "/search", Label: "Search", Icon: "search"},
 	{Href: "/favorites", Label: "My lists", Icon: "library"},
-	{Href: "/torrents", Label: "TorrServer", Icon: "server"},
+	{Href: "/torrents", Label: "Streaming", Icon: "server"},
 }
 
 // navLinks are the navbar's destinations on ctx's site.

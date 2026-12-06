@@ -39,7 +39,7 @@ const webTorrServerEffects = `tsSaveEngines($_tsEngines); localStorage.setItem('
 // WebTorrServerPage is the web app's TorrServer page: the user's
 // TorrServers, reached from their browser.
 templ WebTorrServerPage(user *auth.User, servers []store.TorrServer, settings []SettingsSection) {
-	@layoutWithScripts(tr(ctx, "TorrServer"), "/static/torrserver.js", "/static/player.js") {
+	@layoutWithScripts(tr(ctx, "Streaming"), "/static/torrserver.js", "/static/player.js") {
 		@Navbar(user)
 		<main class="grow pb-20" data-signals={ webTorrServerSignals(servers) } data-computed:_ts-engine="$_tsEngines[$tsSelected] || ''" data-effect={ webTorrServerEffects }>
 			<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-6">
@@ -47,9 +47,9 @@ templ WebTorrServerPage(user *auth.User, servers []store.TorrServer, settings []
 					<div class="space-y-1">
 						<h1 class="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
 							@Icon("server", "size-6 text-primary")
-							TorrServer
+							{ tr(ctx, "Streaming") }
 						</h1>
-						<p class="text-sm text-base-content/70 max-w-2xl">{ tr(ctx, "Your own TorrServer streams to this browser directly: Moviestracker only keeps its address, and its login stays in this browser.") }</p>
+						<p class="text-sm text-base-content/70 max-w-2xl">{ tr(ctx, "Your own torrent server, TorrServer or seedpipe, streams to this browser directly: Moviestracker only keeps its address, and its login stays in this browser.") }</p>
 					</div>
 					<div class="flex flex-wrap items-center gap-2">
 						<button type="button" class="btn btn-primary btn-sm gap-2" data-show="$tsSelected" data-on:click="$addModalOpen = true">
@@ -58,7 +58,7 @@ templ WebTorrServerPage(user *auth.User, servers []store.TorrServer, settings []
 						</button>
 						<button type="button" class="btn btn-outline btn-sm gap-2" data-on:click="$tsAddOpen = !$tsAddOpen">
 							@Icon("plus", "size-4")
-							{ tr(ctx, "Add TorrServer") }
+							{ tr(ctx, "Add server") }
 						</button>
 					</div>
 				</header>
@@ -128,7 +128,7 @@ templ webTorrServerBar(servers []store.TorrServer) {
 // webTorrServerRemoveModal asks before removing a TorrServer: the address
 // and the login this browser keeps for it would have to be typed again.
 templ webTorrServerRemoveModal() {
-	@removeConfirmModal("ts-remove-modal", "_tsRemoveOpen", tr(ctx, "Remove TorrServer?"), "_tsRemoveName", tr(ctx, "will be removed from your TorrServers, and this browser forgets its login. Its torrents stay on the TorrServer."), "@delete('/api/torrservers/' + $_tsRemoveID, {filterSignals: {include: /^tsSelected$/}}); $_tsRemoveOpen = false")
+	@removeConfirmModal("ts-remove-modal", "_tsRemoveOpen", tr(ctx, "Remove server?"), "_tsRemoveName", tr(ctx, "will be removed from your servers, and this browser forgets its login. Its torrents stay on the server."), "@delete('/api/torrservers/' + $_tsRemoveID, {filterSignals: {include: /^tsSelected$/}}); $_tsRemoveOpen = false")
 }
 
 // tsConnectionBadges show a connected TorrServer: its version, and whether it
@@ -149,7 +149,7 @@ templ tsConnectionBadges(hlsClass string) {
 templ webTorrServerForm() {
 	<form class="card bg-base-200/60 border border-base-content/10" data-show="$tsAddOpen" data-effect="$tsAddOpen && el.scrollIntoView({behavior: 'smooth', block: 'center'})" data-on:submit={ webTorrServerAdd }>
 		<div class="card-body gap-4">
-			<h2 class="card-title text-base">{ tr(ctx, "Add TorrServer") }</h2>
+			<h2 class="card-title text-base">{ tr(ctx, "Add server") }</h2>
 			<fieldset class="fieldset">
 				<legend class="fieldset-legend">{ tr(ctx, "Engine") }</legend>
 				<div class="join">
@@ -164,7 +164,7 @@ templ webTorrServerForm() {
 				</fieldset>
 				<fieldset class="fieldset">
 					<legend class="fieldset-legend">{ tr(ctx, "Name") }</legend>
-					<input type="text" maxlength="80" class="input w-full" placeholder={ tr(ctx, "My TorrServer") } data-bind:ts-name/>
+					<input type="text" maxlength="80" class="input w-full" placeholder={ tr(ctx, "My server") } data-bind:ts-name/>
 				</fieldset>
 				<fieldset class="fieldset" data-show="$tsEngine !== 'seedpipe'">
 					<legend class="fieldset-legend">{ tr(ctx, "Username (if it asks for one)") }</legend>
@@ -199,13 +199,13 @@ templ webTorrServerForm() {
 
 // WebTorrServers is the user's TorrServers, one picked in this browser.
 templ WebTorrServers(servers []store.TorrServer) {
-	<section id="ts-servers" class="space-y-2" aria-label={ tr(ctx, "Your TorrServers") }>
+	<section id="ts-servers" class="space-y-2" aria-label={ tr(ctx, "Your servers") }>
 		if len(servers) == 0 {
 			@webTorrServerIntro()
-			@emptyState("server", tr(ctx, "No TorrServer yet"), tr(ctx, "Once TorrServer runs, add its address here to list and play its torrents. On this computer it is usually http://localhost:8090.")) {
+			@emptyState("server", tr(ctx, "No server yet"), tr(ctx, "Once TorrServer or seedpipe runs, add its address here to list and play its torrents. On this computer TorrServer is usually at http://localhost:8090.")) {
 				<button type="button" class="btn btn-primary btn-sm gap-2" data-on:click="$tsAddOpen = true">
 					@Icon("plus", "size-4")
-					{ tr(ctx, "Add TorrServer") }
+					{ tr(ctx, "Add server") }
 				</button>
 			}
 		}

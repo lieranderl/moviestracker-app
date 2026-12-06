@@ -169,7 +169,7 @@ func TestAUserSeesAndCanRetryAFailedTorrServerSelector(t *testing.T) {
 	cfg.Store = users
 	res := getWith(t, web.New(cfg), "/api/ts/selector", session)
 	body := res.Body.String()
-	for _, want := range []string{"datastar-patch-elements", `id="ts-source-selector"`, `role="alert"`, "Your TorrServers could not be loaded", "Retry", "/api/ts/selector", "$tsSelectorReady = false"} {
+	for _, want := range []string{"datastar-patch-elements", `id="ts-source-selector"`, `role="alert"`, "Your servers could not be loaded", "Retry", "/api/ts/selector", "$tsSelectorReady = false"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("failed selector lacks %q: %s", want, body)
 		}
