@@ -57,7 +57,7 @@ func TestANewcomerCanChooseBetweenStreamingServerGuides(t *testing.T) {
 	out := renderIn(t, context.Background(), views.WebTorrServers(nil))
 	for _, want := range []string{
 		"What is seedpipe?",
-		"seedpipe-icon.svg",
+		`viewBox="0 0 223 163"`,
 		"seedpipe serve --cors-origin",
 		"https://github.com/lieranderl/seedpipe/releases/latest",
 		"What is TorrServer?",
