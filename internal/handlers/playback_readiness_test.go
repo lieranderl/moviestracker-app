@@ -61,12 +61,12 @@ func TestReadinessDistinguishesDisconnectedAndUnknownConversion(t *testing.T) {
 		echoCode, gstCode int
 		gstBody, want     string
 	}{
-		{"disconnected", 503, 200, `{}`, `"gst":false,"gstKnown":false,"torrConnected":false`},
-		{"conversion unknown", 200, 503, `{}`, `"gst":false,"gstKnown":false,"torrConnected":true`},
-		{"conversion unsupported", 200, 404, `{}`, `"gst":false,"gstKnown":true,"torrConnected":true`},
-		{"conversion metadata missing", 200, 200, `{}`, `"gst":false,"gstKnown":false,"torrConnected":true`},
-		{"conversion health missing", 200, 200, `{"gstreamer":{}}`, `"gst":false,"gstKnown":false,"torrConnected":true`},
-		{"conversion metadata null", 200, 200, `{"gstreamer":null}`, `"gst":false,"gstKnown":false,"torrConnected":true`},
+		{"disconnected", 503, 200, `{}`, `"gst":false,"gstKnown":false,"hlsSession":false,"torrConnected":false`},
+		{"conversion unknown", 200, 503, `{}`, `"gst":false,"gstKnown":false,"hlsSession":false,"torrConnected":true`},
+		{"conversion unsupported", 200, 404, `{}`, `"gst":false,"gstKnown":true,"hlsSession":false,"torrConnected":true`},
+		{"conversion metadata missing", 200, 200, `{}`, `"gst":false,"gstKnown":false,"hlsSession":false,"torrConnected":true`},
+		{"conversion health missing", 200, 200, `{"gstreamer":{}}`, `"gst":false,"gstKnown":false,"hlsSession":false,"torrConnected":true`},
+		{"conversion metadata null", 200, 200, `{"gstreamer":null}`, `"gst":false,"gstKnown":false,"hlsSession":false,"torrConnected":true`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, sessions, ts := setupTestServerWithTorrServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

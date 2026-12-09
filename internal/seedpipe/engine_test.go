@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +30,7 @@ type fake struct {
 	files    map[string]string // /api/v1/torrents/{ih}/files
 	addReply int
 	busy     bool // a 503 for a busy engine: no add job, no Location
+	hls      bool // status says desktop HLS is on
 	mu       sync.Mutex
 	requests []*http.Request
 	bodies   []string
@@ -69,7 +71,7 @@ func (f *fake) start() *httptest.Server {
 		ih, rest, _ := strings.Cut(path, "/")
 		switch {
 		case r.URL.Path == "/api/v1/status":
-			_, _ = w.Write([]byte(`{"build":{"commit":"ec7b6fca55c4"},"cache":{"budget_bytes":67108864,"configured_bytes":67108864},"network":{"bt_port":61425},"profile":"desktop","torrents":1,"uptime_ms":275801,"version":"0.2.0"}`))
+			_, _ = fmt.Fprintf(w, `{"build":{"commit":"ec7b6fca55c4"},"cache":{"budget_bytes":67108864,"configured_bytes":67108864},"network":{"bt_port":61425},"profile":"desktop","torrents":1,"uptime_ms":275801,"version":"0.2.0","hls":%t}`, f.hls)
 		case r.URL.Path == "/api/v1/adds":
 			_, _ = w.Write([]byte(f.adds))
 		case r.URL.Path == "/api/v1/torrents" && r.Method == http.MethodGet:
@@ -219,20 +221,27 @@ func TestASeedpipeRefusingTheTokenIsUnauthorized(t *testing.T) {
 	}
 }
 
-func TestEngineInfoNamesSeedpipeWithoutHLS(t *testing.T) {
-	eng := engineFor(t, newFake(t))
-	info, err := eng.Info(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Name != "seedpipe" || info.Version != "0.2.0" || !info.Online() {
-		t.Errorf("info = %+v", info)
-	}
-	if info.HLS != (torrents.Capability{Known: true, Available: false}) {
-		t.Errorf("HLS = %+v, want known and unavailable", info.HLS)
-	}
-	if size, err := eng.CacheSize(context.Background()); err != nil || size != 67108864 {
-		t.Errorf("cache = %d, %v", size, err)
+func TestEngineInfoSaysWhetherSeedpipeConvertsToHLSPerViewer(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		f := newFake(t)
+		f.hls = on
+		eng := engineFor(t, f)
+		info, err := eng.Info(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Name != "seedpipe" || info.Version != "0.2.0" || !info.Online() {
+			t.Errorf("info = %+v", info)
+		}
+		if info.HLS != (torrents.Capability{Known: true, Available: on}) {
+			t.Errorf("status hls %t: HLS = %+v", on, info.HLS)
+		}
+		if !info.HLSSession {
+			t.Error("seedpipe's HLS is a per-viewer session, yet Info does not say so")
+		}
+		if size, err := eng.CacheSize(context.Background()); err != nil || size != 67108864 {
+			t.Errorf("cache = %d, %v", size, err)
+		}
 	}
 }
 

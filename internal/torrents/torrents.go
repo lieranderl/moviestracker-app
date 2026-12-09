@@ -79,6 +79,10 @@ type Info struct {
 	Version string
 	// HLS is whether the engine converts files to HLS for browsers.
 	HLS Capability
+	// HLSSession says HLS runs as a per-viewer session the player drives
+	// (seek restarts it), so its links cannot be shared or played by other
+	// apps.
+	HLSSession bool
 	// Detail is the engine's own report, for its own pages only.
 	Detail any
 }
