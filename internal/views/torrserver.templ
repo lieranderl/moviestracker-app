@@ -84,9 +84,7 @@ switch (d.action) {
 const torrStartPlay = `{
 	$audioTrack = -1; $subTrack = -1; $_audioMenu = false; $_subMenu = false; $_subs = []; $_hlsProblem = ''
 	const h = encodeURIComponent($activeHash)
-	$streamBase = $playKind === 'hls'
-		? '/api/torrents/stream/gst/' + h + '/master.m3u8?index=' + $activeFileIndex
-		: '/api/torrents/stream/stream?link=' + h + '&index=' + $activeFileIndex + '&play'
+	$streamBase = $playKind === 'hls' ? ` + torrGSTBase + ` : ` + torrDirectBase + `
 	$playNonce++
 	$playerOpen = true
 	if ($playKind === 'hls') {
@@ -166,12 +164,22 @@ func openFileMenu(clean, hls string) string {
 if ($_file.video && $_file.tv > 0) { @get('/api/episodes/mapping?' + new URLSearchParams({hash: $_file.hash, index: $_file.index, file: $_file.title, tv: $_file.tv, key: $_mappingEpoch}), {filterSignals: {include: /^$/}}) }`
 }
 
+// torrGSTBase and torrDirectBase are the playing file's GStreamer HLS and
+// Direct streams through the app.
+const (
+	torrGSTBase    = `'/api/torrents/stream/gst/' + encodeURIComponent($activeHash) + '/master.m3u8?index=' + $activeFileIndex`
+	torrDirectBase = `'/api/torrents/stream/stream?link=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex + '&play'`
+)
+
 // torrPlayback (re)starts the stream once the audio track is known: right
 // after the tracks response on play, and again whenever the picker changes it.
 // Only stream/audio changes within the same file retain its playback position.
+// Whether the engine runs sessions is read without depending on it: a status
+// poll that fails for a moment must not restart what plays. The stream
+// follows $playKind, which the tracks answer may turn to Direct.
 const torrPlayback = `if ($playNonce && $playerOpen && $audioTrack >= 0) {
 	const file = $activeHash.toLowerCase() + ':' + $activeFileIndex
-	if ($hlsSession && $playKind === 'hls') {
+	if ($playKind === 'hls' && @peek(() => $hlsSession)) {
 		const audio = $audioTrack
 		@peek(() => {
 			$streamUrl = ''
@@ -179,8 +187,9 @@ const torrPlayback = `if ($playNonce && $playerOpen && $audioTrack >= 0) {
 			$_localPlayingFile = file
 		})
 	} else {
-		const url = $streamBase + ($streamBase.includes('/gst/') ? '&audio=' + $audioTrack : '')
+		const url = $playKind === 'hls' ? ` + torrGSTBase + ` + '&audio=' + $audioTrack : ` + torrDirectBase + `
 		@peek(() => {
+			$streamBase = url
 			window.playHlsVideo($streamUrl = url, $_localPlayingFile === file)
 			$_localPlayingFile = file
 		})
@@ -933,7 +942,7 @@ templ torrPlayerModalFor(browser bool) {
 						<p class="text-sm opacity-80 mt-2">{ tr(ctx, "HLS converts it as it plays, in any browser.") }</p>
 					</div>
 					<p class="text-sm opacity-80" data-show="$gstKnown && !$gst && !$hlsSession">{ tr(ctx, "This server cannot convert it to HLS: TorrServer's GStreamer build can.") }</p>
-					<p class="text-sm opacity-80" data-show="$gstKnown && !$gst && $hlsSession">{ tr(ctx, "This torrent server cannot convert it to HLS: seedpipe's HLS build can (seedpipe-hls serve --web-hls).") }</p>
+					<p class="text-sm opacity-80" data-show="$gstKnown && !$gst && $hlsSession">{ tr(ctx, "This torrent server cannot convert it to HLS: that needs seedpipe's HLS build, started with --web-hls, and GStreamer installed.") }</p>
 					<p class="text-sm opacity-80" data-show="$gst && $hlsSession && !$_mkv">{ tr(ctx, "The torrent server converts only MKV files to HLS.") }</p>
 					<p class="text-sm opacity-80" data-show="!$gstKnown">{ tr(ctx, "Couldn't check whether this server can convert it to HLS.") }</p>
 					<p class="text-sm opacity-80">{ tr(ctx, "Copy its Direct link below for VLC, another player or your TV, which play it as it is.") }</p>

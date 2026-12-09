@@ -611,18 +611,19 @@ func (s *Server) sessionTracks(ctx context.Context, w http.ResponseWriter, r *ht
 	_ = sse.MarshalAndPatchSignals(signals)
 }
 
-// isMKV reports whether file index of the torrent is a Matroska file.
+// isMKV reports whether file index of the torrent is a Matroska file. When
+// its name cannot be read it may be one: the engine then says if it converts.
 func (s *Server) isMKV(ctx context.Context, hash string, index int) bool {
 	t, err := s.torrentEngine().Torrent(ctx, strings.ToLower(hash))
 	if err != nil {
-		return false
+		return true
 	}
 	for _, f := range t.Files {
 		if f.Number == index {
 			return strings.EqualFold(path.Ext(f.Path), ".mkv")
 		}
 	}
-	return false
+	return true
 }
 
 // handleTorrServerPlaylist downloads an M3U playlist of signed links on this

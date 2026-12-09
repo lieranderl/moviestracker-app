@@ -799,6 +799,21 @@ test("a seedpipe file played as HLS offers the tracks seedpipe can convert, by s
   expect(reads).toBe(2);
 });
 
+test("a seedpipe file whose name could not be read is still offered for conversion", async () => {
+  client.tsSaveEngine(seedpipeServer, "seedpipe");
+  globalThis.fetch = mock(async (target) => {
+    const path = target.pathname;
+    if (path === `/api/v1/torrents/${seedpipeHash}`) return Response.json({ info_hash: seedpipeHash, name: "Sintel", file_count: 1 });
+    if (path === `/api/v1/torrents/${seedpipeHash}/files/0/tracks`) return Response.json({ state: "ready", tracks: [] });
+    return new Response("", { status: 503 });
+  });
+  const el = new EventTarget();
+  const events = [];
+  el.addEventListener("ts-player", (evt) => events.push(evt.detail));
+  await client.tsPlayerLoad(el, seedpipeServer, seedpipeHash, 1, "hls", 9);
+  expect(events.at(-1)).toMatchObject({ nonce: 9, mkv: true, probe: { Container: "", Tracks: [] } });
+});
+
 test("a seedpipe file played as HLS hands the player a conversion of the chosen audio", async () => {
   client.tsSaveEngine(seedpipeServer, "seedpipe");
   client.tsSaveToken(seedpipeServer, "s3cret");

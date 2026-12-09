@@ -468,8 +468,10 @@ const attachStream = (s, epoch, info, video) => {
       } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
       else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
       else {
+        s.failed = true;
         notifyProblem("failed");
         releaseServer(s);
+        detachMedia(s, video);
       }
     });
     hls.loadSource(info.stream);

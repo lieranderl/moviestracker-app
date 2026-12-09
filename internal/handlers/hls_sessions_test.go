@@ -317,3 +317,20 @@ func TestASeedpipeFileThatIsNotMKVPlaysDirect(t *testing.T) {
 		t.Error("asked seedpipe for the tracks of a file it cannot convert")
 	}
 }
+
+// A file whose name the engine could not tell may be an MKV: its tracks
+// are asked for, and the engine says whether it converts.
+func TestASeedpipeFileWhoseNameIsUnknownIsStillOfferedForConversion(t *testing.T) {
+	sp, _ := fakeHLSSeedpipe(t)
+	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/torrserver/tracks?hash="+hlsTestHash+"&index=7", nil)
+	req.Header.Set("Datastar-Request", "true")
+	req.AddCookie(signedIn(t, server))
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if !strings.Contains(body, `"_mkv":true`) || strings.Contains(body, `"playKind"`) {
+		t.Errorf("a file of unknown name should keep its HLS play:\n%s", body)
+	}
+}

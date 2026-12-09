@@ -531,3 +531,15 @@ test("a late keepalive answer about a replaced session keeps the new session's s
  await settle();
  expect(urls.at(-1)).toBe("https://sp.example/hls/s2/subs/3.vtt");
 });
+
+test("retrying after the browser's player gave up on a conversion opens it again",async()=>{
+ FakeHls.supported=true;
+ const api=fakeSeedpipe();
+ await playerWindow.playHlsSession("ih/0/a2",api,0);
+ hlsInstances[0].handlers.error("error",{fatal:true,type:"otherError",details:"internalException"});
+ expect(events).toContainEqual(["torr-hls-problem","failed"]);
+ expect(api.closed).toEqual(["s1"]);
+ await playerWindow.playHlsSession("ih/0/a2",api,0);
+ expect(api.starts).toEqual([0,0]);
+ expect(hlsInstances.at(-1).source).toBe("https://sp.example/hls/s2/index.m3u8");
+});

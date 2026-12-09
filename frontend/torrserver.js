@@ -498,8 +498,10 @@ window.tsPlayerLoad = async (el, url, hash, index, kind, nonce) => {
     if ((result.problem === "status" && result.status === 404) || (result.value?.files?.length && !result.value.files.some((f) => f.index === index - 1))) {
       result = { problem: "missing", status: 404 };
     }
-    // seedpipe converts only MKV files: others play Direct.
-    const mkv = /\.mkv$/i.test([].concat(result.value?.files?.find((f) => f.index === index - 1)?.path ?? []).join("/"));
+    // seedpipe converts only MKV files: others play Direct. A file whose
+    // name could not be read may be one: seedpipe then says if it converts.
+    const named = result.value?.files?.find((f) => f.index === index - 1)?.path;
+    const mkv = named == null || /\.mkv$/i.test([].concat(named).join("/"));
     const probe = !result.problem && kind === "hls" && mkv ? await seedpipeTracks(url, hash, index, ctl.signal) : null;
     if (ctl.signal.aborted) return;
     playerMedia.set(el, { url, hash, index, probe });

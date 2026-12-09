@@ -662,7 +662,7 @@ func TestAnUnplayableFileOffersTheAlternativeThatApplies(t *testing.T) {
 	}
 	for _, want := range []string{
 		`data-show="$gstKnown && !$gst && !$hlsSession"`, "This server cannot convert it to HLS",
-		`data-show="$gstKnown && !$gst && $hlsSession"`, "seedpipe-hls serve --web-hls",
+		`data-show="$gstKnown && !$gst && $hlsSession"`, "started with --web-hls, and GStreamer installed",
 		`data-show="$gst && $hlsSession && !$_mkv"`, "converts only MKV files",
 		`data-show="!$gstKnown"`, "Couldn't check whether this server can convert it to HLS",
 		"for VLC, another player or your TV",
@@ -865,6 +865,10 @@ func TestASessionEnginesHLSPlaysHereOnlyAndSaysWhyItCouldNotRun(t *testing.T) {
 		`data-show="$gst && (!$hlsSession || false)"`, // the MP4's
 		"window.playHlsSession(file + ':' + audio, window.appHlsApi($activeHash, +$activeFileIndex, audio)",
 		`data-on:torr-hls-problem="$_hlsProblem = evt.detail"`,
+		// A status poll that fails a moment must not restart what plays.
+		"if ($playKind === 'hls' && @peek(() => $hlsSession)) {",
+		// The tracks answer may turn the play Direct: its stream follows.
+		"const url = $playKind === 'hls' ? '/api/torrents/stream/gst/' + encodeURIComponent($activeHash) + '/master.m3u8?index=' + $activeFileIndex + '&audio=' + $audioTrack : '/api/torrents/stream/stream?link=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex + '&play'",
 		"already converting as many files as it can",
 		"converts only MKV files to HLS. Play this file Direct.",
 		"MKV files converted by the torrent server as they play here",
