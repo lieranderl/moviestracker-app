@@ -34,13 +34,17 @@ export const saveToken = (url, token) => {
   }
 };
 
-// detail is seedpipe's reason from its problem+json body.
-const detail = async (res) => {
+// reason is seedpipe's problem+json body: its detail, and its type's last
+// part (the slug, such as hls-busy).
+const reason = async (res) => {
   try {
     const p = await res.json();
-    return typeof p?.detail === "string" ? p.detail.slice(0, 500) : "";
+    return {
+      error: typeof p?.detail === "string" ? p.detail.slice(0, 500) : "",
+      slug: typeof p?.type === "string" ? p.type.split(/[/#:]/).pop() : "",
+    };
   } catch {
-    return "";
+    return { error: "", slug: "" };
   }
 };
 
@@ -49,8 +53,10 @@ const detail = async (res) => {
 // page, not this computer), "unreachable" (not running, the page's origin not
 // allowed with --cors-origin, or its certificate not trusted), "login" (no
 // token, a wrong one, or too many wrong ones: 401, 403, 429), "timeout",
-// "status" (with seedpipe's reason as error), or "aborted".
-const call = async (url, path, { method = "GET", body, json, read = (res) => res.json(), signal, timeout = timeoutMs, ok = [] } = {}) => {
+// "status" (with seedpipe's reason as error and its problem type as slug), or
+// "aborted". A 429 with a problem type other than sign-in throttling (such as
+// hls-busy) is a "status".
+const call = async (url, path, { method = "GET", body, json, read = (res) => res.json(), signal, timeout = timeoutMs, ok = [], keepalive = false } = {}) => {
   const target = new URL(path, `${url}/`);
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname);
   if (globalThis.window?.location?.protocol === "https:" && target.protocol === "http:" && !local) {
@@ -68,9 +74,15 @@ const call = async (url, path, { method = "GET", body, json, read = (res) => res
   signal?.addEventListener("abort", abort);
   const timer = setTimeout(abort, timeout);
   try {
-    const res = await fetch(target, { method, headers, body, signal: ctl.signal });
-    if ([401, 403, 429].includes(res.status)) return { problem: "login", status: res.status };
-    if (!res.ok && !ok.includes(res.status)) return { problem: "status", status: res.status, error: await detail(res), headers: res.headers };
+    const init = { method, headers, body, signal: ctl.signal };
+    if (keepalive) init.keepalive = true;
+    const res = await fetch(target, init);
+    if ([401, 403].includes(res.status)) return { problem: "login", status: res.status };
+    if (!res.ok && !ok.includes(res.status)) {
+      const why = await reason(res);
+      if (res.status === 429 && !why.slug.startsWith("hls-")) return { problem: "login", status: res.status };
+      return { problem: "status", status: res.status, ...why, headers: res.headers };
+    }
     return { value: res.ok ? await read(res) : null, status: res.status, headers: res.headers };
   } catch (err) {
     if (signal?.aborted) return { problem: "aborted" };
@@ -83,12 +95,13 @@ const call = async (url, path, { method = "GET", body, json, read = (res) => res
 
 const hashPath = (hash) => `api/v1/torrents/${encodeURIComponent(hash)}`;
 
-// check is seedpipe's version: { version } or a problem.
+// check is seedpipe's version, and whether it converts Matroska files to HLS
+// for desktop browsers: { version, hls } or a problem.
 export const check = async (url, signal) => {
   const res = await call(url, "api/v1/status", { signal });
   if (res.problem) return res;
   const version = typeof res.value?.version === "string" ? res.value.version : "";
-  return version ? { version: `seedpipe ${version}` } : { problem: "status", status: res.status };
+  return version ? { version: `seedpipe ${version}`, hls: res.value.hls === true } : { problem: "status", status: res.status };
 };
 
 // filesCache keeps each torrent's files by address and hash: a torrent's
@@ -219,3 +232,93 @@ export const resumeAt = async (url, hash, index) => {
   const ms = Array.isArray(res.value) ? res.value.find((f) => f?.index === index - 1)?.resume_position_ms : 0;
   return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : 0;
 };
+
+// Desktop HLS (seedpipe 0.7, serve --web-hls): seedpipe converts a Matroska
+// file to HLS for a browser that cannot play it. Unlike the calls above,
+// these reject with an Error whose problem is call's kind or one of their
+// own: "busy" (both of seedpipe's sessions in use), "unconvertible" (no such
+// torrent, or a file that is not .mkv), "unavailable" (HLS is off) and, for a
+// session, "expired". The player consumes them as rejections.
+
+// slugProblems are seedpipe's problem types the player tells apart.
+const slugProblems = { "hls-busy": "busy", "not-convertible": "unconvertible", "hls-unavailable": "unavailable" };
+
+// must is a call's value, or rejects with its problem.
+const must = (res, missing = {}) => {
+  if (!res.problem) return res.value;
+  const problem = (res.problem === "status" && (slugProblems[res.slug] || missing[res.status])) || res.problem;
+  throw Object.assign(new Error(res.error || `seedpipe: ${problem}`), { problem, status: res.status, slug: res.slug });
+};
+
+const fileHls = (hash, index) => `${hashPath(hash)}/files/${index - 1}`;
+const sessionPath = (id) => `api/v1/hls/${encodeURIComponent(id)}`;
+const malformed = (status) => Object.assign(new Error("seedpipe: unexpected answer"), { problem: "status", status });
+
+// absolute makes a session's signed stream and subtitles paths absolute
+// addresses on the seedpipe.
+const absolute = (url, value) => {
+  const out = { ...value };
+  for (const key of ["stream", "subtitles"]) {
+    if (key in out) out[key] = signed(url, out[key]);
+  }
+  return out;
+};
+
+// tracks is a file's (numbered from 1) Matroska tracks: { state: "pending" |
+// "unavailable" | "ready", tracks: [{ id, kind, codec, language, name,
+// default, forced, enabled, supported }] } as seedpipe lists them.
+export const tracks = async (url, hash, index, signal) => {
+  const res = await call(url, `${fileHls(hash, index)}/tracks`, { signal });
+  const value = must(res);
+  if (typeof value?.state !== "string" || !Array.isArray(value.tracks)) throw malformed(res.status);
+  return { state: value.state, tracks: value.tracks };
+};
+
+// hlsStart starts converting a file (numbered from 1) at startMs, with the
+// audio track whose seedpipe id is audio (0: the default): { id, stream,
+// subtitles }, the stream and subtitles prefix absolute signed addresses.
+export const hlsStart = async (url, hash, index, { startMs = 0, audio = 0 } = {}, signal) => {
+  const json = { start_ms: Math.max(0, Math.floor(startMs)) };
+  if (audio > 0) json.audio = String(audio);
+  const res = await call(url, `${fileHls(hash, index)}/hls`, { method: "POST", json, signal, timeout: 15000 });
+  const value = must(res);
+  const out = { id: value?.id, stream: signed(url, value?.stream), subtitles: signed(url, value?.subtitles) };
+  if (typeof out.id !== "string" || !out.id || !out.stream) throw malformed(res.status);
+  return out;
+};
+
+// hlsStatus is a session's state, seedpipe's own with its stream and
+// subtitles prefix absolute and signed anew: { state: "starting" } |
+// { state: "ready", stream, subtitles, start_ms, duration_ms, audio } |
+// { state: "failed", error }. A session seedpipe no longer holds is "expired".
+export const hlsStatus = async (url, id, signal) => {
+  const res = await call(url, sessionPath(id), { signal });
+  const value = must(res, { 404: "expired" });
+  if (typeof value?.state !== "string") throw malformed(res.status);
+  return absolute(url, value);
+};
+
+// hlsClose ends a session, even as the page unloads; it never rejects.
+export const hlsClose = async (url, id) => {
+  try {
+    await call(url, sessionPath(id), { method: "DELETE", read: () => null, keepalive: true });
+  } catch {
+    // Closing is best effort: seedpipe ends an idle session after 45 s.
+  }
+};
+
+// hlsRate tells seedpipe the playback rate, in percent (50 to 200), so the
+// conversion keeps pace.
+export const hlsRate = async (url, id, percent) => {
+  const value = Math.min(200, Math.max(50, Math.round(percent)));
+  must(await call(url, `${sessionPath(id)}/rate`, { method: "POST", json: { percent: value }, read: () => null }));
+};
+
+// hlsApi is the player's driver for one file's conversions, with the audio
+// track chosen (0: the default).
+export const hlsApi = (url, hash, index, audio = 0) => ({
+  start: (startMs) => hlsStart(url, hash, index, { startMs, audio }),
+  status: (id) => hlsStatus(url, id),
+  close: (id) => hlsClose(url, id),
+  rate: (id, percent) => hlsRate(url, id, percent),
+});

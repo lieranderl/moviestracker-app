@@ -57,9 +57,14 @@ func (s *Server) hlsShareLink(hash string, f torrents.File) string {
 	return "/s/" + s.links.Load().Token(hash, f.Number) + "/hls/master.m3u8"
 }
 
-// streamLinks gives views both share links of each file.
+// streamLinks gives views both share links of each file. An engine whose
+// HLS is a session the player drives has no HLS link to share.
 func (s *Server) streamLinks() views.StreamLinks {
-	return views.StreamLinks{Direct: s.shareLink, HLS: s.hlsShareLink, Page: s.titlePages()}
+	hls := s.hlsShareLink
+	if _, ok := s.hlsSessions(); ok {
+		hls = func(string, torrents.File) string { return "" }
+	}
+	return views.StreamLinks{Direct: s.shareLink, HLS: hls, Page: s.titlePages()}
 }
 
 // engineLabel is how pages name the TorrServer in use. Its address stays in

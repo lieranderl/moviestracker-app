@@ -37,7 +37,7 @@ afterEach(() => {
 test("a user's seedpipe answers with its version, asked with their browser-only token", async () => {
   seedpipe.saveToken(server, "s3cret");
   routes["GET /api/v1/status"] = () => json({ version: "0.2.0", torrents: 0 });
-  expect(await seedpipe.check(server)).toEqual({ version: "seedpipe 0.2.0" });
+  expect(await seedpipe.check(server)).toEqual({ version: "seedpipe 0.2.0", hls: false });
   expect(requests.mock.calls[0][1].headers.Authorization).toBe("Bearer s3cret");
 });
 
@@ -124,4 +124,104 @@ test("a torrent's playlist is seedpipe's signed one", async () => {
   routes["POST /api/v1/play"] = () => json({ url: "/s", playlist: "/api/v1/playlist/x?sig=1" });
   routes["GET /api/v1/playlist/x?sig=1"] = () => new Response("#EXTM3U\n");
   expect(await seedpipe.playlist(server, hash)).toMatchObject({ value: "#EXTM3U\n" });
+});
+
+const problem = (status, slug) =>
+  new Response(JSON.stringify({ type: `https://seedpipe.dev/problems/${slug}`, title: slug, status, detail: slug }), { status, headers: { "Content-Type": "application/problem+json" } });
+const session = "a".repeat(64);
+const signedStream = `/hls/${session}/1700000000/sig/index.m3u8`;
+const signedSubs = `/hls/${session}/1700000000/sig/subs/`;
+
+test("a seedpipe that converts Matroska for desktop browsers says so", async () => {
+  routes["GET /api/v1/status"] = () => json({ version: "0.7.0", hls: true });
+  expect(await seedpipe.check(server)).toEqual({ version: "seedpipe 0.7.0", hls: true });
+});
+
+test("a file's tracks are asked for by seedpipe's file number", async () => {
+  const tracks = [{ id: "2", kind: "audio", codec: "ac3", language: "eng", name: null, default: true, forced: false, enabled: true, supported: true }];
+  routes[`GET /api/v1/torrents/${hash}/files/1/tracks`] = () => json({ state: "ready", tracks });
+  expect(await seedpipe.tracks(server, hash, 2)).toEqual({ state: "ready", tracks });
+});
+
+test("a conversion starts where asked, with the default audio, and plays from absolute signed links", async () => {
+  seedpipe.saveToken(server, "s3cret");
+  routes[`POST /api/v1/torrents/${hash}/files/0/hls`] = () =>
+    json({ id: session, status: `/api/v1/hls/${session}`, stream: signedStream, subtitles: signedSubs }, { status: 202 });
+  expect(await seedpipe.hlsStart(server, hash, 1, { startMs: 61000 })).toEqual({ id: session, stream: `${server}${signedStream}`, subtitles: `${server}${signedSubs}` });
+  const [, init] = requests.mock.calls[0];
+  expect(JSON.parse(init.body)).toEqual({ start_ms: 61000 });
+  expect(init.headers.Authorization).toBe("Bearer s3cret");
+});
+
+test("a conversion of a chosen audio track names it as seedpipe's track id", async () => {
+  routes[`POST /api/v1/torrents/${hash}/files/0/hls`] = () => json({ id: session, stream: signedStream, subtitles: signedSubs }, { status: 202 });
+  await seedpipe.hlsStart(server, hash, 1, { audio: 3 });
+  expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ start_ms: 0, audio: "3" });
+});
+
+test("a conversion seedpipe cannot start says why", async () => {
+  const start = () => seedpipe.hlsStart(server, hash, 1);
+  routes[`POST /api/v1/torrents/${hash}/files/0/hls`] = () => problem(429, "hls-busy");
+  await expect(start()).rejects.toMatchObject({ problem: "busy" });
+  routes[`POST /api/v1/torrents/${hash}/files/0/hls`] = () => problem(404, "not-convertible");
+  await expect(start()).rejects.toMatchObject({ problem: "unconvertible" });
+  routes[`POST /api/v1/torrents/${hash}/files/0/hls`] = () => problem(404, "hls-unavailable");
+  await expect(start()).rejects.toMatchObject({ problem: "unavailable" });
+  routes[`POST /api/v1/torrents/${hash}/files/0/hls`] = () => new Response("", { status: 401 });
+  await expect(start()).rejects.toMatchObject({ problem: "login" });
+  await expect(start()).rejects.toBeInstanceOf(Error);
+});
+
+test("a conversion's status carries fresh absolute signed links", async () => {
+  routes[`GET /api/v1/hls/${session}`] = () => json({ state: "ready", stream: signedStream, subtitles: signedSubs, start_ms: 60000, duration_ms: 888000, audio: null });
+  expect(await seedpipe.hlsStatus(server, session)).toEqual({
+    state: "ready",
+    stream: `${server}${signedStream}`,
+    subtitles: `${server}${signedSubs}`,
+    start_ms: 60000,
+    duration_ms: 888000,
+    audio: null,
+  });
+  routes[`GET /api/v1/hls/${session}`] = () => json({ state: "starting" });
+  expect(await seedpipe.hlsStatus(server, session)).toEqual({ state: "starting" });
+});
+
+test("a conversion seedpipe no longer holds has expired", async () => {
+  routes[`GET /api/v1/hls/${session}`] = () => problem(404, "hls-session-not-found");
+  await expect(seedpipe.hlsStatus(server, session)).rejects.toMatchObject({ problem: "expired" });
+});
+
+test("a finished conversion is closed even as the page unloads, and closing never fails", async () => {
+  routes[`DELETE /api/v1/hls/${session}`] = () => new Response(null, { status: 204 });
+  await seedpipe.hlsClose(server, session);
+  expect(requests.mock.calls[0][1]).toMatchObject({ method: "DELETE", keepalive: true });
+  globalThis.fetch = mock(async () => {
+    throw new TypeError("offline");
+  });
+  expect(await seedpipe.hlsClose(server, session)).toBeUndefined();
+});
+
+test("a playback rate change is told to seedpipe in percent", async () => {
+  routes[`POST /api/v1/hls/${session}/rate`] = () => new Response(null, { status: 204 });
+  await seedpipe.hlsRate(server, session, 150);
+  expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ percent: 150 });
+});
+
+test("the player's conversion driver starts, polls, rates and closes one file's conversions", async () => {
+  routes[`POST /api/v1/torrents/${hash}/files/1/hls`] = () => json({ id: session, stream: signedStream, subtitles: signedSubs }, { status: 202 });
+  routes[`GET /api/v1/hls/${session}`] = () => json({ state: "starting" });
+  routes[`POST /api/v1/hls/${session}/rate`] = () => new Response(null, { status: 204 });
+  routes[`DELETE /api/v1/hls/${session}`] = () => new Response(null, { status: 204 });
+  const api = seedpipe.hlsApi(server, hash, 2, 4);
+  expect((await api.start(30000)).stream).toBe(`${server}${signedStream}`);
+  expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ start_ms: 30000, audio: "4" });
+  expect(await api.status(session)).toEqual({ state: "starting" });
+  await api.rate(session, 125);
+  await api.close(session);
+  expect(requests.mock.calls.map(([t, i]) => `${i.method || "GET"} ${t.pathname}`)).toEqual([
+    `POST /api/v1/torrents/${hash}/files/1/hls`,
+    `GET /api/v1/hls/${session}`,
+    `POST /api/v1/hls/${session}/rate`,
+    `DELETE /api/v1/hls/${session}`,
+  ]);
 });

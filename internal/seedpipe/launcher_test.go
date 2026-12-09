@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -382,5 +383,153 @@ func TestTheEngineSpeaksTheRealSeedpipeAPI(t *testing.T) {
 	}
 	if code := statusCode(url, ""); code != 0 {
 		t.Errorf("seedpipe still answers after Stop (%d)", code)
+	}
+}
+
+// fakeWorker writes a stand-in seedpipe-hls-worker that records its
+// arguments and one variable of its environment in log and exits with code.
+func fakeWorker(t *testing.T, code string) (worker, log string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in worker is a shell script")
+	}
+	dir := t.TempDir()
+	worker, log = filepath.Join(dir, "seedpipe-hls-worker"), filepath.Join(dir, "log")
+	script := "#!/bin/sh\necho \"$@ $GST_TEST\" >> '" + log + "'\nexit " + code + "\n"
+	if err := os.WriteFile(worker, []byte(script), 0o700); err != nil { // #nosec G306 -- a program
+		t.Fatal(err)
+	}
+	return worker, log
+}
+
+func startWithWorker(t *testing.T, worker string) []string {
+	t.Helper()
+	dir := t.TempDir()
+	l := seedpipe.NewLauncher(seedpipe.LaunchConfig{
+		Binary: os.Args[0], Dir: dir, Port: freePort(t), Env: []string{fakeEnv + "=1", "GST_TEST=env"},
+		HLSWorker:    worker,
+		ReadyTimeout: 10 * time.Second, MinBackoff: 20 * time.Millisecond, MaxBackoff: 200 * time.Millisecond,
+	})
+	t.Cleanup(func() { _ = l.Stop() })
+	if err := l.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "args")) // #nosec G304 -- the test's temporary directory
+	return strings.Split(string(args), "\n")
+}
+
+func TestSeedpipeConvertsToHLSWhenItsWorkerPassesItsCheck(t *testing.T) {
+	worker, log := fakeWorker(t, "0")
+	args := startWithWorker(t, worker)
+	if !slices.Contains(args, "--web-hls="+worker) {
+		t.Errorf("args %q lack --web-hls=%s", args, worker)
+	}
+	checked, _ := os.ReadFile(log) // #nosec G304 -- the test's temporary directory
+	if strings.TrimSpace(string(checked)) != "--check env" {
+		t.Errorf("the worker ran as %q, want its check with seedpipe's environment", checked)
+	}
+}
+
+func TestSeedpipeRunsWithoutHLSWhenItsWorkerFailsItsCheck(t *testing.T) {
+	worker, _ := fakeWorker(t, "1")
+	for _, a := range startWithWorker(t, worker) {
+		if strings.HasPrefix(a, "--web-hls") {
+			t.Errorf("seedpipe was given %s: it refuses to start when the check fails", a)
+		}
+	}
+}
+
+func TestSeedpipeRunsWithoutHLSWithoutAWorker(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("matches the other launcher tests")
+	}
+	for _, a := range startWithWorker(t, "") {
+		if strings.HasPrefix(a, "--web-hls") {
+			t.Errorf("seedpipe was given %s without a worker", a)
+		}
+	}
+}
+
+func TestTheHLSWorkerIsFoundBesideSeedpipe(t *testing.T) {
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "seedpipe")
+	if got := seedpipe.FindWorker(binary); got != "" {
+		t.Errorf("found %q where there is no worker", got)
+	}
+	name := "seedpipe-hls-worker"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	worker := filepath.Join(dir, name)
+	if err := os.WriteFile(worker, []byte("#!/bin/sh\n"), 0o700); err != nil { // #nosec G306 -- a program
+		t.Fatal(err)
+	}
+	if got := seedpipe.FindWorker(binary); got != worker {
+		t.Errorf("found %q, want %q", got, worker)
+	}
+	if got := seedpipe.FindWorker(""); got != "" {
+		t.Errorf("no seedpipe, yet a worker %q", got)
+	}
+}
+
+func TestADownloadedGStreamerIsGivenToTheHLSWorker(t *testing.T) {
+	if got := seedpipe.GStreamerEnv(""); got != nil {
+		t.Errorf("no GStreamer folder, yet %q", got)
+	}
+	dir := t.TempDir()
+	if got := seedpipe.GStreamerEnv(dir); got != nil {
+		t.Errorf("a folder without GStreamer gave %q", got)
+	}
+	lib := filepath.Join(dir, "lib")
+	if err := os.MkdirAll(filepath.Join(lib, "gstreamer-1.0"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lib, "libgstreamer-1.0.0.dylib"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"DYLD_FALLBACK_LIBRARY_PATH=" + lib,
+		"GST_PLUGIN_SYSTEM_PATH_1_0=" + filepath.Join(lib, "gstreamer-1.0"),
+	}
+	if got := seedpipe.GStreamerEnv(dir); !slices.Equal(got, want) {
+		t.Errorf("without a plugin scanner: %q, want %q", got, want)
+	}
+	scanner := filepath.Join(dir, "libexec", "gstreamer-1.0", "gst-plugin-scanner")
+	if err := os.MkdirAll(filepath.Dir(scanner), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(scanner, nil, 0o700); err != nil { // #nosec G306 -- a program
+		t.Fatal(err)
+	}
+	if got := seedpipe.GStreamerEnv(dir); !slices.Equal(got, append(want, "GST_PLUGIN_SCANNER_1_0="+scanner)) {
+		t.Errorf("with a plugin scanner: %q", got)
+	}
+}
+
+// A GStreamer that arrives while Moviestracker runs (downloaded for
+// TorrServer, say) is given to the worker the next time seedpipe starts.
+func TestTheHLSWorkerSeesAGStreamerInstalledSinceMoviestrackerStarted(t *testing.T) {
+	worker, log := fakeWorker(t, "0")
+	gst := "none"
+	l := seedpipe.NewLauncher(seedpipe.LaunchConfig{
+		Binary: os.Args[0], Dir: t.TempDir(), Port: freePort(t), Env: []string{fakeEnv + "=1"},
+		StartEnv:     func() []string { return []string{"GST_TEST=" + gst} },
+		HLSWorker:    worker,
+		ReadyTimeout: 10 * time.Second, MinBackoff: 20 * time.Millisecond, MaxBackoff: 200 * time.Millisecond,
+	})
+	t.Cleanup(func() { _ = l.Stop() })
+	if err := l.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	gst = "downloaded"
+	if err := l.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	checked, _ := os.ReadFile(log) // #nosec G304 -- the test's temporary directory
+	if got := strings.Fields(string(checked)); !slices.Equal(got, []string{"--check", "none", "--check", "downloaded"}) {
+		t.Errorf("the worker's checks saw %q, want the GStreamer of each start", got)
 	}
 }

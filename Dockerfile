@@ -51,8 +51,11 @@ RUN TS_TARGET="$TARGETOS/$TARGETARCH" scripts/fetch-torrserver.sh /out/bin/torrs
       "Moviestracker runs it as a separate program and talks to it over HTTP." \
       > /out/doc/TorrServer-SOURCE.txt && \
     install -m 0644 LICENSE NOTICE packaging/docker/GSTREAMER.txt /out/doc/
-# seedpipe for the target CPU (statically linked), pinned and checked against
-# scripts/seedpipe.lock, with its licence, NOTICE and third-party licences.
+# seedpipe's HLS build for the target CPU, pinned and checked against
+# scripts/seedpipe.lock, with its licence, NOTICE and third-party licences:
+# seedpipe (statically linked) and, beside it in /usr/local/bin,
+# seedpipe-hls-worker, which links the GStreamer installed below (base, good,
+# bad and libav plugins; glibc 2.39 or later).
 RUN SP_TARGET="$TARGETOS/$TARGETARCH" scripts/fetch-seedpipe.sh /out/bin/seedpipe /out/doc
 
 # The runtime without GStreamer: CI's Trivy scan gates this stage's Debian
@@ -71,7 +74,8 @@ RUN apt-get update && \
 
 FROM base
 # GStreamer as TorrServer's README lists it (Debian 13: GStreamer 1.26), for
-# MKV, AC3/DTS and HEVC in the browser.
+# MKV, AC3/DTS and HEVC in the browser; seedpipe-hls-worker needs the same
+# plugins (base, good, bad, libav).
 # Each package keeps its licence in /usr/share/doc/<package>/copyright.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
@@ -80,6 +84,7 @@ RUN apt-get update && \
       gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
       gstreamer1.0-libav gstreamer1.0-tools && \
     rm -rf /var/lib/apt/lists/*
+# moviestracker, torrserver, seedpipe and seedpipe-hls-worker side by side.
 COPY --from=build /out/bin/ /usr/local/bin/
 COPY --from=build /out/doc/ /usr/share/doc/moviestracker/
 
