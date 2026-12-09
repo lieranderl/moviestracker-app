@@ -435,9 +435,9 @@ func newGStreamerInstaller(dataDir string, env config.Env, store *config.Store, 
 	}
 	root := gstRoot(dataDir)
 	slog.Info("GStreamer can be downloaded from Settings → Sources", "script", script)
-	engines := gstEngines{kind: func() string { return env.Apply(store.State()).EngineKind() }}
+	var ts, sp gstEngine
 	if sup != nil {
-		engines.torrServer = gstEngine{
+		ts = gstEngine{
 			use: func(ctx context.Context, dir string) error {
 				useAppGStreamer(ctx, torrMgr.Client(), sup, dir, root)
 				return nil
@@ -452,7 +452,7 @@ func newGStreamerInstaller(dataDir string, env config.Env, store *config.Store, 
 		}
 	}
 	if spLauncher != nil {
-		engines.seedpipe = gstEngine{
+		sp = gstEngine{
 			// The launcher reads the GStreamer at each start (StartEnv). Its
 			// first load is slow (a minute on a Mac that checks each new
 			// library), longer than the check at start allows: wait for it.
@@ -475,6 +475,7 @@ func newGStreamerInstaller(dataDir string, env config.Env, store *config.Store, 
 			},
 		}
 	}
+	engines := gstEngines{kind: func() string { return env.Apply(store.State()).EngineKind() }, torrServer: ts, seedpipe: sp}
 	return gstinstall.New(script, root, engines.use, gstinstall.WithCheck(engines.running, time.Second, 90*time.Second))
 }
 
