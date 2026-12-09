@@ -1,42 +1,83 @@
 name: Dependabot auto-merge
 
-# Turns on auto-merge for Dependabot's minor and patch updates; major ones
-# wait for a person. The pins app turns it on, not GITHUB_TOKEN: a merge made
-# by auto-merge that GITHUB_TOKEN turned on pushes to main without starting
-# any workflow, so main's CI and the web app's deploy (web.yml) never ran.
+# Turns on auto-merge for Dependabot's minor and patch updates; major ones and
+# updates without a version type (Docker digests) wait for a person. The pins
+# app turns it on, not GITHUB_TOKEN: a merge made by auto-merge that
+# GITHUB_TOKEN turned on pushes to main without starting any workflow, so
+# main's CI and the web app's deploy (web.yml) never ran.
 #
-# pull_request_target, so the job can use the `pins` environment, which only
-# main can use. It checks out and runs nothing from the pull request.
+# workflow_run after CI, so the job runs from main and can use the `pins`
+# environment, which only main can use. GitHub blocks pull_request_target on
+# public repositories by default. It checks out and runs nothing from the pull
+# request: it reads the update types from Dependabot's own commit message.
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] runs no code from the pull request
-    types: [opened, synchronize, reopened]
-    branches: [main]
+  workflow_run: # zizmor: ignore[dangerous-triggers] checks out and runs nothing from the pull request
+    workflows: [CI]
+    types: [completed]
+    branches: ["dependabot/**"]
 
 permissions: {}
 
 concurrency:
-  group: dependabot-merge-${{ github.event.pull_request.number }}
+  group: dependabot-merge-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: true
 
 jobs:
-  merge:
-    name: Auto-merge minor and patch updates
+  check:
+    name: Is it a minor or patch update?
+    # A fork can name its branch and workflow the same, not its repository.
     if: >-
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    environment: pins
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      pr: ${{ steps.meta.outputs.pr }}
     steps:
-      - id: meta
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - name: Read the pull request and its update types
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          pr="$(gh pr list --repo "$REPO" --head "$BRANCH" --state open \
+            --json number,author,headRefOid \
+            --jq '.[] | select(.author.login == "app/dependabot" and .headRefOid == env.SHA) | .number')"
+          if [ -z "$pr" ]; then
+            echo "No open Dependabot pull request at $SHA on $BRANCH."
+            exit 0
+          fi
+          types="$(gh api "repos/${REPO}/pulls/${pr}/commits" --paginate \
+            --jq '.[] | select(.author.login == "dependabot[bot]") | .commit.message' |
+            sed -n 's/^ *update-type: *//p' | sort -u)"
+          echo "Update types of #${pr}: ${types:-none}"
+          if [ -z "$types" ]; then
+            echo "No version update type: a person merges it."
+            exit 0
+          fi
+          if grep -qv -E '^version-update:semver-(patch|minor)$' <<<"$types"; then
+            echo "A major or unknown update: a person merges it."
+            exit 0
+          fi
+          echo "pr=$pr" >>"$GITHUB_OUTPUT"
 
+  merge:
+    name: Auto-merge minor and patch updates
+    needs: check
+    if: needs.check.outputs.pr != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: pins
+    permissions: {}
+    steps:
       - name: Get a token for the pins app
         id: app
-        if: contains(fromJSON('["version-update:semver-patch", "version-update:semver-minor"]'), steps.meta.outputs.update-type)
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.PINS_APP_CLIENT_ID }}
@@ -47,8 +88,8 @@ jobs:
 
       # Merges once every required check passes.
       - name: Merge when CI passes
-        if: steps.app.outputs.token != ''
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          PR: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge --auto --squash "$PR"
+          REPO: ${{ github.repository }}
+          PR: ${{ needs.check.outputs.pr }}
+        run: gh pr merge --repo "$REPO" --auto --squash "$PR"
