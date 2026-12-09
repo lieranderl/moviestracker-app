@@ -50,9 +50,11 @@ for arch in arm64 amd64; do
 done
 lipo -create -output "$contents/MacOS/moviestracker-server" "$work/moviestracker-arm64" "$work/moviestracker-amd64"
 lipo -create -output "$contents/MacOS/torrserver" "$work/torrserver-arm64" "$work/torrserver-amd64"
-# seedpipe: one universal program, with its licences.
+# seedpipe's HLS build: two universal programs side by side (seedpipe finds
+# seedpipe-hls-worker beside itself), with their licences.
 if [ -n "${SEEDPIPE_FROM:-}" ]; then
   install -m 0755 "$SEEDPIPE_FROM/seedpipe" "$contents/MacOS/seedpipe"
+  install -m 0755 "$SEEDPIPE_FROM/seedpipe-hls-worker" "$contents/MacOS/seedpipe-hls-worker"
   install -m 0644 "$SEEDPIPE_FROM/LICENSE" "$contents/Resources/licenses/seedpipe-LICENSE"
   install -m 0644 "$SEEDPIPE_FROM/NOTICE" "$contents/Resources/licenses/seedpipe-NOTICE"
   install -m 0644 "$SEEDPIPE_FROM/THIRD-PARTY-LICENSES.txt" "$contents/Resources/licenses/seedpipe-THIRD-PARTY-LICENSES.txt"
@@ -121,7 +123,8 @@ Moviestracker runs it as a separate program and talks to it over HTTP.
 SOURCE
 
 # Ad hoc signatures: required on Apple Silicon, and they keep the bundle sealed.
-codesign --force --sign - "$contents/MacOS/moviestracker-server" "$contents/MacOS/torrserver" "$contents/MacOS/seedpipe"
+codesign --force --sign - "$contents/MacOS/moviestracker-server" "$contents/MacOS/torrserver" \
+  "$contents/MacOS/seedpipe" "$contents/MacOS/seedpipe-hls-worker"
 codesign --force --sign - "$app"
 
 ln -s /Applications "$work/dmg/Applications"

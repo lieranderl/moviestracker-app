@@ -120,7 +120,7 @@ func TestTheLocalPlayerOffersToResumeWhereTheAccountStopped(t *testing.T) {
 	body := getResume(t, s, 2)
 	// The offer's state is patched with every answer, so reopening a file
 	// after dismissing its offer shows it again.
-	for _, want := range []string{`id="torr-resume"`, "Resume from 42:10", `$_video.currentTime = 2530`, `"_resume":"` + duneHash + `-2"`, `"_resumeAt":2530`} {
+	for _, want := range []string{`id="torr-resume"`, "Resume from 42:10", `window.playerSeek($_video, 2530)`, `"_resume":"` + duneHash + `-2"`, `"_resumeAt":2530`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("resume patch lacks %q:\n%s", want, body)
 		}

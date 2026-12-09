@@ -66,7 +66,7 @@ templ TorrResume(hash string, index int, at time.Duration) {
 			>
 				@Icon("history", "size-4")
 				<span>{ trf(ctx, "Resume from %s", clockTime(at)) }</span>
-				<button type="button" class="btn btn-sm btn-primary" data-on:click={ fmt.Sprintf("$_video.currentTime = %d; $_resume = ''", int(at/time.Second)) }>{ tr(ctx, "Resume") }</button>
+				<button type="button" class="btn btn-sm btn-primary" data-on:click={ fmt.Sprintf("window.playerSeek($_video, %d); $_resume = ''", int(at/time.Second)) }>{ tr(ctx, "Resume") }</button>
 				<button type="button" class="btn btn-sm btn-ghost" data-on:click="$_resume = ''">{ tr(ctx, "Start over") }</button>
 			</div>
 		}

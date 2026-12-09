@@ -88,6 +88,8 @@ fi
 step "The image carries the pinned seedpipe"
 [ "$(docker run --rm --entrypoint /usr/local/bin/seedpipe "$image" --version | awk '{print $2}')" = "$(awk '$1 == "version" {print $2}' "$root/scripts/seedpipe.lock")" ] ||
   fail "/usr/local/bin/seedpipe is not the pinned seedpipe"
+docker run --rm --entrypoint /usr/local/bin/seedpipe-hls-worker "$image" --check >/dev/null ||
+  fail "seedpipe's HLS worker cannot run with the image's GStreamer"
 
 step "Licences travel with the image"
 for f in LICENSE NOTICE TorrServer-LICENSE TorrServer-SOURCE.txt GSTREAMER.txt seedpipe-LICENSE seedpipe-NOTICE seedpipe-THIRD-PARTY-LICENSES.txt; do

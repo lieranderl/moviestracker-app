@@ -294,33 +294,80 @@ func webSeedpipeGuide() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "</p><p><a href=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "</p><p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var18 string
-			templ_7745c5c3_Var18, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(seedpipeRepoURL + "/blob/main/docs/android-tv.md#settings")).ResolveURL(ctx)
+			templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "To play MKV files in this browser, install seedpipe's HLS package and start it with HLS on:"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 57, Col: 90}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 57, Col: 111}
 			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var18)
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"link link-primary\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</p>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = shellCommand("seedpipe-hls serve --web-hls --cors-origin https://moviestracker.net").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "<p><a href=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var19 string
-			templ_7745c5c3_Var19, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "See the Android TV settings for web apps"))
+			templ_7745c5c3_Var19, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(seedpipeRepoURL + "#desktop-browser-playback-with-hls")).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 57, Col: 214}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 59, Col: 86}
 			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var19))
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var19)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "</a>.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"link link-primary\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var20 string
+			templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "See how to install seedpipe's HLS package"))
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 59, Col: 211}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var20))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</a>.</p><p><a href=\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var21 string
+			templ_7745c5c3_Var21, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(seedpipeRepoURL + "/blob/main/docs/android-tv.md#settings")).ResolveURL(ctx)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 60, Col: 90}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var21)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"link link-primary\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var22 string
+			templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "See the Android TV settings for web apps"))
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 60, Col: 214}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var22))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "</a>.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -330,7 +377,7 @@ func webSeedpipeGuide() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Var20 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_Var23 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 			templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 			templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
 			if !templ_7745c5c3_IsBuffer {
@@ -342,69 +389,69 @@ func webSeedpipeGuide() templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "<p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "<p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var21 string
-			templ_7745c5c3_Var21, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Choose Add server below and enter http://localhost:7373 for seedpipe on this computer. For another device, use its trusted HTTPS address. Enter the server token if you configured one."))
+			var templ_7745c5c3_Var24 string
+			templ_7745c5c3_Var24, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Choose Add server below and enter http://localhost:7373 for seedpipe on this computer. For another device, use its trusted HTTPS address. Enter the server token if you configured one."))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 60, Col: 203}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 63, Col: 203}
 			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var21))
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var24))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = installStep(3, tr(ctx, "Connect it to Moviestracker")).Render(templ.WithChildren(ctx, templ_7745c5c3_Var20), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = installStep(3, tr(ctx, "Connect it to Moviestracker")).Render(templ.WithChildren(ctx, templ_7745c5c3_Var23), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</ol><p class=\"text-xs text-base-content/70\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "</ol><p class=\"text-xs text-base-content/70\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		var templ_7745c5c3_Var22 string
-		templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Browser playback depends on the video and audio formats your browser supports."))
+		var templ_7745c5c3_Var25 string
+		templ_7745c5c3_Var25, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Browser playback depends on the video and audio formats your browser supports."))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 64, Col: 94}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 67, Col: 94}
 		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var22))
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, " <a href=\"")
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var25))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		var templ_7745c5c3_Var23 string
-		templ_7745c5c3_Var23, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(seedpipeRepoURL)).ResolveURL(ctx)
-		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 65, Col: 43}
-		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var23)
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, " <a href=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"link link-primary\">")
+		var templ_7745c5c3_Var26 string
+		templ_7745c5c3_Var26, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(seedpipeRepoURL)).ResolveURL(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 68, Col: 43}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var26)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		var templ_7745c5c3_Var24 string
-		templ_7745c5c3_Var24, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "View seedpipe on GitHub"))
-		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 65, Col: 150}
-		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var24))
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"link link-primary\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "</a></p></div>")
+		var templ_7745c5c3_Var27 string
+		templ_7745c5c3_Var27, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "View seedpipe on GitHub"))
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_seedpipe_guide.templ`, Line: 68, Col: 150}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var27))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "</a></p></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -430,7 +477,7 @@ func seedpipeLogo() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "<svg aria-hidden=\"true\" viewBox=\"0 0 223 163\" width=\"33\" height=\"24\" class=\"shrink-0 text-primary\" fill=\"currentColor\"><g opacity=\"0.9\"><rect x=\"95\" y=\"22\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"95\" y=\"43\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"95\" y=\"64\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"95\" y=\"85\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"95\" y=\"106\" width=\"14\" height=\"14\" rx=\"4\"></rect></g> <g opacity=\"0.7\"><rect x=\"74\" y=\"22\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"74\" y=\"43\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"74\" y=\"64\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"74\" y=\"85\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"74\" y=\"127\" width=\"14\" height=\"14\" rx=\"4\"></rect></g> <g opacity=\"0.45\"><rect x=\"53\" y=\"1\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"53\" y=\"22\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"53\" y=\"64\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"53\" y=\"85\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"53\" y=\"106\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"53\" y=\"148\" width=\"14\" height=\"14\" rx=\"4\"></rect></g> <rect opacity=\"0.35\" x=\"17\" y=\"75\" width=\"12\" height=\"12\" rx=\"3\"></rect> <rect opacity=\"0.3\" x=\"29\" y=\"21\" width=\"10\" height=\"10\" rx=\"3\"></rect> <rect opacity=\"0.25\" x=\"31\" y=\"113\" width=\"8\" height=\"8\" rx=\"3\"></rect> <rect opacity=\"0.2\" x=\"1\" y=\"49\" width=\"7\" height=\"7\" rx=\"3\"></rect> <rect opacity=\"0.18\" x=\"3\" y=\"101\" width=\"6\" height=\"6\" rx=\"3\"></rect> <path stroke=\"currentColor\" stroke-width=\"14\" stroke-linejoin=\"round\" d=\"M123 19.6 L215 71 L123 122.4 Z\"></path></svg>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "<svg aria-hidden=\"true\" viewBox=\"0 0 223 163\" width=\"33\" height=\"24\" class=\"shrink-0 text-primary\" fill=\"currentColor\"><g opacity=\"0.9\"><rect x=\"95\" y=\"22\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"95\" y=\"43\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"95\" y=\"64\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"95\" y=\"85\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"95\" y=\"106\" width=\"14\" height=\"14\" rx=\"4\"></rect></g> <g opacity=\"0.7\"><rect x=\"74\" y=\"22\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"74\" y=\"43\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"74\" y=\"64\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"74\" y=\"85\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"74\" y=\"127\" width=\"14\" height=\"14\" rx=\"4\"></rect></g> <g opacity=\"0.45\"><rect x=\"53\" y=\"1\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"53\" y=\"22\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"53\" y=\"64\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"53\" y=\"85\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"53\" y=\"106\" width=\"14\" height=\"14\" rx=\"4\"></rect> <rect x=\"53\" y=\"148\" width=\"14\" height=\"14\" rx=\"4\"></rect></g> <rect opacity=\"0.35\" x=\"17\" y=\"75\" width=\"12\" height=\"12\" rx=\"3\"></rect> <rect opacity=\"0.3\" x=\"29\" y=\"21\" width=\"10\" height=\"10\" rx=\"3\"></rect> <rect opacity=\"0.25\" x=\"31\" y=\"113\" width=\"8\" height=\"8\" rx=\"3\"></rect> <rect opacity=\"0.2\" x=\"1\" y=\"49\" width=\"7\" height=\"7\" rx=\"3\"></rect> <rect opacity=\"0.18\" x=\"3\" y=\"101\" width=\"6\" height=\"6\" rx=\"3\"></rect> <path stroke=\"currentColor\" stroke-width=\"14\" stroke-linejoin=\"round\" d=\"M123 19.6 L215 71 L123 122.4 Z\"></path></svg>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

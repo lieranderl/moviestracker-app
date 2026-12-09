@@ -89,6 +89,9 @@ type Status struct {
 	Profile  string `json:"profile"`
 	Torrents int    `json:"torrents"`
 	UptimeMS int64  `json:"uptime_ms"`
+	// HLS says desktop HLS is on: serve --web-hls with a worker that
+	// passed its check.
+	HLS bool `json:"hls"`
 }
 
 // Status reads seedpipe's status.
@@ -102,14 +105,15 @@ func (e *Engine) Status(ctx context.Context) (Status, error) {
 	return st, err
 }
 
-// Info is seedpipe's version; it never converts to HLS.
+// Info is seedpipe's version and whether its desktop HLS is on, which runs
+// as per-viewer sessions.
 func (e *Engine) Info(ctx context.Context) (torrents.Info, error) {
 	st, err := e.Status(ctx)
 	if err != nil {
 		return torrents.Info{Name: Name}, err
 	}
 	e.rememberCache(st.Cache.ConfiguredBytes)
-	return torrents.Info{Name: Name, Version: st.Version, HLS: torrents.Capability{Known: true}, Detail: st}, nil
+	return torrents.Info{Name: Name, Version: st.Version, HLS: torrents.Capability{Known: true, Available: st.HLS}, HLSSession: true, Detail: st}, nil
 }
 
 // CacheSize is seedpipe's configured cache, read at most once a minute.

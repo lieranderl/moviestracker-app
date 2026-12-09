@@ -54,6 +54,9 @@ templ webSeedpipeGuide() {
 			@installStep(2, tr(ctx, "Start seedpipe and allow Moviestracker")) {
 				@shellCommand("seedpipe serve --cors-origin https://moviestracker.net")
 				<p>{ tr(ctx, "If you use Moviestracker at another address, replace https://moviestracker.net with that site's origin. For Docker, pass the same option to the server command.") }</p>
+				<p>{ tr(ctx, "To play MKV files in this browser, install seedpipe's HLS package and start it with HLS on:") }</p>
+				@shellCommand("seedpipe-hls serve --web-hls --cors-origin https://moviestracker.net")
+				<p><a href={ templ.SafeURL(seedpipeRepoURL + "#desktop-browser-playback-with-hls") } target="_blank" rel="noopener noreferrer" class="link link-primary">{ tr(ctx, "See how to install seedpipe's HLS package") }</a>.</p>
 				<p><a href={ templ.SafeURL(seedpipeRepoURL + "/blob/main/docs/android-tv.md#settings") } target="_blank" rel="noopener noreferrer" class="link link-primary">{ tr(ctx, "See the Android TV settings for web apps") }</a>.</p>
 			}
 			@installStep(3, tr(ctx, "Connect it to Moviestracker")) {

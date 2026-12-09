@@ -14,14 +14,18 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
-// torrPageSignals is the client state for the TorrServer page. $gst mirrors
-// TorrServer's GStreamer support (kept current by the SSE stream) and gates
-// every HLS/probe control; $gstKnown is false while that support could not
-// be checked, so "cannot" is never claimed for "unknown".
-func torrPageSignals(connected, gst, gstKnown, canRemove bool, linkOrigin string) string {
+// torrPageSignals is the client state for the TorrServer page. $gst says
+// whether the engine converts to HLS (kept current by the SSE stream) and
+// gates every HLS control; $gstKnown is false while that support could not
+// be checked, so "cannot" is never claimed for "unknown". $hlsSession is an
+// engine (seedpipe) whose HLS is a session the player drives: it converts
+// MKV only, and its HLS has no links to share ($_mkv: the playing file is
+// one). $_subs are the session's subtitle tracks; $_hlsProblem why its
+// conversion could not run.
+func torrPageSignals(connected, gst, gstKnown, hlsSession, canRemove bool, linkOrigin string) string {
 	origin, _ := json.Marshal(linkOrigin)
 	return fmt.Sprintf(`{
-	torrConnected: %t, _readinessChecking: false, gst: %t, gstKnown: %t, canRemove: %t, linkOrigin: %s,
+	torrConnected: %t, _readinessChecking: false, gst: %t, gstKnown: %t, hlsSession: %t, _mkv: false, _subs: [], _hlsProblem: '', canRemove: %t, linkOrigin: %s,
 	playerOpen: false, streamUrl: '', streamCleanUrl: '', streamHlsUrl: '', streamTitle: '', activeHash: '', activeFileIndex: 1,
 	streamBase: '', playKind: 'direct', playNonce: 0, audioTrack: -1, mediaInfoOpen: false, subTrack: -1,
 	_resume: '', _resumeAt: 0, _seekHint: '', _seekSum: 0, _seekAt: 0, _zone: '',
@@ -33,7 +37,7 @@ func torrPageSignals(connected, gst, gstKnown, canRemove bool, linkOrigin string
 	fileMenuOpen: false, _file: {hash: '', index: 1, title: '', format: '', clean: '', hls: '', video: false, tv: 0}, _mappingEpoch: 0, _mappingReadyEpoch: 0, _mappingFailed: 0,
 	confirmOpen: false, confirmHash: '', confirmName: '',
 	filterQuery: '', toast: '', toastError: false
-`+completionSignals+`}`, connected, gst, gstKnown, canRemove, origin)
+`+completionSignals+`}`, connected, gst, gstKnown, hlsSession, canRemove, origin)
 }
 
 // torrListActions is the single delegated click handler for every torrent and
@@ -48,7 +52,8 @@ const hash = encodeURIComponent(d.hash)
 switch (d.action) {
 	case 'play':
 		$streamCleanUrl = d.clean || ''; $streamHlsUrl = d.hls || ''; $streamTitle = d.title; $activeHash = d.hash; $activeFileIndex = +d.index
-		$playKind = d.kind === 'hls' && $gst ? 'hls' : 'direct'
+		$_mkv = d.format === 'MKV'
+		$playKind = d.kind === 'hls' && ` + hlsPlayable + ` ? 'hls' : 'direct'
 		` + torrStartPlay + `
 		break
 	case 'probe':
@@ -77,11 +82,9 @@ switch (d.action) {
 // Direct streams the original file, HLS goes through GStreamer and first
 // asks which audio tracks the file has.
 const torrStartPlay = `{
-	$audioTrack = -1; $subTrack = -1; $_audioMenu = false; $_subMenu = false
+	$audioTrack = -1; $subTrack = -1; $_audioMenu = false; $_subMenu = false; $_subs = []; $_hlsProblem = ''
 	const h = encodeURIComponent($activeHash)
-	$streamBase = $playKind === 'hls'
-		? '/api/torrents/stream/gst/' + h + '/master.m3u8?index=' + $activeFileIndex
-		: '/api/torrents/stream/stream?link=' + h + '&index=' + $activeFileIndex + '&play'
+	$streamBase = $playKind === 'hls' ? ` + torrGSTBase + ` : ` + torrDirectBase + `
 	$playNonce++
 	$playerOpen = true
 	if ($playKind === 'hls') {
@@ -161,17 +164,57 @@ func openFileMenu(clean, hls string) string {
 if ($_file.video && $_file.tv > 0) { @get('/api/episodes/mapping?' + new URLSearchParams({hash: $_file.hash, index: $_file.index, file: $_file.title, tv: $_file.tv, key: $_mappingEpoch}), {filterSignals: {include: /^$/}}) }`
 }
 
+// torrGSTBase and torrDirectBase are the playing file's GStreamer HLS and
+// Direct streams through the app.
+const (
+	torrGSTBase    = `'/api/torrents/stream/gst/' + encodeURIComponent($activeHash) + '/master.m3u8?index=' + $activeFileIndex`
+	torrDirectBase = `'/api/torrents/stream/stream?link=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex + '&play'`
+)
+
 // torrPlayback (re)starts the stream once the audio track is known: right
 // after the tracks response on play, and again whenever the picker changes it.
 // Only stream/audio changes within the same file retain its playback position.
+// Whether the engine runs sessions is read without depending on it: a status
+// poll that fails for a moment must not restart what plays. The stream
+// follows $playKind, which the tracks answer may turn to Direct.
 const torrPlayback = `if ($playNonce && $playerOpen && $audioTrack >= 0) {
 	const file = $activeHash.toLowerCase() + ':' + $activeFileIndex
-	const url = $streamBase + ($streamBase.includes('/gst/') ? '&audio=' + $audioTrack : '')
-	@peek(() => {
-		window.playHlsVideo($streamUrl = url, $_localPlayingFile === file)
-		$_localPlayingFile = file
-	})
+	if ($playKind === 'hls' && @peek(() => $hlsSession)) {
+		const audio = $audioTrack
+		@peek(() => {
+			$streamUrl = ''
+			window.playHlsSession(file + ':' + audio, window.appHlsApi($activeHash, +$activeFileIndex, audio), $_localPlayingFile === file, false, $_subs)
+			$_localPlayingFile = file
+		})
+	} else {
+		const url = $playKind === 'hls' ? ` + torrGSTBase + ` + '&audio=' + $audioTrack : ` + torrDirectBase + `
+		@peek(() => {
+			$streamBase = url
+			window.playHlsVideo($streamUrl = url, $_localPlayingFile === file)
+			$_localPlayingFile = file
+		})
+	}
 }`
+
+// hlsProblemText says, in the viewer's language, why the torrent server
+// could not run a conversion ($_hlsProblem, from player.js).
+func hlsProblemText(ctx context.Context) string {
+	return `({
+	busy: ` + trJS(ctx, "The torrent server is already converting as many files as it can. Close another player, then retry.") + `,
+	unconvertible: ` + trJS(ctx, "The torrent server converts only MKV files to HLS. Play this file Direct.") + `,
+	unavailable: ` + trJS(ctx, "HLS conversion is off on the torrent server.") + `,
+	seek: ` + trJS(ctx, "The torrent server could not start the conversion at this point.") + `,
+	expired: ` + trJS(ctx, "The conversion ended. Retry to continue.") + `,
+})[$_hlsProblem] || ` + trJS(ctx, "The conversion stopped. Retry, or play the file Direct.")
+}
+
+// hlsPlayable is whether the player can play the file as HLS: the engine
+// converts, and a session engine only MKV ($_mkv).
+const hlsPlayable = `($gst && (!$hlsSession || $_mkv))`
+
+// hlsShareable is whether the engine's HLS has links other players open:
+// TorrServer's GStreamer, not a session engine's.
+const hlsShareable = `$gst && !$hlsSession`
 
 // torrPlayerStatsStream keeps the stats row (and, with GStreamer, the media
 // info) current from one server stream while the player is open. The effect
@@ -180,7 +223,7 @@ const torrPlayback = `if ($playNonce && $playerOpen && $audioTrack >= 0) {
 // old stream ends.
 const torrPlayerStatsStream = `$playerOpen && $activeHash
 	? @get('/api/torrents/player-stats?stream=true&hash=' + encodeURIComponent($activeHash) +
-		($playKind === 'hls' ? '&gst=1&index=' + $activeFileIndex + '&audio=' + Math.max($audioTrack, 0) : ''), {filterSignals: {include: /^$/}})
+		($playKind === 'hls' && !$hlsSession ? '&gst=1&index=' + $activeFileIndex + '&audio=' + Math.max($audioTrack, 0) : ''), {filterSignals: {include: /^$/}})
 	: @get('/api/torrents/player-stats?stop=1', {filterSignals: {include: /^$/}})`
 
 // torrControlsShown keeps the control bar up while paused, while the pointer
@@ -201,8 +244,7 @@ const torrVideoDoubleTap = `const x = evt.offsetX / el.clientWidth
 if (x < 1 / 3 || x > 2 / 3) {
 	const step = x < 1 / 3 ? -10 : 10
 	const dir = step < 0 ? 'back' : 'fwd'
-	const end = Number.isFinite(el.duration) ? el.duration : Infinity
-	el.currentTime = Math.min(Math.max(0, el.currentTime + step), end)
+	window.playerSeek(el, window.playerTime(el) + step)
 	$_seekSum = ($_seekHint === dir ? $_seekSum : 0) + 10
 	$_seekHint = dir
 	$_seekAt = Date.now()
@@ -231,7 +273,7 @@ const torrPlayerKeys = `
 if (!$playerOpen || evt.metaKey || evt.ctrlKey || evt.altKey) return
 if (evt.target.closest('input:not([type=range]), textarea, select, [contenteditable]')) return
 const v = $_video
-const seek = (s) => { v.currentTime = Math.min(Math.max(0, v.currentTime + s), Number.isFinite(v.duration) ? v.duration : Infinity) }
+const seek = (s) => window.playerSeek(v, window.playerTime(v) + s)
 const turn = (d) => { v.muted = false; v.volume = Math.round(Math.min(1, Math.max(0, v.volume + d)) * 100) / 100 }
 switch (evt.key) {
 	case ' ': case 'k': v.paused ? v.play() : v.pause(); break
@@ -351,7 +393,7 @@ templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, 
 		<main
 			id="torrserver-app"
 			class="grow w-full max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6"
-			data-signals={ torrPageSignals(info.Online(), info.HLS.Available, info.HLS.Known, user.IsAdmin(), linkOrigin) }
+			data-signals={ torrPageSignals(info.Online(), info.HLS.Available, info.HLS.Known, info.HLSSession, user.IsAdmin(), linkOrigin) }
 		>
 			@resumeMissing()
 			<!-- Header & server status -->
@@ -867,16 +909,17 @@ templ torrPlayerModalFor(browser bool) {
 				data-on:waiting={ "$_waiting = true; " + completionStop }
 				data-on:playing={ "$_waiting = false; " + completionStart }
 				data-on:canplay="$_waiting = false"
-				data-on:timeupdate={ "$_seeking || ($_time = el.currentTime); " + completionTick }
+				data-on:timeupdate={ "$_seeking || ($_time = window.playerTime(el)); " + completionTick }
 				data-on:seeking={ completionReset }
 				data-on:seeked={ completionStart }
 				data-on:ratechange={ completionStart }
 				data-on:timeupdate__throttle.15s={ progressSave(browser) }
-				data-on:durationchange="$_dur = Number.isFinite(el.duration) ? el.duration : 0"
+				data-on:durationchange="$_dur = window.playerDuration(el)"
 				data-on:volumechange="$_vol = el.muted ? 0 : el.volume; $_muted = el.muted || el.volume === 0"
-				data-on:emptied={ "$_time = 0; $_dur = 0; $_paused = true; $_waiting = false; " + completionReset }
-				data-on:torr-subtitle="$subTrack = evt.detail"
+				data-on:emptied={ "$_time = window.playerTime(el); $_dur = window.playerDuration(el); $_paused = true; $_waiting = false; " + completionReset }
+				data-on:torr-subtitle="$subTrack = +evt.detail"
 				data-on:torr-unplayable="$_unplayable = evt.detail"
+				data-on:torr-hls-problem="$_hlsProblem = evt.detail"
 				data-class:controls-shown={ torrControlsShown }
 			></video>
 			@TorrResume("", 0, 0)
@@ -887,7 +930,7 @@ templ torrPlayerModalFor(browser bool) {
 				<div class="max-w-md text-center space-y-2 text-base-100">
 					@Icon("circle-alert", "size-8 mx-auto text-warning")
 					<p class="font-semibold">{ tr(ctx, "This browser cannot play") } <span data-text="$_unplayable"></span> { tr(ctx, "of this file.") }</p>
-					<div data-show="$gst">
+					<div data-show={ hlsPlayable + " && $playKind !== 'hls'" }>
 						<button
 							type="button"
 							class="btn btn-sm btn-secondary gap-1.5"
@@ -898,9 +941,28 @@ templ torrPlayerModalFor(browser bool) {
 						</button>
 						<p class="text-sm opacity-80 mt-2">{ tr(ctx, "HLS converts it as it plays, in any browser.") }</p>
 					</div>
-					<p class="text-sm opacity-80" data-show="$gstKnown && !$gst">{ tr(ctx, "This server cannot convert it to HLS: TorrServer's GStreamer build can.") }</p>
+					<p class="text-sm opacity-80" data-show="$gstKnown && !$gst && !$hlsSession">{ tr(ctx, "This server cannot convert it to HLS: TorrServer's GStreamer build can.") }</p>
+					<p class="text-sm opacity-80" data-show="$gstKnown && !$gst && $hlsSession">{ tr(ctx, "This torrent server cannot convert it to HLS: that needs seedpipe's HLS build, started with --web-hls, and GStreamer installed.") }</p>
+					<p class="text-sm opacity-80" data-show="$gst && $hlsSession && !$_mkv">{ tr(ctx, "The torrent server converts only MKV files to HLS.") }</p>
 					<p class="text-sm opacity-80" data-show="!$gstKnown">{ tr(ctx, "Couldn't check whether this server can convert it to HLS.") }</p>
 					<p class="text-sm opacity-80">{ tr(ctx, "Copy its Direct link below for VLC, another player or your TV, which play it as it is.") }</p>
+				</div>
+			</div>
+			<!-- The torrent server could not run the conversion (player.js names why). -->
+			<div class="absolute inset-0 z-20 grid place-items-center p-6 bg-base-content/90" data-show="$_hlsProblem && !$_unplayable" role="alert">
+				<div class="max-w-md text-center space-y-3 text-base-100">
+					@Icon("circle-alert", "size-8 mx-auto text-warning")
+					<p class="font-semibold" data-text={ hlsProblemText(ctx) }></p>
+					<div class="flex flex-wrap justify-center gap-2">
+						<button type="button" class="btn btn-sm btn-secondary gap-1.5" data-show="$_hlsProblem !== 'unconvertible' && $_hlsProblem !== 'unavailable'" data-on:click={ "$_hlsProblem = ''\n" + playerStart(browser) }>
+							@Icon("rotate-ccw", "size-4")
+							{ tr(ctx, "Retry") }
+						</button>
+						<button type="button" class="btn btn-sm btn-primary gap-1.5" data-on:click={ "$_hlsProblem = ''; $playKind = 'direct'\n" + playerStart(browser) }>
+							@Icon("play", "size-4")
+							{ trf(ctx, "Play %s", tr(ctx, "Direct")) }
+						</button>
+					</div>
 				</div>
 			</div>
 			<!--
@@ -949,7 +1011,7 @@ templ torrPlayerModalFor(browser bool) {
 					data-attr:max="$_dur || 0"
 					data-bind:_time
 					data-on:pointerdown="$_seeking = true"
-					data-on:change="$_video.currentTime = +el.value; $_seeking = false"
+					data-on:change="window.playerSeek($_video, +el.value); $_seeking = false"
 				/>
 				<div class="mt-1 flex items-center gap-1">
 					<button type="button" class="btn btn-ghost btn-sm btn-square text-neutral-content" aria-label={ tr(ctx, "Play or pause") } data-on:click="$_video.paused ? $_video.play() : $_video.pause()">
@@ -1060,7 +1122,7 @@ templ torrPlayerModalFor(browser bool) {
 				<span class="text-xs text-base-content/70">{ tr(ctx, "The original file, full quality. For VLC and other players, and TVs.") }</span>
 				@vlcNote()
 			</div>
-			<div role="group" aria-label={ tr(ctx, "HLS: converted by GStreamer") } class="w-full flex flex-wrap items-center gap-2" data-show="$gst">
+			<div role="group" aria-label={ tr(ctx, "HLS: converted by GStreamer") } class="w-full flex flex-wrap items-center gap-2" data-show={ hlsShareable }>
 				<span class="badge badge-sm badge-secondary badge-soft font-bold w-14 justify-center">HLS</span>
 				<button type="button" data-on:click={ "window.copyLink($streamHlsUrl, $linkOrigin).then(ok => { $toastError = !ok; $toast = ok ? " + trJS(ctx, "HLS link copied") + " : " + trJS(ctx, "Copy failed") + " })" } class="btn btn-xs btn-outline btn-secondary gap-1.5">
 					@Icon("link", "size-3.5")
@@ -1079,10 +1141,10 @@ templ torrPlayerModalFor(browser bool) {
 				</a>
 				<span class="text-xs text-base-content/70">{ tr(ctx, "Converted by GStreamer as it plays. Plays in any browser, on phones and TVs.") }</span>
 			</div>
-			<div class="w-full flex flex-wrap items-center gap-2 pt-2 border-t border-base-content/10" data-show="$gst">
+			<div class="w-full flex flex-wrap items-center gap-2 pt-2 border-t border-base-content/10" data-show={ hlsShareable }>
 				<button
 					type="button"
-					data-show="$gst"
+					data-show={ hlsShareable }
 					data-on:click="$probeHash = $activeHash; $probeIndex = $activeFileIndex; $probeOpen = true"
 					class="btn btn-xs btn-ghost gap-1.5 text-info"
 					title={ tr(ctx, "Inspect media codecs, audio streams, and subtitle tracks") }
@@ -1092,7 +1154,7 @@ templ torrPlayerModalFor(browser bool) {
 				</button>
 				<button
 					type="button"
-					data-show="$gst"
+					data-show={ hlsShareable }
 					data-on:click="$mediaInfoOpen = !$mediaInfoOpen"
 					data-class:btn-active="$mediaInfoOpen"
 					class="btn btn-xs btn-ghost gap-1.5"
@@ -1263,7 +1325,7 @@ templ torrFileMenuFor(browser bool) {
 					@Icon("link", "size-4")
 					{ tr(ctx, "Copy Direct link") }
 				</button>
-				<button type="button" data-show="$gst && $_file.video" data-on:click={ copyFileLink(ctx, "$_file.hls", "HLS link copied") } class="btn btn-sm btn-outline btn-secondary gap-1.5">
+				<button type="button" data-show={ hlsShareable + " && $_file.video" } data-on:click={ copyFileLink(ctx, "$_file.hls", "HLS link copied") } class="btn btn-sm btn-outline btn-secondary gap-1.5">
 					@Icon("link", "size-4")
 					{ tr(ctx, "Copy HLS link") }
 				</button>
@@ -1277,7 +1339,7 @@ templ torrFileMenuFor(browser bool) {
 				</div>
 			}
 		</section>
-		<button type="button" data-show="$gst && $_file.video" data-on:click="$fileMenuOpen = false; $probeHash = $_file.hash; $probeIndex = $_file.index; $probeOpen = true" class="btn btn-sm btn-ghost text-info gap-1.5 mt-4">
+		<button type="button" data-show={ hlsShareable + " && $_file.video" } data-on:click="$fileMenuOpen = false; $probeHash = $_file.hash; $probeIndex = $_file.index; $probeOpen = true" class="btn btn-sm btn-ghost text-info gap-1.5 mt-4">
 			@Icon("info", "size-4")
 			{ tr(ctx, "Inspect tracks") }
 		</button>
@@ -1645,8 +1707,11 @@ templ streamKindsLegend() {
 	>
 		<div class="grid gap-3 sm:grid-cols-2">
 			@streamKind(tr(ctx, "Direct"), tr(ctx, "The original file"), tr(ctx, "The original file, full quality. For VLC and other players, and TVs."), "file-play", false)
-			<div class="contents" data-show="$gst">
+			<div class="contents" data-show="$gst && !$hlsSession">
 				@streamKind("HLS", tr(ctx, "Converted as it plays"), tr(ctx, "Converted by GStreamer as it plays. Plays in any browser, on phones and TVs."), "monitor-play", true)
+			</div>
+			<div class="contents" data-show="$gst && $hlsSession">
+				@streamKind("HLS", tr(ctx, "Converted as it plays"), tr(ctx, "MKV files converted by the torrent server as they play here, in any browser."), "monitor-play", true)
 			</div>
 		</div>
 		<div class="flex justify-end">
@@ -1674,7 +1739,8 @@ templ streamKind(label, title, text, icon string, hls bool) {
 }
 
 // streamGroup plays a file one way, labelled and coloured the same
-// everywhere: Direct (primary) or HLS (secondary, only with GStreamer).
+// everywhere: Direct (primary) or HLS (secondary, when the engine converts:
+// a session engine only MKV).
 templ streamGroup(kind string, play templ.Attributes) {
 	{{
 		hls := kind == "hls"
@@ -1685,15 +1751,15 @@ templ streamGroup(kind string, play templ.Attributes) {
 			playHelpHLS = "$gst ? " + trJS(ctx, "Play the original file here. Browsers can't play every format: if it stays black or silent, use HLS or VLC") + " : " + jsString(playHelp)
 		}
 		if hls {
-			label, aria = "HLS", tr(ctx, "HLS: converted by GStreamer")
-			playHelp = tr(ctx, "Play here, converted by GStreamer: works in every browser, picks audio tracks")
+			label, aria = "HLS", tr(ctx, "HLS: converted as it plays")
+			playHelp = tr(ctx, "Play here, converted as it plays: works in every browser, picks audio tracks")
 		}
 	}}
 	<div
 		role="group"
 		aria-label={ aria }
 		if hls {
-			data-show="$gst"
+			data-show={ fmt.Sprintf("$gst && (!$hlsSession || %t)", play["data-format"] == "MKV") }
 		}
 		class={ "flex items-center rounded-field border",
 			templ.KV("border-primary/30 bg-primary/5", !hls), templ.KV("border-secondary/30 bg-secondary/5", hls) }
@@ -1728,7 +1794,7 @@ templ playlistButton(kind, href string, browser ...bool) {
 				data-kind={ kind }
 				data-url={ href }
 			}
-			data-show="$gst"
+			data-show={ hlsShareable }
 			aria-label={ tr(ctx, "HLS: converted by GStreamer") }
 			class="btn btn-xs btn-outline btn-secondary gap-1.5"
 		>
@@ -1793,7 +1859,7 @@ templ playKindSwitch(browser ...bool) {
 			type="button"
 			class="btn btn-xs join-item font-bold"
 			data-class="{ 'btn-secondary': $playKind === 'hls' }"
-			data-show="$gst"
+			data-show={ hlsPlayable }
 			aria-label={ trf(ctx, "Play %s", "HLS") }
 			data-on:click={ "if ($playKind !== 'hls') { $playKind = 'hls'\n" + playerStart(cloud) + "\n}" }
 		>HLS</button>

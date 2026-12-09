@@ -21,7 +21,7 @@ func webListActions(ctx context.Context) string {
 	return `const b = evt.target.closest('[data-action]'); if (!b) return; const d = b.dataset
  switch (d.action) {
  case 'play':
-  $activeHash = d.hash; $activeFileIndex = +d.index; $streamTitle = d.title; $_resumeHref = '/search'; $playKind = d.kind === 'hls' && $gst ? 'hls' : 'direct'; ` + webStartPlay() + `; break
+  $activeHash = d.hash; $activeFileIndex = +d.index; $streamTitle = d.title; $_resumeHref = '/search'; $_mkv = d.format === 'MKV'; $playKind = d.kind === 'hls' && ` + hlsPlayable + ` ? 'hls' : 'direct'; ` + webStartPlay() + `; break
  case 'files': tsPlayerFiles(el, $tsSelected, d.hash); break
  case 'drop': tsTorrentAction(el, $tsSelected, 'drop', d.hash); break
  case 'remove': $confirmHash = d.hash; $confirmName = d.title; $confirmOpen = true; break
@@ -56,7 +56,7 @@ func webTorrentsBox() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section id=\"ts-torrents-box\" class=\"space-y-4\" data-ref:_list data-signals:_ts-list-matching=\"false\" data-show=\"$tsSelected && $tsStatus.ok\" data-effect=\"$gst = $tsStatus.hls; $gstKnown = $tsStatus.hlsKnown; $tsSelected && $tsStatus.ok && tsList(el, $tsSelected)\" data-on-interval__duration.5s=\"$tsSelected && $tsStatus.ok && tsList(el, $tsSelected, $_tsListMatching)\" data-on:click=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section id=\"ts-torrents-box\" class=\"space-y-4\" data-ref:_list data-signals:_ts-list-matching=\"false\" data-show=\"$tsSelected && $tsStatus.ok\" data-effect=\"$gst = $tsStatus.hls; $gstKnown = $tsStatus.hlsKnown; $hlsSession = !!$tsStatus.hlsSession; $tsSelected && $tsStatus.ok && tsList(el, $tsSelected)\" data-on-interval__duration.5s=\"$tsSelected && $tsStatus.ok && tsList(el, $tsSelected, $_tsListMatching)\" data-on:click=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

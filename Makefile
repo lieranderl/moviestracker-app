@@ -29,7 +29,7 @@ help:
 	@echo "  make ci              Run the complete CI quality gate"
 	@echo "  make build           Build the self-contained binary at bin/server"
 	@echo "  make torrserver      Download the pinned TorrServer to bin/torrserver"
-	@echo "  make seedpipe        Download the pinned seedpipe to bin/seedpipe"
+	@echo "  make seedpipe        Download the pinned seedpipe to bin/seedpipe, its HLS worker beside it"
 	@echo "  make dmg VERSION=v0.1.0      Build only Moviestracker.app and its DMG (macOS)"
 	@echo "  make winapp VERSION=v0.1.0   Build the Windows installer (Windows, Inno Setup 7)"
 	@echo "  make run             Run locally over HTTP with secure cookies disabled"
@@ -132,7 +132,7 @@ DEV_DATA_DIR ?= .devdata
 DEV_ENV = MT_DATA_DIR=$(DEV_DATA_DIR) MT_TORRSERVER_BIN=$(CURDIR)/bin/torrserver MT_SEEDPIPE_BIN=$(CURDIR)/bin/seedpipe
 
 torrserver: bin/torrserver
-seedpipe: bin/seedpipe
+seedpipe: bin/seedpipe bin/seedpipe-hls-worker
 
 
 # Only the Mac app and its DMG:  make dmg VERSION=v0.1.0
@@ -148,13 +148,18 @@ winapp:
 bin/torrserver: scripts/torrserver.lock
 	scripts/fetch-torrserver.sh $@
 
+# One download yields both: seedpipe, and seedpipe-hls-worker beside it.
 bin/seedpipe: scripts/seedpipe.lock
 	scripts/fetch-seedpipe.sh $@
 
-run: templ assets bin/torrserver bin/seedpipe
+bin/seedpipe-hls-worker: bin/seedpipe
+	@test -f $@ || scripts/fetch-seedpipe.sh bin/seedpipe
+	@touch $@
+
+run: templ assets bin/torrserver bin/seedpipe bin/seedpipe-hls-worker
 	$(DEV_ENV) $(GO) run ./cmd/server
 
-dev: assets bin/torrserver bin/seedpipe
+dev: assets bin/torrserver bin/seedpipe bin/seedpipe-hls-worker
 	$(DEV_ENV) $(AIR)
 
 # The cloud web app (cmd/web) on http://localhost:8080 (PORT changes it),

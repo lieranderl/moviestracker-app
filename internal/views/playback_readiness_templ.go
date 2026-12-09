@@ -50,7 +50,7 @@ func readinessPlayHLS(browser bool) string {
 	if browser {
 		prefix = "$_resumeHref = '/search'; "
 	}
-	return prefix + "$fileMenuOpen = false; $activeHash = $_file.hash; $activeFileIndex = $_file.index; $streamTitle = $_file.title; $streamCleanUrl = $_file.clean; $streamHlsUrl = $_file.hls; $playKind = 'hls'; " + playerStart(browser)
+	return prefix + "$fileMenuOpen = false; $activeHash = $_file.hash; $activeFileIndex = $_file.index; $streamTitle = $_file.title; $streamCleanUrl = $_file.clean; $streamHlsUrl = $_file.hls; $_mkv = $_file.format === 'MKV'; $playKind = 'hls'; " + playerStart(browser)
 }
 
 func connectionText(ctx context.Context, v readinessTransport) string {
@@ -249,9 +249,9 @@ func playbackReadiness(browser bool) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var13 string
-		templ_7745c5c3_Var13, templ_7745c5c3_Err = templruntime.NewAttributeExpression(v.Connected + " && " + v.Conversion + " && $_file.video").Resolve(ctx)
+		templ_7745c5c3_Var13, templ_7745c5c3_Err = templruntime.NewAttributeExpression(v.Connected + " && " + v.Conversion + " && $_file.video && (!$hlsSession || $_file.format === 'MKV')").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/playback_readiness.templ`, Line: 66, Col: 112}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/playback_readiness.templ`, Line: 66, Col: 157}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var13)
 		if templ_7745c5c3_Err != nil {
@@ -264,7 +264,7 @@ func playbackReadiness(browser bool) templ.Component {
 		var templ_7745c5c3_Var14 string
 		templ_7745c5c3_Var14, templ_7745c5c3_Err = templruntime.NewAttributeExpression(readinessPlayHLS(browser)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/playback_readiness.templ`, Line: 66, Col: 156}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/playback_readiness.templ`, Line: 66, Col: 201}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var14)
 		if templ_7745c5c3_Err != nil {
@@ -277,7 +277,7 @@ func playbackReadiness(browser bool) templ.Component {
 		var templ_7745c5c3_Var15 string
 		templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Play with HLS"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/playback_readiness.templ`, Line: 66, Col: 184}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/playback_readiness.templ`, Line: 66, Col: 229}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 		if templ_7745c5c3_Err != nil {
