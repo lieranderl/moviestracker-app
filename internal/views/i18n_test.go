@@ -133,6 +133,6 @@ var upstreamTexts = []string{
 	"Acting", "Directing", "Writing", "Production", "Sound", "Camera", "Editing", "Art", "Crew",
 	"Costume & Make-Up", "Visual Effects", "Lighting", "Creator",
 	"Added", "Getting Info", "Preload", "Working", "Closed", "Idle · saved", "Dropped",
-	"Download", "Install", "Start TorrServer", "Ready",
+	"Download", "Install", "Start the torrent server", "Ready",
 	"Torrent added", "Torrent getting info", "Torrent preload", "Torrent working", "Torrent closed", "Torrent in db",
 }

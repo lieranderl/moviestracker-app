@@ -533,3 +533,54 @@ func TestTheHLSWorkerSeesAGStreamerInstalledSinceMoviestrackerStarted(t *testing
 		t.Errorf("the worker's checks saw %q, want the GStreamer of each start", got)
 	}
 }
+
+// The official GStreamer MSVC installer names its folder in
+// GSTREAMER_1_0_ROOT_MSVC_<CPU>; the worker finds its DLLs on PATH.
+func TestTheHLSWorkerFindsTheGStreamerInstalledOnWindows(t *testing.T) {
+	root := t.TempDir()
+	vars := map[string]string{"PATH": "/usr/bin"}
+	getenv := func(name string) string { return vars[name] }
+	if env := seedpipe.SystemGStreamerEnv(getenv); env != nil {
+		t.Errorf("without GStreamer installed, the environment is %q, want none", env)
+	}
+	for _, name := range []string{"GSTREAMER_1_0_ROOT_MSVC_X86_64", "GSTREAMER_1_0_ROOT_MSVC_ARM64"} {
+		vars[name] = root + string(filepath.Separator)
+	}
+	if env := seedpipe.SystemGStreamerEnv(getenv); env != nil {
+		t.Errorf("a GStreamer folder without its DLL gave %q, want none", env)
+	}
+	bin := filepath.Join(root, "bin")
+	if err := os.MkdirAll(bin, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "gstreamer-1.0-0.dll"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"PATH=" + bin + string(filepath.ListSeparator) + "/usr/bin"}
+	if env := seedpipe.SystemGStreamerEnv(getenv); !slices.Equal(env, want) {
+		t.Errorf("environment = %q, want GStreamer's bin first on PATH: %q", env, want)
+	}
+}
+
+// A GStreamer just downloaded is slow to load once (macOS checks each new
+// library): preparing the worker waits for that, past the start's check.
+func TestPreparingTheHLSWorkerWaitsForItsFirstCheck(t *testing.T) {
+	worker, log := fakeWorker(t, "0")
+	l := seedpipe.NewLauncher(seedpipe.LaunchConfig{Binary: os.Args[0], Dir: t.TempDir(), HLSWorker: worker, Env: []string{"GST_TEST=env"}})
+	if err := l.PrepareWorker(t.Context(), time.Minute); err != nil {
+		t.Fatalf("preparing a worker whose check passes: %v", err)
+	}
+	if checked, _ := os.ReadFile(log); strings.TrimSpace(string(checked)) != "--check env" { // #nosec G304 -- the test's temporary directory
+		t.Errorf("the worker ran as %q, want its check with seedpipe's environment", checked)
+	}
+
+	failing, _ := fakeWorker(t, "1")
+	l = seedpipe.NewLauncher(seedpipe.LaunchConfig{Binary: os.Args[0], Dir: t.TempDir(), HLSWorker: failing})
+	if err := l.PrepareWorker(t.Context(), time.Minute); err == nil {
+		t.Error("preparing a worker whose check fails succeeded")
+	}
+	l = seedpipe.NewLauncher(seedpipe.LaunchConfig{Binary: os.Args[0], Dir: t.TempDir()})
+	if err := l.PrepareWorker(t.Context(), time.Minute); err == nil {
+		t.Error("preparing without a worker succeeded")
+	}
+}

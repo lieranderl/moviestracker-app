@@ -1,4 +1,4 @@
-// Package gstinstall downloads GStreamer for the macOS app's TorrServer: it
+// Package gstinstall downloads GStreamer for the macOS app's torrent server: it
 // runs the app's install-gstreamer.sh in the background and reports its
 // progress, so a web page can show it.
 package gstinstall
@@ -25,7 +25,7 @@ const (
 	Idle        Phase = ""
 	Downloading Phase = "downloading"
 	Installing  Phase = "installing" // unpacking the download
-	Starting    Phase = "starting"   // TorrServer restarts to load it
+	Starting    Phase = "starting"   // the torrent server restarts to load it
 	Done        Phase = "done"
 	Failed      Phase = "failed"
 )
@@ -54,7 +54,7 @@ type Installer struct {
 	script, root string
 	use          func(ctx context.Context, dir string) error
 
-	check        func(ctx context.Context) bool // TorrServer runs with GStreamer
+	check        func(ctx context.Context) bool // the torrent server runs with GStreamer
 	checkEvery   time.Duration
 	checkTimeout time.Duration
 
@@ -73,7 +73,7 @@ type Installer struct {
 
 // New makes an installer for script, which installs into root/<version>.
 // use, when not nil, is called with the new folder once an install is done:
-// it points TorrServer at it.
+// it points the torrent server at it.
 func New(script, root string, use func(ctx context.Context, dir string) error, opts ...Option) *Installer {
 	ctx, cancel := context.WithCancel(context.Background())
 	i := &Installer{script: script, root: root, use: use, ctx: ctx, cancel: cancel}
@@ -86,7 +86,7 @@ func New(script, root string, use func(ctx context.Context, dir string) error, o
 // Option configures an Installer.
 type Option func(*Installer)
 
-// WithCheck makes an install ready only once check reports that TorrServer
+// WithCheck makes an install ready only once check reports that the torrent server
 // runs with the new GStreamer, asked every interval for up to timeout.
 func WithCheck(check func(ctx context.Context) bool, every, timeout time.Duration) Option {
 	return func(i *Installer) { i.check, i.checkEvery, i.checkTimeout = check, every, timeout }
@@ -183,7 +183,7 @@ func (i *Installer) run() {
 				err = i.use(i.ctx, dir)
 			}
 			if err == nil {
-				err = i.waitForTorrServer()
+				err = i.waitForEngine()
 			}
 		}
 	} else if msg := lastLine(stderr.String()); msg != "" {
@@ -204,8 +204,8 @@ func (i *Installer) setPhase(p Phase) {
 	i.phase = p
 }
 
-// waitForTorrServer waits until TorrServer runs with GStreamer.
-func (i *Installer) waitForTorrServer() error {
+// waitForEngine waits until the torrent server runs with GStreamer.
+func (i *Installer) waitForEngine() error {
 	if i.check == nil {
 		return nil
 	}
@@ -219,7 +219,7 @@ func (i *Installer) waitForTorrServer() error {
 		}
 		select {
 		case <-ctx.Done():
-			return errors.New("TorrServer did not start with GStreamer; see Show Logs in the Moviestracker menu")
+			return errors.New("the torrent server did not start with GStreamer; see Show Logs in the Moviestracker menu")
 		case <-tick.C:
 		}
 	}

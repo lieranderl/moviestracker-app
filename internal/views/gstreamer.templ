@@ -3,7 +3,8 @@ package views
 import "fmt"
 
 // GStreamerSetup is what the GStreamer card shows. Moviestracker can
-// download GStreamer only when it runs TorrServer itself in the macOS app.
+// download GStreamer only when it runs the torrent server (TorrServer or
+// seedpipe) itself in the macOS app.
 type GStreamerSetup struct {
 	Can      bool   // this server can download GStreamer
 	Admin    bool   // the viewer may start it
@@ -15,8 +16,8 @@ type GStreamerSetup struct {
 	// Installed is the GStreamer Moviestracker downloaded, Pinned the one
 	// this version installs.
 	Installed, Pinned string
-	Working           bool   // TorrServer's GStreamer works
-	Version           string // the working GStreamer's version
+	Working           bool   // the torrent server converts with GStreamer
+	Version           string // the working GStreamer's version, "" when unknown
 }
 
 func (v GStreamerSetup) running() bool {
@@ -103,17 +104,17 @@ templ GStreamerCard(v GStreamerSetup, compact bool) {
 						case v.Phase == "installing":
 							<div class="space-y-2" role="status">
 								<progress class="progress progress-primary w-full" aria-label={ tr(ctx, "Installing GStreamer") }></progress>
-								<p class="text-sm text-base-content/70">{ trf(ctx, "Installing GStreamer %s… TorrServer restarts when it is ready.", v.Pinned) }</p>
+								<p class="text-sm text-base-content/70">{ trf(ctx, "Installing GStreamer %s… The torrent server restarts when it is ready.", v.Pinned) }</p>
 							</div>
 						case v.Phase == "starting":
 							<div class="space-y-2" role="status">
-								<progress class="progress progress-primary w-full" aria-label={ tr(ctx, "Starting TorrServer") }></progress>
-								<p class="text-sm text-base-content/70">{ trf(ctx, "Starting TorrServer with GStreamer %s… This takes a few seconds.", v.Pinned) }</p>
+								<progress class="progress progress-primary w-full" aria-label={ tr(ctx, "Starting the torrent server") }></progress>
+								<p class="text-sm text-base-content/70">{ trf(ctx, "Starting the torrent server with GStreamer %s… This takes a few seconds.", v.Pinned) }</p>
 							</div>
 						case v.Phase == "done":
 							<div role="status" class="alert alert-success alert-soft text-sm">
 								@Icon("circle-check", "size-4")
-								<span class="grow">{ trf(ctx, "GStreamer %s is ready: TorrServer runs with it, so MKV files now play in the browser.", v.Pinned) }</span>
+								<span class="grow">{ trf(ctx, "GStreamer %s is ready: the torrent server runs with it, so MKV files now play in the browser.", v.Pinned) }</span>
 								<button type="button" class="btn btn-ghost btn-xs btn-circle" aria-label={ tr(ctx, "Close") } title={ tr(ctx, "Close") } data-on:click={ gstDismissAction(compact) }>
 									@Icon("x", "size-4")
 								</button>
@@ -129,12 +130,16 @@ templ GStreamerCard(v GStreamerSetup, compact bool) {
 							@gstButton(v, compact, "rotate-ccw", tr(ctx, "Try again"))
 						case v.update():
 							<p class="text-sm text-base-content/70">
-								{ trf(ctx, "GStreamer %s comes with this version of Moviestracker; TorrServer uses %s until you update.", v.Pinned, v.Installed) }
+								{ trf(ctx, "GStreamer %s comes with this version of Moviestracker; the torrent server uses %s until you update.", v.Pinned, v.Installed) }
 							</p>
 							@gstButton(v, compact, "download", trf(ctx, "Update GStreamer to %s (%s)", v.Pinned, v.Size))
 						case v.Working:
 							<p class="text-sm text-base-content/70">
-								{ trf(ctx, "TorrServer converts MKV files and their AC3 or DTS audio with GStreamer %s as they play, so every browser plays them.", v.Version) }
+								if v.Version != "" {
+									{ trf(ctx, "The torrent server converts MKV files and their AC3 or DTS audio with GStreamer %s as they play, so every browser plays them.", v.Version) }
+								} else {
+									{ tr(ctx, "The torrent server converts MKV files and their AC3 or DTS audio with GStreamer as they play, so every browser plays them.") }
+								}
 								if v.Installed != "" {
 									{ tr(ctx, "Moviestracker downloaded it into its data folder.") }
 								}
@@ -162,8 +167,10 @@ templ gstBadge(v GStreamerSetup) {
 			<span class="badge badge-error badge-soft">{ tr(ctx, "Not installed") }</span>
 		case v.update():
 			<span class="badge badge-info badge-soft">{ tr(ctx, "Update available") }</span>
-		case v.Working:
+		case v.Working && v.Version != "":
 			<span class="badge badge-success badge-soft">GStreamer { v.Version }</span>
+		case v.Working:
+			<span class="badge badge-success badge-soft">GStreamer</span>
 		default:
 			<span class="badge badge-warning badge-soft">{ tr(ctx, "Not installed") }</span>
 	}
@@ -172,7 +179,7 @@ templ gstBadge(v GStreamerSetup) {
 templ gstWhy() {
 	<div class="text-sm text-base-content/70 space-y-2 max-w-3xl">
 		<p>
-			{ tr(ctx, "Browsers cannot play MKV files, the usual format of movie torrents, nor their AC3 or DTS audio. With GStreamer, TorrServer turns them into a stream every browser plays, converting only what it must.") }
+			{ tr(ctx, "Browsers cannot play MKV files, the usual format of movie torrents, nor their AC3 or DTS audio. With GStreamer, the torrent server turns them into a stream every browser plays, converting only what it must.") }
 		</p>
 		<p>{ tr(ctx, "Without it, MKV files still play in VLC, IINA, Infuse and on TVs through the Direct links.") }</p>
 	</div>
@@ -206,7 +213,7 @@ templ gstButton(v GStreamerSetup, compact bool, icon, label string) {
 // gstSteps shows where the install is: download, install, start, ready.
 templ gstSteps(done int) {
 	<ul class="steps steps-horizontal w-full text-xs" aria-label={ tr(ctx, "Install steps") }>
-		for n, step := range []string{"Download", "Install", "Start TorrServer", "Ready"} {
+		for n, step := range []string{"Download", "Install", "Start the torrent server", "Ready"} {
 			<li class={ "step", templ.KV("step-primary", n < done) }>{ tr(ctx, step) }</li>
 		}
 	</ul>

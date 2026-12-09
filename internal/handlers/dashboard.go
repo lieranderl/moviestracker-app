@@ -229,7 +229,7 @@ func (s *Server) handleDashboardStream(w http.ResponseWriter, r *http.Request) {
 			{"people", views.DashPeopleCard(people)},
 			{"sources", views.DashSourcesCard(dashSources(ctx, liveValue[map[string]sources.ServiceHealth](sub, topicSources)))},
 			{"problems", views.DashProblemsCard(problems, notes)},
-			{"gstreamer", views.GStreamerCard(s.gstSetup(user, liveValue[gstinstall.Status](sub, topicGStreamer), torrserver.EchoOf(liveValue[torrents.Info](sub, topicEngine))), true)},
+			{"gstreamer", views.GStreamerCard(s.gstSetup(user, liveValue[gstinstall.Status](sub, topicGStreamer), liveValue[torrents.Info](sub, topicEngine)), true)},
 		} {
 			if err := patch(card.id, card.c); err != nil {
 				logSSEError(r, "patch dashboard "+card.id, err)

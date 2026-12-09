@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/config"
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
 	"github.com/lieranderl/moviestracker-app/internal/handlers"
+	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
 )
 
 // withGStreamerDownload gives the server the macOS app's GStreamer installer,
@@ -113,5 +115,58 @@ func TestClosingTheGStreamerMessageNeedsASignInAndLeavesAnInstallRunning(t *test
 	rr := l.action(t, "/api/gstreamer/dismiss?compact=1", `{}`, admin)
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "Downloading GStreamer 1.28.7") {
 		t.Errorf("closing it during the download = %d, want the download still shown:\n%s", rr.Code, rr.Body.String())
+	}
+}
+
+// withAppsSeedpipe makes seedpipe the engine, run by Moviestracker, and
+// answering at a stand-in that reports whether its HLS conversion is on.
+func withAppsSeedpipe(t *testing.T, hls bool) (func(*config.Store), localOption) {
+	t.Helper()
+	sp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/status" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"version":"0.7.0","hls":%t}`, hls)
+	}))
+	t.Cleanup(sp.Close)
+	prepare := func(st *config.Store) {
+		withAdmin(t)(st)
+		if err := st.Update(func(s *config.State) error {
+			s.Engine = config.EngineSeedpipe
+			s.Seedpipe.Mode = config.EngineManaged
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opt := func(c *handlers.Config) {
+		c.Seedpipe = seedpipe.NewEngine(sp.URL, "token")
+		c.SeedpipeLauncher = seedpipe.NewLauncher(seedpipe.LaunchConfig{Binary: filepath.Join(t.TempDir(), "seedpipe"), Dir: t.TempDir()})
+	}
+	return prepare, opt
+}
+
+func TestTheAdminInstallsGStreamerForTheAppsSeedpipe(t *testing.T) {
+	prepare, spOpt := withAppsSeedpipe(t, false)
+	l := newLocal(t, prepare, spOpt, withGStreamerDownload(t))
+	admin := l.admin(t)
+
+	page := l.do(t, httptest.NewRequest(http.MethodGet, "/settings/sources", nil), admin).Body.String()
+	if !strings.Contains(page, "Install GStreamer (146 MB)") {
+		t.Fatalf("Sources page does not offer GStreamer for seedpipe:\n%s", page)
+	}
+	rr := l.action(t, "/api/gstreamer/install", `{}`, admin)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "Downloading GStreamer 1.28.7") {
+		t.Fatalf("starting the install = %d:\n%s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestTheGStreamerCardSaysSeedpipeConvertsOnceItsHLSIsOn(t *testing.T) {
+	prepare, spOpt := withAppsSeedpipe(t, true)
+	l := newLocal(t, prepare, spOpt, withGStreamerDownload(t))
+	page := l.do(t, httptest.NewRequest(http.MethodGet, "/settings/sources", nil), l.admin(t)).Body.String()
+	if strings.Contains(page, "Install GStreamer (") || !strings.Contains(page, "converts MKV files") {
+		t.Errorf("with seedpipe's HLS on, the card should say MKV files play, not offer the download:\n%s", page)
 	}
 }

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Downloads GStreamer's official macOS runtime and unpacks the parts
-# TorrServer uses into <root>/<version>, for the Moviestracker app.
+# TorrServer and seedpipe's HLS worker use into <root>/<version>, for the
+# Moviestracker app.
 #
 #   install-gstreamer.sh <root>    install (replaces older versions)
 #   install-gstreamer.sh --size    the download's size in bytes, for progress
@@ -18,7 +19,9 @@ gst_sha256="05d27c8e9b4374bbcf1788cf1604bb4b1a4bdcbdc13bc37b67d3a225c8aa86a6"
 gst_size=157001006
 
 # The parts TorrServer's pipelines need: demuxers, parsers, x264, libav
-# (AAC, AC3, DTS), Apple's hardware codecs, and the HTTP source from "net".
+# (AAC, AC3, DTS), Apple's hardware codecs, the HTTP source from "net", and
+# from "effects" the multifile plugin, whose splitmuxsink seedpipe's HLS
+# worker writes its segments with.
 parts="base-system-1.0 base-crypto gstreamer-1.0-core gstreamer-1.0-playback
 gstreamer-1.0-codecs gstreamer-1.0-codecs-restricted gstreamer-1.0-codecs-gpl-restricted
 gstreamer-1.0-libav gstreamer-1.0-system"
@@ -79,6 +82,12 @@ mv "$work/net/lib/gstreamer-1.0" "$work/net-plugins"
 mkdir "$work/net/lib/gstreamer-1.0"
 mv "$work/net-plugins/libgstsoup.dylib" "$work/net/lib/gstreamer-1.0/"
 ditto "$work/net" "$out"
+# From "effects" only the multifile plugin; its libraries are in the parts above.
+effects="$(find "$work/x" -maxdepth 2 -type d -path "*/gstreamer-1.0-effects-[0-9]*.pkg/Payload" | head -n 1)"
+[ -n "$effects" ] || fail "the installer has no gstreamer-1.0-effects"
+multifile="$effects/lib/gstreamer-1.0/libgstmultifile.dylib"
+[ -f "$multifile" ] || fail "the installer has no multifile plugin"
+cp -p "$multifile" "$out/lib/gstreamer-1.0/"
 [ -f "$out/lib/libgstreamer-1.0.0.dylib" ] || fail "the installer has no libgstreamer"
 
 # Swap in the new version, then drop older ones.
