@@ -59,8 +59,14 @@ if [ "$got" != "$want" ]; then
 fi
 
 mkdir -p "$work/x"
-if [ "$ext" = zip ]; then
+if [ "$ext" = zip ] && command -v unzip >/dev/null; then
   unzip -q "$work/$asset" -d "$work/x"
+elif [ "$ext" = zip ] && [ -x /c/Windows/System32/tar.exe ]; then
+  # Some Windows runners lack unzip; Windows' own tar (bsdtar) reads zip.
+  /c/Windows/System32/tar.exe -xf "$(cygpath -w "$work/$asset")" -C "$(cygpath -w "$work/x")"
+elif [ "$ext" = zip ]; then
+  echo "unzip is needed to unpack $asset" >&2
+  exit 1
 else
   tar -xzf "$work/$asset" -C "$work/x"
 fi
