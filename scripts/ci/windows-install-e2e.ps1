@@ -17,6 +17,8 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Moviestracker'
 $data = Join-Path $env:LOCALAPPDATA 'Moviestracker'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 # TorrServer is the engine until one is chosen; seedpipe must never outlive a quit either.
+# seedpipe's HLS worker is installed beside it but loads a GStreamer the user
+# installs (the official MSVC runtime); the runner has none, so it is not run here.
 $programs = 'Moviestracker', 'moviestracker-server', 'torrserver'
 $everyProgram = $programs + 'seedpipe'
 

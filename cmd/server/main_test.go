@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"io"
 	"net"
@@ -213,5 +214,41 @@ func TestTheSetupCodeIsEightUnambiguousCharactersFromEntropy(t *testing.T) {
 	}
 	if _, err := newSetupCode(strings.NewReader("short")); err == nil {
 		t.Error("a failing entropy source still gave a setup code")
+	}
+}
+
+func TestADownloadedGStreamerGoesToTheEngineInUse(t *testing.T) {
+	kind := config.EngineSeedpipe
+	var used []string
+	engine := func(name string, ready bool) gstEngine {
+		return gstEngine{
+			use:     func(context.Context, string) error { used = append(used, name); return nil },
+			running: func(context.Context) bool { return ready },
+		}
+	}
+	e := gstEngines{kind: func() string { return kind }, torrServer: engine("torrserver", false), seedpipe: engine("seedpipe", true)}
+
+	if err := e.use(t.Context(), "/gst"); err != nil || !slices.Equal(used, []string{"seedpipe"}) {
+		t.Errorf("with seedpipe in use, the download restarted %v (%v), want only seedpipe", used, err)
+	}
+	if !e.running(t.Context()) {
+		t.Error("seedpipe converts with GStreamer, but the download waits on")
+	}
+	kind, used = config.EngineTorrServer, nil
+	if err := e.use(t.Context(), "/gst"); err != nil || !slices.Equal(used, []string{"torrserver"}) {
+		t.Errorf("with TorrServer in use, the download restarted %v (%v), want only TorrServer", used, err)
+	}
+	if e.running(t.Context()) {
+		t.Error("TorrServer has no GStreamer yet, but the download is ready")
+	}
+}
+
+func TestADownloadedGStreamerForAnEngineMoviestrackerDoesNotRunFails(t *testing.T) {
+	e := gstEngines{kind: func() string { return config.EngineSeedpipe }}
+	if err := e.use(t.Context(), "/gst"); err == nil {
+		t.Error("no seedpipe program, yet the download went on")
+	}
+	if e.running(t.Context()) {
+		t.Error("no seedpipe program, yet the download is ready")
 	}
 }

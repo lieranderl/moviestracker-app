@@ -71,7 +71,7 @@ func (s *Server) handleTorrServerPage(w http.ResponseWriter, r *http.Request) {
 		page = views.WithPlayRequest(page, play)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.TorrServer(user, s.engineLabel(), s.linkOrigin(r), s.streamLinks(), info, list, s.gstSetup(user, s.gstStatus(), torrserver.EchoOf(info))).Render(page, w); err != nil {
+	if err := views.TorrServer(user, s.engineLabel(), s.linkOrigin(r), s.streamLinks(), info, list, s.gstSetup(user, s.gstStatus(), info)).Render(page, w); err != nil {
 		slog.Error("failed to render TorrServer view", "error", err)
 	}
 }

@@ -35,6 +35,7 @@ func fakeGStreamerPkg(t *testing.T) (pkg, sum string) {
 		"gstreamer-1.0-libav":                 {"lib/gstreamer-1.0/libgstlibav.dylib"},
 		"gstreamer-1.0-system":                {"lib/gstreamer-1.0/libgstapplemedia.dylib"},
 		"gstreamer-1.0-net":                   {"lib/libsoup-3.0.0.dylib", "lib/gstreamer-1.0/libgstsoup.dylib", "lib/gstreamer-1.0/libgstwebrtc.dylib"},
+		"gstreamer-1.0-effects":               {"lib/gstreamer-1.0/libgstmultifile.dylib", "lib/gstreamer-1.0/libgstvideobox.dylib"},
 		"gstreamer-1.0-devtools":              {"lib/gstreamer-1.0/libgstvalidate.dylib"},
 	}
 	var args []string
@@ -71,7 +72,7 @@ func installGStreamer(root, pkg, sum string) ([]byte, error) {
 	return cmd.CombinedOutput()
 }
 
-func TestTheMacAppDownloadsOnlyTheGStreamerPartsTorrServerUses(t *testing.T) {
+func TestTheMacAppDownloadsOnlyTheGStreamerPartsItsEnginesUse(t *testing.T) {
 	pkg, sum := fakeGStreamerPkg(t)
 	root := filepath.Join(t.TempDir(), "gstreamer")
 	old := filepath.Join(root, "1.26.0", "lib")
@@ -87,14 +88,16 @@ func TestTheMacAppDownloadsOnlyTheGStreamerPartsTorrServerUses(t *testing.T) {
 		"lib/libgstreamer-1.0.0.dylib", "lib/libglib-2.0.0.dylib", "libexec/gstreamer-1.0/gst-plugin-scanner",
 		"lib/gstreamer-1.0/libgstmatroska.dylib", "lib/gstreamer-1.0/libgstx264.dylib", "lib/gstreamer-1.0/libgstlibav.dylib",
 		"lib/gstreamer-1.0/libgstapplemedia.dylib", "lib/libsoup-3.0.0.dylib", "lib/gstreamer-1.0/libgstsoup.dylib",
+		// seedpipe's HLS worker writes its segments with splitmuxsink.
+		"lib/gstreamer-1.0/libgstmultifile.dylib",
 	} {
 		if _, err := os.Stat(filepath.Join(dir, want)); err != nil {
 			t.Errorf("missing %s", want)
 		}
 	}
-	for _, unwanted := range []string{"lib/gstreamer-1.0/libgstwebrtc.dylib", "lib/gstreamer-1.0/libgstvalidate.dylib"} {
+	for _, unwanted := range []string{"lib/gstreamer-1.0/libgstwebrtc.dylib", "lib/gstreamer-1.0/libgstvalidate.dylib", "lib/gstreamer-1.0/libgstvideobox.dylib"} {
 		if _, err := os.Stat(filepath.Join(dir, unwanted)); err == nil {
-			t.Errorf("%s is not needed by TorrServer", unwanted)
+			t.Errorf("%s is not needed by TorrServer or seedpipe", unwanted)
 		}
 	}
 	entries, _ := os.ReadDir(root)

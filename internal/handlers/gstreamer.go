@@ -18,18 +18,34 @@ import (
 const topicGStreamer = "gstreamer"
 
 // gstCan reports whether Moviestracker can download GStreamer: in the macOS
-// app, for the TorrServer it runs itself.
+// app, for the TorrServer or seedpipe it runs itself.
 func (s *Server) gstCan() bool {
-	return s.gst != nil && s.managed()
+	return s.gst != nil && (s.managed() || s.seedpipeManaged())
 }
 
-// gstSetup is the GStreamer card for user, with echo telling whether
-// TorrServer's GStreamer works.
-func (s *Server) gstSetup(user *auth.User, st gstinstall.Status, echo torrserver.EchoInfo) views.GStreamerSetup {
+// gstWorking reports whether the engine described by info converts with
+// GStreamer, and the GStreamer's version when it says ("" otherwise).
+// seedpipe converts once its HLS worker's check passed; it does not name
+// the GStreamer, so the one Moviestracker downloaded is assumed.
+func (s *Server) gstWorking(info torrents.Info, st gstinstall.Status) (bool, string) {
+	if s.usingTorrServer() {
+		echo := torrserver.EchoOf(info)
+		return echo.GSTAvailable, echo.GSTVersion
+	}
+	if !info.HLS.Available {
+		return false, ""
+	}
+	return true, st.Installed
+}
+
+// gstSetup is the GStreamer card for user, with info telling whether the
+// engine's GStreamer works.
+func (s *Server) gstSetup(user *auth.User, st gstinstall.Status, info torrents.Info) views.GStreamerSetup {
+	working, version := s.gstWorking(info, st)
 	v := views.GStreamerSetup{
 		Can: s.gstCan(), Admin: user != nil && user.IsAdmin(),
 		Phase: string(st.Phase), Error: st.Error, Installed: st.Installed, Pinned: st.Pinned,
-		Size: size(st.Total), Working: echo.GSTAvailable, Version: echo.GSTVersion,
+		Size: size(st.Total), Working: working, Version: version,
 	}
 	if st.Phase == gstinstall.Downloading && st.Total > 0 {
 		v.Percent = int(st.Downloaded * 100 / st.Total)
@@ -54,7 +70,7 @@ func (s *Server) gstNow(ctx context.Context, user *auth.User) views.GStreamerSet
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	info, _ := s.torrentEngine().Info(ctx)
-	return s.gstSetup(user, s.gstStatus(), torrserver.EchoOf(info))
+	return s.gstSetup(user, s.gstStatus(), info)
 }
 
 // handleGStreamerInstall starts the GStreamer download.
@@ -119,8 +135,8 @@ func (s *Server) handleGStreamerStream(w http.ResponseWriter, r *http.Request) {
 		case <-sub.C:
 		}
 		st := liveValue[gstinstall.Status](sub, topicGStreamer)
-		echo := torrserver.EchoOf(liveValue[torrents.Info](sub, topicEngine))
-		if err := patchIfChanged(ctx, sse, views.GStreamerCard(s.gstSetup(user, st, echo), compact), &last); err != nil {
+		info := liveValue[torrents.Info](sub, topicEngine)
+		if err := patchIfChanged(ctx, sse, views.GStreamerCard(s.gstSetup(user, st, info), compact), &last); err != nil {
 			logSSEError(r, "patch gstreamer", err)
 			return
 		}
