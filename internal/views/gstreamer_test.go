@@ -109,3 +109,12 @@ func TestAWorkingGStreamerOfUnknownVersionIsNotNamed(t *testing.T) {
 		t.Errorf("card for a working GStreamer of unknown version:\n%s", out)
 	}
 }
+
+// A download of the pinned version made before it held what seedpipe needs
+// leaves the engine without GStreamer: the card offers it again.
+func TestADownloadTheEngineCannotUseIsOfferedAgain(t *testing.T) {
+	out := gstCard(t, views.GStreamerSetup{Can: true, Admin: true, Installed: "1.28.9", Pinned: "1.28.9", Size: "150 MB"}, false)
+	if !strings.Contains(out, "Install GStreamer (150 MB)") {
+		t.Errorf("card for a download the engine cannot use:\n%s", out)
+	}
+}

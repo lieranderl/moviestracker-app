@@ -560,6 +560,11 @@ func TestTheHLSWorkerFindsTheGStreamerInstalledOnWindows(t *testing.T) {
 	if env := seedpipe.SystemGStreamerEnv(getenv); !slices.Equal(env, want) {
 		t.Errorf("environment = %q, want GStreamer's bin first on PATH: %q", env, want)
 	}
+	// Some guides set the variable to the bin folder itself.
+	vars["GSTREAMER_1_0_ROOT_MSVC_X86_64"], vars["GSTREAMER_1_0_ROOT_MSVC_ARM64"] = bin, bin
+	if env := seedpipe.SystemGStreamerEnv(getenv); !slices.Equal(env, want) {
+		t.Errorf("with the variable naming bin, environment = %q, want %q", env, want)
+	}
 }
 
 // A GStreamer just downloaded is slow to load once (macOS checks each new

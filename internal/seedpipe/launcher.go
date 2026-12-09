@@ -671,9 +671,13 @@ func SystemGStreamerEnv(getenv func(string) string) []string {
 		if root == "" {
 			continue
 		}
+		// The installer names the runtime's folder; some guides name its bin.
 		bin := filepath.Join(root, "bin")
 		if !exists(filepath.Join(bin, "gstreamer-1.0-0.dll")) {
-			continue
+			bin = filepath.Clean(root)
+			if !exists(filepath.Join(bin, "gstreamer-1.0-0.dll")) {
+				continue
+			}
 		}
 		path := bin
 		if old := getenv("PATH"); old != "" {
