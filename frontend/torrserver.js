@@ -498,10 +498,12 @@ window.tsPlayerLoad = async (el, url, hash, index, kind, nonce) => {
     if ((result.problem === "status" && result.status === 404) || (result.value?.files?.length && !result.value.files.some((f) => f.index === index - 1))) {
       result = { problem: "missing", status: 404 };
     }
-    const probe = !result.problem && kind === "hls" ? await seedpipeTracks(url, hash, index, ctl.signal) : null;
+    // seedpipe converts only MKV files: others play Direct.
+    const mkv = /\.mkv$/i.test([].concat(result.value?.files?.find((f) => f.index === index - 1)?.path ?? []).join("/"));
+    const probe = !result.problem && kind === "hls" && mkv ? await seedpipeTracks(url, hash, index, ctl.signal) : null;
     if (ctl.signal.aborted) return;
     playerMedia.set(el, { url, hash, index, probe });
-    tell(el, "ts-player", { engine, hash, index, kind, nonce, torrent: result.value || null, probe, ...playerProblem(result), probeProblem: "" });
+    tell(el, "ts-player", { engine, hash, index, kind, nonce, mkv, torrent: result.value || null, probe, ...playerProblem(result), probeProblem: "" });
     return;
   }
   let result = await getTorrent(url, hash, ctl.signal);

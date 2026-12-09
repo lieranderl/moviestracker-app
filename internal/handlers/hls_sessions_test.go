@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -73,6 +74,13 @@ func fakeHLSSeedpipe(t *testing.T) (*httptest.Server, *hlsSeedpipe) {
 			_, _ = w.Write([]byte(`{"version":"0.7.0","hls":true,"cache":{"configured_bytes":67108864}}`))
 		case r.URL.Path == "/api/v1/torrents", r.URL.Path == "/api/v1/adds":
 			_, _ = w.Write([]byte(`[]`))
+		case r.URL.Path == "/api/v1/torrents/"+hlsTestHash:
+			_, _ = w.Write([]byte(`{"info_hash":"` + hlsTestHash + `","name":"Movie","file_count":2,"loaded":true}`))
+		case r.URL.Path == "/api/v1/torrents/"+hlsTestHash+"/files":
+			_, _ = w.Write([]byte(`[{"index":0,"path":["Movie","Movie.mkv"],"bytes":1000},{"index":1,"path":["Movie","Extra.mp4"],"bytes":10}]`))
+		case r.URL.Path == "/api/v1/torrents/"+hlsTestHash+"/files/1/tracks":
+			f.record("tracks of the MP4")
+			problem(w, http.StatusNotFound, "not-convertible")
 		case r.URL.Path == "/api/v1/torrents/"+hlsTestHash+"/files/0/tracks":
 			_, _ = w.Write([]byte(`{"state":"ready","tracks":[
 				{"id":"1","kind":"video","codec":"V_MPEGH/ISO/HEVC","language":"und","name":null,"default":true,"forced":false,"enabled":true,"supported":true},
@@ -276,7 +284,7 @@ func TestTheSeedpipePlayerOffersTheAudioAndSubtitlesItCanConvert(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("tracks = %d %s", rec.Code, body)
 	}
-	for _, want := range []string{`data-track="2"`, `data-track="5"`, `data-track="3"`, `"audioTrack":5`, `"_subs":[{"id":3,"lang":"eng","name":"Full"}]`} {
+	for _, want := range []string{`data-track="2"`, `data-track="5"`, `data-track="3"`, `"audioTrack":5`, `"_subs":[{"id":3,"lang":"eng","name":"Full"}]`, `"_mkv":true`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("tracks answer lacks %s:\n%s", want, body)
 		}
@@ -285,5 +293,27 @@ func TestTheSeedpipePlayerOffersTheAudioAndSubtitlesItCanConvert(t *testing.T) {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("tracks answer offers a track seedpipe cannot convert (%s)", unwanted)
 		}
+	}
+}
+
+// seedpipe converts only MKV files: another file plays Direct however it was
+// started (Continue watching, the playlist, Next), with no tracks to ask for.
+func TestASeedpipeFileThatIsNotMKVPlaysDirect(t *testing.T) {
+	sp, f := fakeHLSSeedpipe(t)
+	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/torrserver/tracks?hash="+hlsTestHash+"&index=2", nil)
+	req.Header.Set("Datastar-Request", "true")
+	req.AddCookie(signedIn(t, server))
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	for _, want := range []string{`"audioTrack":0`, `"_mkv":false`, `"playKind":"direct"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("tracks answer lacks %s:\n%s", want, body)
+		}
+	}
+	if slices.Contains(f.called(), "tracks of the MP4") {
+		t.Error("asked seedpipe for the tracks of a file it cannot convert")
 	}
 }

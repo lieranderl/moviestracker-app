@@ -771,7 +771,7 @@ test("a seedpipe file played as HLS offers the tracks seedpipe can convert, by s
   globalThis.fetch = mock(async (target) => {
     const path = target.pathname;
     if (path === `/api/v1/torrents/${seedpipeHash}`) return Response.json({ info_hash: seedpipeHash, name: "Sintel", file_count: 1 });
-    if (path === `/api/v1/torrents/${seedpipeHash}/files`) return Response.json([{ index: 0, path: "Sintel.mkv", length: 10 }]);
+    if (path === `/api/v1/torrents/${seedpipeHash}/files`) return Response.json([{ index: 0, path: ["Sintel", "Sintel.mkv"], bytes: 10 }, { index: 1, path: ["Sintel", "Trailer.mp4"], bytes: 1 }]);
     if (path === `/api/v1/torrents/${seedpipeHash}/files/0/tracks`) {
       if (reads++ === 0) return Response.json({ state: "pending", tracks: [] });
       return Response.json({ state: "ready", tracks: [
@@ -791,6 +791,11 @@ test("a seedpipe file played as HLS offers the tracks seedpipe can convert, by s
     { Index: 2, Type: "audio", Codec: "A_AC3", Title: "Dub", Language: "rus" },
     { Index: 4, Type: "sub", Codec: "S_TEXT/UTF8", Title: "Full", Language: "eng" },
   ] });
+  expect(reads).toBe(2);
+  expect(events.at(-1).mkv).toBe(true);
+  // seedpipe converts only MKV files: another plays Direct, with no tracks to ask for.
+  await client.tsPlayerLoad(el, seedpipeServer, seedpipeHash, 2, "hls", 8);
+  expect(events.at(-1)).toMatchObject({ nonce: 8, mkv: false, probe: null });
   expect(reads).toBe(2);
 });
 

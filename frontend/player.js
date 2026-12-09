@@ -123,7 +123,8 @@ const subtitlePreference = (tracks) => {
 window.playHlsVideo = (url, resume = true, force = false) => {
   const video = videoEl();
   if (!url || !video || (!force && url === currentUrl)) return;
-  const resumeAt = resume && (video.currentSrc || currentHls) ? video.currentTime : 0;
+  // A session's media time starts where it was opened: resume at the movie time.
+  const resumeAt = !resume ? 0 : session ? sessionTime(session, video) : video.currentSrc || currentHls ? video.currentTime : 0;
   destroyHls();
   currentUrl = url;
   notifyUnplayable("");
@@ -343,7 +344,8 @@ const startKeepalive = (s, epoch) => {
     s.api.status(id).then(
       (info) => {
         if (info?.state === "failed") expire();
-        else if (info?.subtitles) s.subtitles = info.subtitles;
+        // A late answer about a session already replaced says nothing now.
+        else if (info?.subtitles && epoch === sessionEpoch && s.id === id) s.subtitles = info.subtitles;
       },
       (err) => {
         if (err?.problem === "expired") expire();
@@ -491,6 +493,7 @@ async function openSession(s, at, autoplay) {
   releaseServer(s);
   detachMedia(s, video);
   s.expired = false;
+  s.failed = false;
   s.target = Math.max(0, s.durationS > 0 ? Math.min(s.durationS, at) : at);
   s.keepPlaying = autoplay;
   notifyProblem("");
@@ -498,7 +501,10 @@ async function openSession(s, at, autoplay) {
   try {
     ({ id } = await s.api.start(Math.round(s.target * 1000)));
   } catch (err) {
-    if (epoch === sessionEpoch) reportProblem(err?.problem);
+    if (epoch === sessionEpoch) {
+      s.failed = true;
+      reportProblem(err?.problem);
+    }
     return;
   }
   if (epoch !== sessionEpoch) {
@@ -513,12 +519,14 @@ async function openSession(s, at, autoplay) {
     } catch (err) {
       if (epoch !== sessionEpoch) return;
       releaseServer(s);
+      s.failed = true;
       reportProblem(err?.problem || "expired");
       return;
     }
     if (epoch !== sessionEpoch) return;
     if (info?.state === "failed") {
       releaseServer(s);
+      s.failed = true;
       reportProblem(info.error);
       return;
     }
@@ -532,7 +540,8 @@ async function openSession(s, at, autoplay) {
 }
 
 // Starts converted playback through a seedpipe session. key names the stream
-// (file and audio track): a repeat call for it is ignored unless forced.
+// (file and audio track): a repeat call for it is ignored unless forced or
+// its open failed (a retry).
 // resume: true keeps the current movie position (e.g. an audio switch), a
 // number starts there (seconds), anything else starts at 0. api: {start(ms)
 // -> {id}, status(id), close(id), rate(id, percent)}; subtitleTracks:
@@ -540,14 +549,16 @@ async function openSession(s, at, autoplay) {
 // attached (or the open failed or was superseded).
 window.playHlsSession = (key, api, resume = true, force = false, subtitleTracks = []) => {
   const video = videoEl();
-  if (!key || !api || !video || (!force && session?.key === key)) return Promise.resolve();
+  if (!key || !api || !video || (!force && session?.key === key && !session.failed)) return Promise.resolve();
   let at = 0;
   if (typeof resume === "number" && Number.isFinite(resume)) at = resume;
   else if (resume === true) {
     if (session) at = sessionTime(session, video);
     else if (video.currentSrc || currentHls) at = video.currentTime;
   }
-  const previous = session;
+  // What the file's previous stream knew (another audio track of it).
+  const fileOf = (k) => k.replace(/[:/][^:/]*$/, "");
+  const previous = session && fileOf(session.key) === fileOf(key) ? session : null;
   destroyHls();
   notifyUnplayable("");
   const s = {
@@ -563,6 +574,7 @@ window.playHlsSession = (key, api, resume = true, force = false, subtitleTracks 
     hls: null,
     ready: false,
     expired: false,
+    failed: false,
     target: at,
     startS: 0,
     durationS: previous?.durationS ?? 0,

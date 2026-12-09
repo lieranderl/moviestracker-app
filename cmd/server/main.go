@@ -344,17 +344,18 @@ func newSeedpipe(dataDir string, eng *seedpipe.Engine) *seedpipe.Launcher {
 	}
 	worker := seedpipe.FindWorker(binary)
 	slog.Info("seedpipe program", "path", binary, "hls_worker", worker)
-	// The HLS worker finds GStreamer where its installer puts it, or in the
-	// one the macOS app downloaded for TorrServer.
-	var env []string
-	if dir, ok := gstinstall.InstalledIn(gstRoot(dataDir)); ok {
-		env = seedpipe.GStreamerEnv(dir)
-	}
 	return seedpipe.NewLauncher(seedpipe.LaunchConfig{
 		Binary:    binary,
 		HLSWorker: worker,
-		Env:       env,
-		Dir:       filepath.Join(dataDir, "seedpipe"),
+		// The HLS worker finds GStreamer where its installer puts it, or in
+		// the one the macOS app downloaded for TorrServer, even since start.
+		StartEnv: func() []string {
+			if dir, ok := gstinstall.InstalledIn(gstRoot(dataDir)); ok {
+				return seedpipe.GStreamerEnv(dir)
+			}
+			return nil
+		},
+		Dir: filepath.Join(dataDir, "seedpipe"),
 		OnReady: func(url, token string) {
 			if err := eng.SetEndpoint(url, token); err != nil {
 				slog.Error("cannot use the seedpipe address", "error", err)

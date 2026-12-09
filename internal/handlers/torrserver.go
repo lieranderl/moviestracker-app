@@ -13,6 +13,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -559,7 +560,14 @@ func (s *Server) handleTorrServerTracks(w http.ResponseWriter, r *http.Request) 
 // their engine ids, with the audio in the viewer's language (else the
 // file's default) picked. $_subs lists the subtitles for the player.
 func (s *Server) sessionTracks(ctx context.Context, w http.ResponseWriter, r *http.Request, engine torrents.HLSSessions, hash string, index int, lang string) {
-	audio, subs, err := sessionTracks(ctx, engine, strings.ToLower(hash), index)
+	// The engine converts only MKV files: others play Direct, whichever
+	// way they were started (Continue watching, the playlist, Next).
+	mkv := s.isMKV(ctx, hash, index)
+	var audio, subs []torrents.MediaTrack
+	var err error
+	if mkv {
+		audio, subs, err = sessionTracks(ctx, engine, strings.ToLower(hash), index)
+	}
 	if err != nil {
 		slog.Warn("tracks failed", "hash", logValue(hash), "index", index, "error", logError(err))
 	}
@@ -596,7 +604,25 @@ func (s *Server) sessionTracks(ctx context.Context, w http.ResponseWriter, r *ht
 	sse := datastar.NewSSE(w, r)
 	_ = sse.PatchElementTempl(views.TorrAudioPicker(audioTracks, selected))
 	_ = sse.PatchElementTempl(views.TorrSubtitleMenu(subTracks))
-	_ = sse.MarshalAndPatchSignals(map[string]any{"audioTrack": selected, "_subs": list})
+	signals := map[string]any{"audioTrack": selected, "_subs": list, "_mkv": mkv}
+	if !mkv {
+		signals["playKind"] = "direct"
+	}
+	_ = sse.MarshalAndPatchSignals(signals)
+}
+
+// isMKV reports whether file index of the torrent is a Matroska file.
+func (s *Server) isMKV(ctx context.Context, hash string, index int) bool {
+	t, err := s.torrentEngine().Torrent(ctx, strings.ToLower(hash))
+	if err != nil {
+		return false
+	}
+	for _, f := range t.Files {
+		if f.Number == index {
+			return strings.EqualFold(path.Ext(f.Path), ".mkv")
+		}
+	}
+	return false
 }
 
 // handleTorrServerPlaylist downloads an M3U playlist of signed links on this

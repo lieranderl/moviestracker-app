@@ -49,6 +49,9 @@ type LaunchConfig struct {
 	Port int
 	// Env is added to seedpipe's environment.
 	Env []string
+	// StartEnv, when set, is added after Env at each start, for what can
+	// change while Moviestracker runs (a GStreamer downloaded since).
+	StartEnv func() []string
 	// HLSWorker is the seedpipe-hls-worker program ("" for none). seedpipe
 	// converts to HLS with it when its check passes at Start.
 	HLSWorker string
@@ -319,7 +322,11 @@ func (l *Launcher) launch(ctx context.Context, stop <-chan struct{}) (*run, erro
 
 // env is the environment of seedpipe and its HLS worker, without the token.
 func (l *Launcher) env() []string {
-	return append(withoutSeedpipeEnv(os.Environ()), l.cfg.Env...)
+	env := append(withoutSeedpipeEnv(os.Environ()), l.cfg.Env...)
+	if l.cfg.StartEnv != nil {
+		env = append(env, l.cfg.StartEnv()...)
+	}
+	return env
 }
 
 // workerCheckTimeout bounds the HLS worker's check.

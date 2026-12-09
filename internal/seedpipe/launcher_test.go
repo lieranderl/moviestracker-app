@@ -505,3 +505,31 @@ func TestADownloadedGStreamerIsGivenToTheHLSWorker(t *testing.T) {
 		t.Errorf("with a plugin scanner: %q", got)
 	}
 }
+
+// A GStreamer that arrives while Moviestracker runs (downloaded for
+// TorrServer, say) is given to the worker the next time seedpipe starts.
+func TestTheHLSWorkerSeesAGStreamerInstalledSinceMoviestrackerStarted(t *testing.T) {
+	worker, log := fakeWorker(t, "0")
+	gst := "none"
+	l := seedpipe.NewLauncher(seedpipe.LaunchConfig{
+		Binary: os.Args[0], Dir: t.TempDir(), Port: freePort(t), Env: []string{fakeEnv + "=1"},
+		StartEnv:     func() []string { return []string{"GST_TEST=" + gst} },
+		HLSWorker:    worker,
+		ReadyTimeout: 10 * time.Second, MinBackoff: 20 * time.Millisecond, MaxBackoff: 200 * time.Millisecond,
+	})
+	t.Cleanup(func() { _ = l.Stop() })
+	if err := l.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	gst = "downloaded"
+	if err := l.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	checked, _ := os.ReadFile(log) // #nosec G304 -- the test's temporary directory
+	if got := strings.Fields(string(checked)); !slices.Equal(got, []string{"--check", "none", "--check", "downloaded"}) {
+		t.Errorf("the worker's checks saw %q, want the GStreamer of each start", got)
+	}
+}

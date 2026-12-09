@@ -84,6 +84,7 @@ func webPlayerLoaded() string {
 $_tsPlayerProblem = d.problem; $_tsProbeProblem = d.probeProblem
 if (!d.torrent || d.problem) return
 $_progressTorrent = d.torrent; $_progressEngine = d.engine || ''
+if (d.engine === 'seedpipe') { $_mkv = !!d.mkv; if (!d.mkv && $playKind === 'hls') $playKind = 'direct' }
 const audio = d.probe?.Tracks?.filter(t => t.Type === 'audio') || []
 $audioTrack = audio.find(t => t.Language?.toLowerCase() === $audioLang.toLowerCase())?.Index ?? audio[0]?.Index ?? 0
 $_subs = (d.probe?.Tracks || []).filter(t => t.Type === 'sub').map(t => ({id: t.Index, lang: t.Language, name: t.Title}))

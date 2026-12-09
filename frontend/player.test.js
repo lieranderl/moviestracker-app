@@ -467,3 +467,67 @@ test("the app's player drives a conversion through the app's own routes",async()
  expect((await api.start(0).catch((e)=>e)).problem).toBe("failed");
  expect(await api.close("s1")).toBeUndefined();
 });
+
+test("retrying a conversion that could not start opens it again",async()=>{
+ let busy=true;
+ const api=fakeSeedpipe();
+ const start=api.start;
+ api.start=(ms)=>busy?Promise.reject(Object.assign(new Error("busy"),{problem:"busy"})):start(ms);
+ await playerWindow.playHlsSession("ih/0/a2",api,0);
+ busy=false;
+ await playerWindow.playHlsSession("ih/0/a2",api,0);
+ expect(api.starts).toEqual([0]);
+ expect(video.src).toBe("https://sp.example/hls/s1/index.m3u8#t=0");
+});
+
+test("switching a converted stream to Direct keeps the movie position",async()=>{
+ const api=fakeSeedpipe();
+ await playerWindow.playHlsSession("ih/0/a2",api,3600);
+ becomePlayable(0,600);
+ video.currentTime=300;
+ playerWindow.playHlsVideo("https://ts.example/stream/a.mkv",true);
+ expect(api.closed).toEqual(["s1"]);
+ expect(video.src).toBe("https://ts.example/stream/a.mkv");
+ video.readyState=1;
+ video.dispatchEvent(new Event("loadedmetadata"));
+ expect(video.currentTime).toBe(3900);
+});
+
+test("another file does not take the previous file's length",async()=>{
+ const api=fakeSeedpipe();
+ await playerWindow.playHlsSession("ih/0/a2",api,0);
+ expect(playerWindow.playerDuration(video)).toBe(7200);
+ let ready;
+ api.status=()=>new Promise((resolve)=>{ready=resolve});
+ playerWindow.playHlsSession("ih/1/a2",api,false);
+ await settle();
+ expect(playerWindow.playerDuration(video)).toBe(0);
+ playerWindow.playerSeek(video,9000);
+ await settle();
+ expect(api.starts.at(-1)).toBe(9000000);
+ ready({state:"ready",stream:"https://sp.example/hls/s3/index.m3u8",start_ms:9000000,duration_ms:10800000});
+ await settle();
+ expect(playerWindow.playerDuration(video)).toBe(10800);
+});
+
+test("a late keepalive answer about a replaced session keeps the new session's subtitles",async()=>{
+ const urls=serveSubtitles();
+ const api=fakeSeedpipe();
+ const status=api.status;
+ let late;
+ await playerWindow.playHlsSession("ih/0/a2",api,0,false,subtitleTracks);
+ becomePlayable(0,30);
+ api.status=(id)=>id==="s1"?new Promise((resolve)=>{late=resolve}):status(id);
+ await wait(20);
+ expect(late).toBeDefined();
+ playerWindow.playerSeek(video,3000);
+ await settle();
+ becomePlayable(0,30);
+ // Keepalive answers about the new session say nothing of its subtitles.
+ api.status=(id)=>id==="s1"?new Promise((resolve)=>{late=resolve}):Promise.resolve({state:"ready"});
+ late({state:"ready",subtitles:"https://sp.example/hls/s1/subs/"});
+ await settle();
+ playerWindow.setSubtitleTrack("3");
+ await settle();
+ expect(urls.at(-1)).toBe("https://sp.example/hls/s2/subs/3.vtt");
+});
