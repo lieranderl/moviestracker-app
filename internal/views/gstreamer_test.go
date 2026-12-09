@@ -72,20 +72,20 @@ func TestWorkingGStreamerIsOnlyShownOnTheSourcesCard(t *testing.T) {
 	}
 }
 
-func TestTheInstallShowsItsStepsUntilTorrServerRunsWithGStreamer(t *testing.T) {
+func TestTheInstallShowsItsStepsUntilTheTorrentServerRunsWithGStreamer(t *testing.T) {
 	for phase, done := range map[string]int{"downloading": 1, "installing": 2, "starting": 3, "done": 4} {
 		out := gstCard(t, views.GStreamerSetup{Can: true, Admin: true, Phase: phase, Pinned: "1.28.7", Size: "146 MB"}, true)
 		if got := strings.Count(out, "step step-primary"); got != done {
 			t.Errorf("%s: %d steps marked, want %d", phase, got, done)
 		}
-		for _, step := range []string{"Download", "Install", "Start TorrServer", "Ready"} {
+		for _, step := range []string{"Download", "Install", "Start the torrent server", "Ready"} {
 			if !strings.Contains(out, ">"+step+"<") {
 				t.Errorf("%s: steps lack %q", phase, step)
 			}
 		}
 	}
 	starting := gstCard(t, views.GStreamerSetup{Can: true, Admin: true, Phase: "starting", Pinned: "1.28.7"}, true)
-	if !strings.Contains(starting, "Starting TorrServer with GStreamer 1.28.7") {
+	if !strings.Contains(starting, "Starting the torrent server with GStreamer 1.28.7") {
 		t.Errorf("starting state:\n%s", starting)
 	}
 }
@@ -99,5 +99,22 @@ func TestTheReadyMessageCanBeClosedButProgressCannot(t *testing.T) {
 		if out := gstCard(t, views.GStreamerSetup{Can: true, Phase: phase, Pinned: "1.28.7"}, true); strings.Contains(out, "/api/gstreamer/dismiss") {
 			t.Errorf("the %s card can be closed", phase)
 		}
+	}
+}
+
+// seedpipe does not say which GStreamer it loaded: the card then names none.
+func TestAWorkingGStreamerOfUnknownVersionIsNotNamed(t *testing.T) {
+	out := gstCard(t, views.GStreamerSetup{Can: true, Admin: true, Working: true}, false)
+	if !strings.Contains(out, "The torrent server converts MKV files and their AC3 or DTS audio with GStreamer as they play") || strings.Contains(out, "GStreamer  ") {
+		t.Errorf("card for a working GStreamer of unknown version:\n%s", out)
+	}
+}
+
+// A download of the pinned version made before it held what seedpipe needs
+// leaves the engine without GStreamer: the card offers it again.
+func TestADownloadTheEngineCannotUseIsOfferedAgain(t *testing.T) {
+	out := gstCard(t, views.GStreamerSetup{Can: true, Admin: true, Installed: "1.28.9", Pinned: "1.28.9", Size: "150 MB"}, false)
+	if !strings.Contains(out, "Install GStreamer (150 MB)") {
+		t.Errorf("card for a download the engine cannot use:\n%s", out)
 	}
 }

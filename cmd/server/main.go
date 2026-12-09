@@ -190,7 +190,7 @@ func main() {
 		Engine:            sup,
 		Seedpipe:          spEngine,
 		SeedpipeLauncher:  spLauncher,
-		GStreamer:         newGStreamerInstaller(dataDir, torrMgr, sup),
+		GStreamer:         newGStreamerInstaller(dataDir, env, store, torrMgr, sup, spEngine, spLauncher),
 		Version:           version,
 		Updates:           releases,
 		Events:            problems,
@@ -347,9 +347,13 @@ func newSeedpipe(dataDir string, eng *seedpipe.Engine) *seedpipe.Launcher {
 	return seedpipe.NewLauncher(seedpipe.LaunchConfig{
 		Binary:    binary,
 		HLSWorker: worker,
-		// The HLS worker finds GStreamer where its installer puts it, or in
-		// the one the macOS app downloaded for TorrServer, even since start.
+		// The HLS worker finds GStreamer where its installer puts it (on
+		// Windows, the official MSVC runtime's bin added to PATH), or in the
+		// one the macOS app downloaded, even since start.
 		StartEnv: func() []string {
+			if runtime.GOOS == "windows" {
+				return seedpipe.SystemGStreamerEnv(os.Getenv)
+			}
 			if dir, ok := gstinstall.InstalledIn(gstRoot(dataDir)); ok {
 				return seedpipe.GStreamerEnv(dir)
 			}
@@ -374,11 +378,47 @@ func managedSeedpipe(env config.Env, sp config.Seedpipe, l *seedpipe.Launcher) b
 // gstRoot is where the macOS app's GStreamer downloads go.
 func gstRoot(dataDir string) string { return filepath.Join(dataDir, "gstreamer") }
 
+// gstEngine is how a GStreamer download reaches one engine: use restarts it
+// with the GStreamer in dir, running reports that it converts with it.
+type gstEngine struct {
+	use     func(ctx context.Context, dir string) error
+	running func(ctx context.Context) bool
+}
+
+// gstEngines sends a GStreamer download to the engine in use, which kind
+// names at the time: the engine may change while it downloads.
+type gstEngines struct {
+	kind                 func() string
+	torrServer, seedpipe gstEngine
+}
+
+func (e gstEngines) target() gstEngine {
+	if e.kind() == config.EngineSeedpipe {
+		return e.seedpipe
+	}
+	return e.torrServer
+}
+
+func (e gstEngines) use(ctx context.Context, dir string) error {
+	t := e.target()
+	if t.use == nil {
+		return errors.New("this torrent server is not run by Moviestracker, so it cannot restart it with GStreamer")
+	}
+	return t.use(ctx, dir)
+}
+
+func (e gstEngines) running(ctx context.Context) bool {
+	t := e.target()
+	return t.running != nil && t.running(ctx)
+}
+
 // newGStreamerInstaller lets admins download GStreamer from the web pages
-// when Moviestracker runs TorrServer in the macOS app, whose bundle holds
-// install-gstreamer.sh (MT_GSTREAMER_SCRIPT overrides it, for development).
-func newGStreamerInstaller(dataDir string, torrMgr *torrserver.Manager, sup *engine.Supervisor) *gstinstall.Installer {
-	if runtime.GOOS != "darwin" || sup == nil {
+// when Moviestracker runs TorrServer or seedpipe in the macOS app, whose
+// bundle holds install-gstreamer.sh (MT_GSTREAMER_SCRIPT overrides it, for
+// development). The download goes to the engine in use: TorrServer is
+// pointed at it, seedpipe restarts so its HLS worker's check finds it.
+func newGStreamerInstaller(dataDir string, env config.Env, store *config.Store, torrMgr *torrserver.Manager, sup *engine.Supervisor, spEngine *seedpipe.Engine, spLauncher *seedpipe.Launcher) *gstinstall.Installer {
+	if runtime.GOOS != "darwin" || (sup == nil && spLauncher == nil) {
 		return nil
 	}
 	script := strings.TrimSpace(os.Getenv("MT_GSTREAMER_SCRIPT"))
@@ -395,18 +435,48 @@ func newGStreamerInstaller(dataDir string, torrMgr *torrserver.Manager, sup *eng
 	}
 	root := gstRoot(dataDir)
 	slog.Info("GStreamer can be downloaded from Settings → Sources", "script", script)
-	use := func(ctx context.Context, dir string) error {
-		useAppGStreamer(ctx, torrMgr.Client(), sup, dir, root)
-		return nil
+	var ts, sp gstEngine
+	if sup != nil {
+		ts = gstEngine{
+			use: func(ctx context.Context, dir string) error {
+				useAppGStreamer(ctx, torrMgr.Client(), sup, dir, root)
+				return nil
+			},
+			// Ready only once the restarted TorrServer runs with GStreamer.
+			running: func(ctx context.Context) bool {
+				ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+				defer cancel()
+				echo, err := torrMgr.Client().Echo(ctx)
+				return err == nil && echo.GSTAvailable
+			},
+		}
 	}
-	// Ready only once the restarted TorrServer runs with GStreamer.
-	running := func(ctx context.Context) bool {
-		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		defer cancel()
-		echo, err := torrMgr.Client().Echo(ctx)
-		return err == nil && echo.GSTAvailable
+	if spLauncher != nil {
+		sp = gstEngine{
+			// The launcher reads the GStreamer at each start (StartEnv). Its
+			// first load is slow (a minute on a Mac that checks each new
+			// library), longer than the check at start allows: wait for it.
+			use: func(ctx context.Context, _ string) error {
+				if !managedSeedpipe(env, store.State().Seedpipe, spLauncher) {
+					return errors.New("this seedpipe is not run by Moviestracker, so it cannot restart it with GStreamer")
+				}
+				if err := spLauncher.PrepareWorker(ctx, 3*time.Minute); err != nil {
+					return err
+				}
+				slog.Info("seedpipe restarts with the downloaded GStreamer")
+				return spLauncher.Restart(ctx)
+			},
+			// Ready only once seedpipe's HLS worker passed its check.
+			running: func(ctx context.Context) bool {
+				ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+				defer cancel()
+				info, err := spEngine.Info(ctx)
+				return err == nil && info.HLS.Available
+			},
+		}
 	}
-	return gstinstall.New(script, root, use, gstinstall.WithCheck(running, time.Second, 90*time.Second))
+	engines := gstEngines{kind: func() string { return env.Apply(store.State()).EngineKind() }, torrServer: ts, seedpipe: sp}
+	return gstinstall.New(script, root, engines.use, gstinstall.WithCheck(engines.running, time.Second, 90*time.Second))
 }
 
 // useAppGStreamer points the managed TorrServer at dir, a GStreamer the

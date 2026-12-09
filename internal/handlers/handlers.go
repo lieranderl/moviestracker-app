@@ -350,7 +350,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/settings/engine/{section}", s.torrServerOnly(s.handleSaveEngineSettings))
 	s.mux.HandleFunc("POST /api/settings/gstreamer", s.torrServerOnly(s.handleSaveGStreamer))
 	s.mux.HandleFunc("POST /api/settings/gstreamer/reset", s.torrServerOnly(s.handleResetGStreamer))
-	s.mux.HandleFunc("POST /api/gstreamer/install", s.torrServerOnly(s.handleGStreamerInstall))
+	s.mux.HandleFunc("POST /api/gstreamer/install", s.handleGStreamerInstall)
 	s.mux.HandleFunc("POST /api/gstreamer/dismiss", s.handleGStreamerDismiss)
 	s.mux.HandleFunc("GET /api/gstreamer", s.handleGStreamerStream)
 	s.mux.HandleFunc("POST /api/settings/security/cancel-links", s.handleCancelLinks)

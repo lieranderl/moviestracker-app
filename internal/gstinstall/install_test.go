@@ -172,7 +172,7 @@ func TestTheInstallIsReadyOnlyOnceTorrServerRunsWithGStreamer(t *testing.T) {
 	waitFor(t, "ready", func() bool { return inst.Status().Phase == gstinstall.Done })
 }
 
-func TestATorrServerThatDoesNotLoadGStreamerFailsTheInstall(t *testing.T) {
+func TestATorrentServerThatDoesNotLoadGStreamerFailsTheInstall(t *testing.T) {
 	script, gate := fakeScript(t)
 	inst := gstinstall.New(script, filepath.Join(t.TempDir(), "gstreamer"), nil,
 		gstinstall.WithCheck(func(context.Context) bool { return false }, 10*time.Millisecond, 200*time.Millisecond))
@@ -182,8 +182,8 @@ func TestATorrServerThatDoesNotLoadGStreamerFailsTheInstall(t *testing.T) {
 	}
 	inst.Start()
 	waitFor(t, "the failure", func() bool { return inst.Status().Phase == gstinstall.Failed })
-	if st := inst.Status(); !strings.Contains(st.Error, "TorrServer") {
-		t.Errorf("error = %q, want it to say TorrServer did not start with GStreamer", st.Error)
+	if st := inst.Status(); !strings.Contains(st.Error, "the torrent server did not start with GStreamer") {
+		t.Errorf("error = %q, want it to say the torrent server did not start with GStreamer", st.Error)
 	}
 }
 

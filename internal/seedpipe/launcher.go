@@ -349,17 +349,51 @@ func (l *Launcher) checkWorker(ctx context.Context, stop <-chan struct{}) string
 		case <-ctx.Done():
 		}
 	}()
+	if out, err := l.runWorkerCheck(ctx); err != nil {
+		slog.Info("seedpipe HLS is off: its worker check failed", "error", err, "output", out)
+		return ""
+	}
+	return "--web-hls=" + l.cfg.HLSWorker
+}
+
+// PrepareWorker runs the HLS worker's check once, waiting up to timeout. The
+// first load of a GStreamer just downloaded is slow (macOS checks each new
+// library, and GStreamer scans its plugins); afterwards the check at each
+// start passes in well under its own limit.
+func (l *Launcher) PrepareWorker(ctx context.Context, timeout time.Duration) error {
+	if l.cfg.HLSWorker == "" {
+		return errors.New("seedpipe has no HLS worker")
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if out, err := l.runWorkerCheck(ctx); err != nil {
+		if out != "" {
+			return fmt.Errorf("seedpipe's HLS worker cannot use GStreamer: %s", lastLine(out))
+		}
+		return fmt.Errorf("seedpipe's HLS worker cannot use GStreamer: %w", err)
+	}
+	return nil
+}
+
+// runWorkerCheck runs the worker's --check with seedpipe's environment and
+// returns its output.
+func (l *Launcher) runWorkerCheck(ctx context.Context) (string, error) {
 	cmd := exec.CommandContext(ctx, l.cfg.HLSWorker, "--check") // #nosec G204 -- the configured worker program; a fixed flag
 	cmd.Dir = l.cfg.Dir
 	cmd.Env = l.env()
 	cmd.SysProcAttr = childproc.SysProcAttr()
 	// A child the check left holding its output must not hold Start.
 	cmd.WaitDelay = 2 * time.Second
-	if out, err := cmd.CombinedOutput(); err != nil {
-		slog.Info("seedpipe HLS is off: its worker check failed", "error", err, "output", strings.TrimSpace(string(out)))
-		return ""
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+// lastLine is the last line of s.
+func lastLine(s string) string {
+	if i := strings.LastIndexByte(s, '\n'); i >= 0 {
+		return s[i+1:]
 	}
-	return "--web-hls=" + l.cfg.HLSWorker
+	return s
 }
 
 // withoutSeedpipeEnv drops the SEEDPIPE_* settings Moviestracker itself was
@@ -625,6 +659,33 @@ func GStreamerEnv(dir string) []string {
 		env = append(env, "GST_PLUGIN_SCANNER_1_0="+scanner)
 	}
 	return env
+}
+
+// SystemGStreamerEnv is the environment that lets the HLS worker load the
+// official GStreamer MSVC runtime installed on Windows: its bin folder,
+// named by the installer's GSTREAMER_1_0_ROOT_MSVC_<CPU>, first on PATH.
+// It is nil when no such GStreamer is installed.
+func SystemGStreamerEnv(getenv func(string) string) []string {
+	for _, name := range []string{"GSTREAMER_1_0_ROOT_MSVC_X86_64", "GSTREAMER_1_0_ROOT_MSVC_ARM64"} {
+		root := strings.TrimSpace(getenv(name))
+		if root == "" {
+			continue
+		}
+		// The installer names the runtime's folder; some guides name its bin.
+		bin := filepath.Join(root, "bin")
+		if !exists(filepath.Join(bin, "gstreamer-1.0-0.dll")) {
+			bin = filepath.Clean(root)
+			if !exists(filepath.Join(bin, "gstreamer-1.0-0.dll")) {
+				continue
+			}
+		}
+		path := bin
+		if old := getenv("PATH"); old != "" {
+			path += string(filepath.ListSeparator) + old
+		}
+		return []string{"PATH=" + path}
+	}
+	return nil
 }
 
 func exists(path string) bool {
