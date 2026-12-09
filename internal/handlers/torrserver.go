@@ -59,7 +59,8 @@ func (s *Server) handleTorrServerPage(w http.ResponseWriter, r *http.Request) {
 			gone = gone && len(t.Files) > 0
 			for _, f := range t.Files {
 				if f.Number == play.Index {
-					play.Clean, play.HLS = s.shareLink(t.Hash, f), s.hlsShareLink(t.Hash, f)
+					links := s.streamLinks()
+					play.Clean, play.HLS = links.Direct(t.Hash, f), links.HLS(t.Hash, f)
 					play.Title = cmp.Or(play.Title, t.DisplayName())
 					gone = false
 				}
@@ -148,7 +149,7 @@ func (s *Server) patchTorrLive(sse *datastar.ServerSentEventGenerator, list []to
 }
 
 func patchGSTSignal(sse *datastar.ServerSentEventGenerator, info torrents.Info) error {
-	return sse.MarshalAndPatchSignals(map[string]any{"gst": info.HLS.Available, "gstKnown": info.HLS.Known, "torrConnected": info.Online()})
+	return sse.MarshalAndPatchSignals(map[string]any{"gst": info.HLS.Available, "gstKnown": info.HLS.Known, "hlsSession": info.HLSSession, "torrConnected": info.Online()})
 }
 
 // patchTorrLiveIfChanged renders the live fragment and patches it only when it
@@ -516,6 +517,15 @@ func (s *Server) handleTorrServerTracks(w http.ResponseWriter, r *http.Request) 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
+	if engine, ok := s.hlsSessions(); ok {
+		s.sessionTracks(ctx, w, r, engine, hash, idx, sig.AudioLang)
+		return
+	}
+	if _, ok := s.torrServerClient(); !ok {
+		http.NotFound(w, r)
+		return
+	}
+
 	var audio, subs []torrserver.ProbeTrack
 	if probe, err := s.probe(ctx, hash, idx); err != nil {
 		slog.Warn("tracks probe failed", "hash", logValue(hash), "index", idx, "error", logError(err))
@@ -542,6 +552,51 @@ func (s *Server) handleTorrServerTracks(w http.ResponseWriter, r *http.Request) 
 	_ = sse.PatchElementTempl(views.TorrAudioPicker(audio, selected))
 	_ = sse.PatchElementTempl(views.TorrSubtitleMenu(subs))
 	_ = sse.MarshalAndPatchSignals(map[string]any{"audioTrack": selected})
+}
+
+// sessionTracks answers the player's tracks request for an engine that
+// converts as sessions: the audio and subtitle tracks it can convert, by
+// their engine ids, with the audio in the viewer's language (else the
+// file's default) picked. $_subs lists the subtitles for the player.
+func (s *Server) sessionTracks(ctx context.Context, w http.ResponseWriter, r *http.Request, engine torrents.HLSSessions, hash string, index int, lang string) {
+	audio, subs, err := sessionTracks(ctx, engine, strings.ToLower(hash), index)
+	if err != nil {
+		slog.Warn("tracks failed", "hash", logValue(hash), "index", index, "error", logError(err))
+	}
+	probeTrack := func(t torrents.MediaTrack, kind string) torrserver.ProbeTrack {
+		return torrserver.ProbeTrack{Index: t.ID, Type: kind, Codec: t.Codec, Title: t.Name, Language: t.Language}
+	}
+	var audioTracks, subTracks []torrserver.ProbeTrack
+	selected := 0
+	for _, t := range audio {
+		audioTracks = append(audioTracks, probeTrack(t, "audio"))
+		if t.Default && selected == 0 {
+			selected = t.ID
+		}
+	}
+	for _, t := range audio {
+		if lang != "" && strings.EqualFold(t.Language, lang) {
+			selected = t.ID
+			break
+		}
+	}
+	if selected == 0 && len(audio) > 0 {
+		selected = audio[0].ID
+	}
+	type subtitle struct {
+		ID   int    `json:"id"`
+		Lang string `json:"lang"`
+		Name string `json:"name"`
+	}
+	list := []subtitle{}
+	for _, t := range subs {
+		subTracks = append(subTracks, probeTrack(t, "sub"))
+		list = append(list, subtitle{t.ID, t.Language, t.Name})
+	}
+	sse := datastar.NewSSE(w, r)
+	_ = sse.PatchElementTempl(views.TorrAudioPicker(audioTracks, selected))
+	_ = sse.PatchElementTempl(views.TorrSubtitleMenu(subTracks))
+	_ = sse.MarshalAndPatchSignals(map[string]any{"audioTrack": selected, "_subs": list})
 }
 
 // handleTorrServerPlaylist downloads an M3U playlist of signed links on this
@@ -572,6 +627,10 @@ func (s *Server) handleTorrServerPlaylist(w http.ResponseWriter, r *http.Request
 	hls := r.URL.Query().Get("kind") == "hls"
 	if hls && !info.HLS.Available {
 		http.Error(w, "HLS playlists need GStreamer, which this TorrServer does not have.", http.StatusConflict)
+		return
+	}
+	if hls && info.HLSSession {
+		http.Error(w, "This torrent server converts to HLS only for the player here: its HLS has no links for other players.", http.StatusConflict)
 		return
 	}
 	origin := s.linkOrigin(r)
@@ -753,11 +812,12 @@ func copyProxiedHeaders(dst, src http.Header, skip ...string) {
 	dst.Set("Content-Security-Policy", "sandbox; default-src 'none'")
 }
 
-// isMediaPath reports whether a proxied TorrServer path serves media: the
-// /stream play endpoint or GStreamer HLS under /gst/. The rest of the
+// isMediaPath reports whether a proxied engine path serves media: the
+// /stream play endpoint, GStreamer HLS under /gst/ or a conversion's signed
+// media under /hls/. The rest of the
 // TorrServer API (settings, torrents, shutdown…) is never reachable here.
 func isMediaPath(subpath string) bool {
-	return subpath == "stream" || strings.HasPrefix(subpath, "stream/") || strings.HasPrefix(subpath, "gst/")
+	return subpath == "stream" || strings.HasPrefix(subpath, "stream/") || strings.HasPrefix(subpath, "gst/") || strings.HasPrefix(subpath, "hls/")
 }
 
 // handleTorrServerStreamProxy streams media to the signed-in player: the
@@ -770,6 +830,10 @@ func (s *Server) handleTorrServerStreamProxy(w http.ResponseWriter, r *http.Requ
 	subpath := strings.TrimPrefix(r.URL.Path, "/api/torrents/stream/")
 	if !isMediaPath(subpath) || strings.Contains(subpath, "..") || strings.Contains(subpath, ":") {
 		http.NotFound(w, r)
+		return
+	}
+	if strings.HasPrefix(subpath, "hls/") {
+		s.proxyHLSMedia(w, r, "/"+subpath)
 		return
 	}
 	play := s.playRequest(r, s.userFromRequest(r).Name)

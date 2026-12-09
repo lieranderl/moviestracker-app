@@ -49,21 +49,35 @@ type problem struct {
 	Detail string `json:"detail"`
 }
 
+// slug is the problem's kind: the last part of its type, whether a URN
+// (urn:seedpipe:problem:hls-busy) or a URL (…/problems/hls-busy).
+func (p *problem) slug() string {
+	return p.Type[strings.LastIndexAny(p.Type, ":/")+1:]
+}
+
 func (p *problem) Error() string {
-	kind := strings.TrimPrefix(p.Type, "urn:seedpipe:problem:")
+	kind := p.slug()
 	if p.Detail != "" {
 		return fmt.Sprintf("seedpipe: %s (%d): %s", kind, p.Status, p.Detail)
 	}
 	return fmt.Sprintf("seedpipe: %s (%d)", kind, p.Status)
 }
 
-// Is makes seedpipe's 401 and 404 the engine model's errors.
+// Is makes seedpipe's 401 and 404 and its HLS refusals the engine model's
+// errors. A 404 for a file it cannot convert or with HLS off is not a
+// missing torrent or session.
 func (p *problem) Is(target error) bool {
 	switch target {
 	case torrents.ErrUnauthorized:
 		return p.Status == http.StatusUnauthorized || p.Status == http.StatusForbidden
 	case torrents.ErrNotFound:
-		return p.Status == http.StatusNotFound
+		return p.Status == http.StatusNotFound && p.slug() != "not-convertible" && p.slug() != "hls-unavailable"
+	case torrents.ErrNotConvertible:
+		return p.slug() == "not-convertible"
+	case torrents.ErrHLSUnavailable:
+		return p.slug() == "hls-unavailable"
+	case torrents.ErrHLSBusy:
+		return p.slug() == "hls-busy"
 	}
 	return false
 }
@@ -123,6 +137,11 @@ func (c *client) get(ctx context.Context, path string, out any) (http.Header, er
 }
 
 func (c *client) sendJSON(ctx context.Context, method, path string, in any, ok ...int) (http.Header, error) {
+	return c.exchange(ctx, method, path, in, nil, ok...)
+}
+
+// exchange sends in as JSON and decodes the reply into out (unless nil).
+func (c *client) exchange(ctx context.Context, method, path string, in, out any, ok ...int) (http.Header, error) {
 	raw, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
@@ -131,7 +150,7 @@ func (c *client) sendJSON(ctx context.Context, method, path string, in any, ok .
 	if err != nil {
 		return nil, err
 	}
-	return c.do(req, nil, ok...)
+	return c.do(req, out, ok...)
 }
 
 // IsProblem reports whether err is seedpipe refusing a request, as opposed to

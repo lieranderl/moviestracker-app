@@ -49,6 +49,9 @@ type LaunchConfig struct {
 	Port int
 	// Env is added to seedpipe's environment.
 	Env []string
+	// HLSWorker is the seedpipe-hls-worker program ("" for none). seedpipe
+	// converts to HLS with it when its check passes at Start.
+	HLSWorker string
 	// ReadyTimeout bounds how long a start may take (30s when zero).
 	ReadyTimeout time.Duration
 	// MinBackoff and MaxBackoff bound the wait before a crashed seedpipe is
@@ -81,6 +84,7 @@ type Launcher struct {
 	status   LaunchStatus
 	run      *run
 	starting *startJob // a Start under way: one at a time, and Stop ends it
+	webHLS   string    // the --web-hls flag the last worker check allowed, or ""
 }
 
 // startJob is a Start under way: Stop closes cancel and waits for done.
@@ -185,8 +189,14 @@ func (l *Launcher) Start(ctx context.Context) error {
 	if err := writeIfMissing(filepath.Join(l.cfg.Dir, "config.json"), "{}\n"); err != nil {
 		return fail(err)
 	}
+	webHLS := l.checkWorker(ctx, job.cancel)
+	select {
+	case <-job.cancel:
+		return fail(errStoppedStarting)
+	default:
+	}
 	l.mu.Lock()
-	l.token = token
+	l.token, l.webHLS = token, webHLS
 	l.mu.Unlock()
 
 	r, err := l.launch(ctx, job.cancel)
@@ -268,9 +278,14 @@ func (l *Launcher) launch(ctx context.Context, stop <-chan struct{}) (*run, erro
 		"--state-dir", filepath.Join(l.cfg.Dir, "state"),
 		"--log-file", filepath.Join(l.cfg.Dir, "seedpipe.log"),
 	}
+	l.mu.Lock()
+	if l.webHLS != "" {
+		args = append(args, l.webHLS)
+	}
+	l.mu.Unlock()
 	cmd := exec.Command(l.cfg.Binary, args...) // #nosec G204 -- the configured seedpipe program; fixed flags
 	cmd.Dir = l.cfg.Dir
-	cmd.Env = append(append(withoutSeedpipeEnv(os.Environ()), l.cfg.Env...), "SEEDPIPE_TOKEN="+l.token)
+	cmd.Env = append(l.env(), "SEEDPIPE_TOKEN="+l.token)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = childproc.SysProcAttr()
 	if err := cmd.Start(); err != nil {
@@ -300,6 +315,44 @@ func (l *Launcher) launch(ctx context.Context, stop <-chan struct{}) (*run, erro
 	}
 	slog.Info("seedpipe running", "version", version, "port", port, "pid", cmd.Process.Pid)
 	return r, nil
+}
+
+// env is the environment of seedpipe and its HLS worker, without the token.
+func (l *Launcher) env() []string {
+	return append(withoutSeedpipeEnv(os.Environ()), l.cfg.Env...)
+}
+
+// workerCheckTimeout bounds the HLS worker's check.
+const workerCheckTimeout = 15 * time.Second
+
+// checkWorker runs the HLS worker's check and returns the flag that gives
+// seedpipe the worker, or "" when there is none or it fails its check:
+// seedpipe refuses to start with a worker that fails it. Stop ends the
+// check.
+func (l *Launcher) checkWorker(ctx context.Context, stop <-chan struct{}) string {
+	if l.cfg.HLSWorker == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, workerCheckTimeout)
+	defer cancel()
+	go func() {
+		select {
+		case <-stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	cmd := exec.CommandContext(ctx, l.cfg.HLSWorker, "--check") // #nosec G204 -- the configured worker program; a fixed flag
+	cmd.Dir = l.cfg.Dir
+	cmd.Env = l.env()
+	cmd.SysProcAttr = childproc.SysProcAttr()
+	// A child the check left holding its output must not hold Start.
+	cmd.WaitDelay = 2 * time.Second
+	if out, err := cmd.CombinedOutput(); err != nil {
+		slog.Info("seedpipe HLS is off: its worker check failed", "error", err, "output", strings.TrimSpace(string(out)))
+		return ""
+	}
+	return "--web-hls=" + l.cfg.HLSWorker
 }
 
 // withoutSeedpipeEnv drops the SEEDPIPE_* settings Moviestracker itself was
@@ -528,6 +581,48 @@ func FindBinary(getenv func(string) string, executable, dataDir string) string {
 		}
 	}
 	return ""
+}
+
+// FindWorker returns the seedpipe-hls-worker beside the seedpipe program
+// binary ("seedpipe-hls-worker.exe" on Windows), or "" when there is none.
+func FindWorker(binary string) string {
+	if binary == "" {
+		return ""
+	}
+	name := "seedpipe-hls-worker"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if worker := filepath.Join(filepath.Dir(binary), name); isProgram(worker) {
+		return absolute(worker)
+	}
+	return ""
+}
+
+// GStreamerEnv is the environment that lets the HLS worker load the macOS
+// GStreamer Moviestracker downloaded into dir: its libraries, plugins and
+// plugin scanner. It is nil for "" or a folder without GStreamer.
+func GStreamerEnv(dir string) []string {
+	if dir == "" {
+		return nil
+	}
+	lib := filepath.Join(dir, "lib")
+	if _, err := os.Stat(filepath.Join(lib, "libgstreamer-1.0.0.dylib")); err != nil {
+		return nil
+	}
+	env := []string{
+		"DYLD_FALLBACK_LIBRARY_PATH=" + lib,
+		"GST_PLUGIN_SYSTEM_PATH_1_0=" + filepath.Join(lib, "gstreamer-1.0"),
+	}
+	if scanner := filepath.Join(dir, "libexec", "gstreamer-1.0", "gst-plugin-scanner"); exists(scanner) {
+		env = append(env, "GST_PLUGIN_SCANNER_1_0="+scanner)
+	}
+	return env
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 func isProgram(path string) bool {

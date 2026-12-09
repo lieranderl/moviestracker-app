@@ -33,13 +33,16 @@ func macApp(t *testing.T) (app, dmg string) {
 	if err := os.WriteFile(filepath.Join(fake, "LICENSE"), []byte("GNU GENERAL PUBLIC LICENSE\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// seedpipe ships one universal program with its licences.
+	// seedpipe's HLS build ships two universal programs, seedpipe and its
+	// HLS worker, with their licences.
 	seedpipe := t.TempDir()
 	for _, arch := range []string{"arm64", "amd64"} {
 		run(t, fake, []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0", "GO111MODULE=off"},
 			"go", "build", "-o", "seedpipe-"+arch, src)
 	}
-	run(t, fake, nil, "lipo", "-create", "-output", filepath.Join(seedpipe, "seedpipe"), "seedpipe-arm64", "seedpipe-amd64")
+	for _, exe := range []string{"seedpipe", "seedpipe-hls-worker"} {
+		run(t, fake, nil, "lipo", "-create", "-output", filepath.Join(seedpipe, exe), "seedpipe-arm64", "seedpipe-amd64")
+	}
 	for _, f := range []string{"LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.txt"} {
 		if err := os.WriteFile(filepath.Join(seedpipe, f), []byte("Apache License\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -76,7 +79,7 @@ func TestTheMacApp(t *testing.T) {
 }
 
 func runsOnAppleSiliconAndIntel(t *testing.T, app string) {
-	for _, exe := range []string{"Moviestracker", "moviestracker-server", "torrserver", "seedpipe"} {
+	for _, exe := range []string{"Moviestracker", "moviestracker-server", "torrserver", "seedpipe", "seedpipe-hls-worker"} {
 		archs := strings.Fields(run(t, app, nil, "lipo", "-archs", filepath.Join(app, "Contents", "MacOS", exe)))
 		if len(archs) != 2 || !strings.Contains(strings.Join(archs, " "), "arm64") || !strings.Contains(strings.Join(archs, " "), "x86_64") {
 			t.Errorf("%s is for %v, want arm64 and x86_64", exe, archs)
@@ -86,6 +89,10 @@ func runsOnAppleSiliconAndIntel(t *testing.T, app string) {
 		t.Errorf("bundled moviestracker --version = %q", out)
 	}
 	run(t, app, nil, "codesign", "--verify", "--deep", "--strict", app)
+	// seedpipe finds its HLS worker beside itself; both are sealed like the rest.
+	for _, exe := range []string{"seedpipe", "seedpipe-hls-worker"} {
+		run(t, app, nil, "codesign", "--verify", "--strict", filepath.Join(app, "Contents", "MacOS", exe))
+	}
 }
 
 func isAMenuBarAppWithItsIconAndLicences(t *testing.T, app string) {

@@ -69,7 +69,7 @@ function Uninstall([string[]] $extra) {
 
 Step 'Install'
 Install
-foreach ($file in 'Moviestracker.exe', 'moviestracker-server.exe', 'torrserver.exe', 'seedpipe.exe', 'unins000.exe', 'LICENSE.txt', 'licenses\TorrServer-LICENSE.txt', 'licenses\seedpipe-LICENSE') {
+foreach ($file in 'Moviestracker.exe', 'moviestracker-server.exe', 'torrserver.exe', 'seedpipe.exe', 'seedpipe-hls-worker.exe', 'unins000.exe', 'LICENSE.txt', 'licenses\TorrServer-LICENSE.txt', 'licenses\seedpipe-LICENSE') {
   if (-not (Test-Path (Join-Path $app $file))) { Fail "$file is not installed" }
 }
 if (-not (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Moviestracker.lnk'))) { Fail 'no Start menu shortcut' }

@@ -57,6 +57,7 @@ Source: "{#Stage}\Moviestracker.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\moviestracker-server.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\torrserver.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\seedpipe.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\seedpipe-hls-worker.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion

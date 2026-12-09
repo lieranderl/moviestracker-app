@@ -142,7 +142,8 @@ const begin = (el) => {
 
 // status is a full ts-status detail: Datastar merges an object assigned to a
 // signal, so every field is always sent.
-const status = (fields) => ({ checking: false, ok: false, version: "", hls: false, hlsKnown: false, problem: "", status: 0, ...fields });
+// hlsSession: the server's HLS is a session the player drives (seedpipe).
+const status = (fields) => ({ checking: false, ok: false, version: "", hls: false, hlsKnown: false, hlsSession: false, problem: "", status: 0, ...fields });
 
 // canConvert says whether a -gst build's GStreamer works: its /gst/echo
 // answers 200 with a health report ({"gstreamer": {"works": true}, …});
@@ -172,7 +173,7 @@ window.tsCheck = async (el, url, event = "ts-status") => {
   if (isSeedpipe(url)) {
     const sp = await seedpipe.check(url, signal);
     if (signal.aborted) return;
-    tell(el, event, sp.problem ? status({ problem: sp.problem, status: sp.status || 0 }) : status({ ok: true, version: sp.version, hlsKnown: true }));
+    tell(el, event, sp.problem ? status({ problem: sp.problem, status: sp.status || 0 }) : status({ ok: true, version: sp.version, hls: sp.hls === true, hlsKnown: true, hlsSession: true }));
     return;
   }
   const echo = await call(url, "echo", { signal });
@@ -455,6 +456,33 @@ const getTorrent = (url, hash, signal) => call(url, "torrents", {
   }, signal,
 });
 
+// seedpipeTracks reads the audio and subtitle tracks seedpipe can convert in
+// the probe's shape the player reads (Index is seedpipe's track id), asking
+// again while seedpipe still reads the file's header. null when it cannot
+// tell: the conversion then plays the file's default audio.
+const seedpipeTracks = async (url, hash, index, signal) => {
+  for (let attempt = 0; attempt < 6 && !signal.aborted; attempt++) {
+    let tracks;
+    try {
+      tracks = await seedpipe.tracks(url, hash, index, signal);
+    } catch {
+      return null;
+    }
+    if (tracks.state === "ready") {
+      const kinds = { audio: "audio", subtitle: "sub" };
+      return {
+        Container: "",
+        Tracks: tracks.tracks
+          .filter((t) => t.enabled && t.supported && kinds[t.kind] && /^[1-9][0-9]*$/.test(t.id))
+          .map((t) => ({ Index: Number(t.id), Type: kinds[t.kind], Codec: t.codec || "", Title: t.name || "", Language: t.language || "" })),
+      };
+    }
+    if (tracks.state !== "pending") return null;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return null;
+};
+
 window.tsPlayerLoad = async (el, url, hash, index, kind, nonce) => {
   if (!webAddress(url) || !hashOK(hash) || !Number.isSafeInteger(index) || index < 1 || !["direct","hls"].includes(kind)) return;
   playerLoads.get(el)?.abort();
@@ -470,8 +498,10 @@ window.tsPlayerLoad = async (el, url, hash, index, kind, nonce) => {
     if ((result.problem === "status" && result.status === 404) || (result.value?.files?.length && !result.value.files.some((f) => f.index === index - 1))) {
       result = { problem: "missing", status: 404 };
     }
-    playerMedia.set(el, { url, hash, index, probe: null });
-    tell(el, "ts-player", { engine, hash, index, kind, nonce, torrent: result.value || null, probe: null, ...playerProblem(result), probeProblem: "" });
+    const probe = !result.problem && kind === "hls" ? await seedpipeTracks(url, hash, index, ctl.signal) : null;
+    if (ctl.signal.aborted) return;
+    playerMedia.set(el, { url, hash, index, probe });
+    tell(el, "ts-player", { engine, hash, index, kind, nonce, torrent: result.value || null, probe, ...playerProblem(result), probeProblem: "" });
     return;
   }
   let result = await getTorrent(url, hash, ctl.signal);
@@ -552,7 +582,9 @@ window.tsPlayerLease = async (el, url, hash, index, kind, audio) => {
       tell(el, "ts-player-stats", { engine: session.engine, hash, index, kind, audio, probe: null, master: "", torrent: null, ...playerProblem(link), heartbeatProblem: "", cacheSize: 0 });
       return null;
     }
-    return { direct: link.value, hls: "", file: `${hash}:${index}`, stream: link.value };
+    const links = { direct: link.value, hls: "", file: `${hash}:${index}`, stream: link.value };
+    // HLS: seedpipe converts the file as a session the player drives.
+    return kind === "hls" ? { ...links, stream: "", session: seedpipe.hlsApi(url, hash, index, audio) } : links;
   }
   const direct=new URL(`stream?link=${hash}&index=${index}&play`,`${url}/`).href;
   const hls=new URL(`gst/${hash}/master.m3u8?index=${index}&audio=${audio}`,`${url}/`).href;

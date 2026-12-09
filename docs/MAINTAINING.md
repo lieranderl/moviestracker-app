@@ -327,7 +327,7 @@ the `.sha256sum` beside GStreamer's installer, and skips GStreamer's odd,
 development minor versions). TorrServer follows its MatriX series, which
 has the `TorrServer-gst-*` builds; a newer release of another series (Silo)
 is only reported in the job's log, for a person to pin by hand. CI builds and tests the apps and the image with
-it; before merging, play an MKV (HLS) and an MP4 (Direct) in the Mac app. The
+it; before merging, play an MKV (HLS) and an MP4 (Direct) in the Mac app. A seedpipe bump (`scripts/seedpipe.lock`, with its `-hls` archives) also needs an MKV played as HLS with seedpipe chosen in Sources, and in the web app against `seedpipe-hls serve --web-hls`. The
 next release carries the new versions to everyone; nothing updates them in
 installed apps on its own.
 

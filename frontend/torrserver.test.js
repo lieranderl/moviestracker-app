@@ -754,3 +754,59 @@ test("a seedpipe file whose link could not be signed plays when the user retries
   globalThis.fetch = mock(async () => new Response(JSON.stringify({ path: `/stream/${seedpipeHash}/0/a.mkv?playback=1.0.ab` })));
   expect((await client.tsPlayerLease(el, seedpipeServer, seedpipeHash, 1, "direct", 0))?.stream).toBe(`${seedpipeServer}/stream/${seedpipeHash}/0/a.mkv?playback=1.0.ab`);
 });
+
+test("a seedpipe with its HLS build converts for this browser's player only", async () => {
+  client.tsSaveEngines({ [seedpipeServer]: "seedpipe" });
+  globalThis.fetch = mock(async () => Response.json({ version: "0.7.0", hls: true }));
+  const el = new EventTarget();
+  const events = [];
+  el.addEventListener("ts-status", (evt) => events.push(evt.detail));
+  await client.tsCheck(el, seedpipeServer);
+  expect(events.at(-1)).toMatchObject({ ok: true, hls: true, hlsKnown: true, hlsSession: true });
+});
+
+test("a seedpipe file played as HLS offers the tracks seedpipe can convert, by seedpipe's ids", async () => {
+  client.tsSaveEngine(seedpipeServer, "seedpipe");
+  let reads = 0;
+  globalThis.fetch = mock(async (target) => {
+    const path = target.pathname;
+    if (path === `/api/v1/torrents/${seedpipeHash}`) return Response.json({ info_hash: seedpipeHash, name: "Sintel", file_count: 1 });
+    if (path === `/api/v1/torrents/${seedpipeHash}/files`) return Response.json([{ index: 0, path: "Sintel.mkv", length: 10 }]);
+    if (path === `/api/v1/torrents/${seedpipeHash}/files/0/tracks`) {
+      if (reads++ === 0) return Response.json({ state: "pending", tracks: [] });
+      return Response.json({ state: "ready", tracks: [
+        { id: "1", kind: "video", codec: "V_MPEG4/ISO/AVC", language: "und", name: null, default: true, forced: false, enabled: true, supported: true },
+        { id: "2", kind: "audio", codec: "A_AC3", language: "rus", name: "Dub", default: true, forced: false, enabled: true, supported: true },
+        { id: "3", kind: "audio", codec: "A_TRUEHD", language: "eng", name: null, default: false, forced: false, enabled: true, supported: false },
+        { id: "4", kind: "subtitle", codec: "S_TEXT/UTF8", language: "eng", name: "Full", default: false, forced: false, enabled: true, supported: true },
+      ] });
+    }
+    return new Response("", { status: 404 });
+  });
+  const el = new EventTarget();
+  const events = [];
+  el.addEventListener("ts-player", (evt) => events.push(evt.detail));
+  await client.tsPlayerLoad(el, seedpipeServer, seedpipeHash, 1, "hls", 7);
+  expect(events.at(-1).probe).toEqual({ Container: "", Tracks: [
+    { Index: 2, Type: "audio", Codec: "A_AC3", Title: "Dub", Language: "rus" },
+    { Index: 4, Type: "sub", Codec: "S_TEXT/UTF8", Title: "Full", Language: "eng" },
+  ] });
+  expect(reads).toBe(2);
+});
+
+test("a seedpipe file played as HLS hands the player a conversion of the chosen audio", async () => {
+  client.tsSaveEngine(seedpipeServer, "seedpipe");
+  client.tsSaveToken(seedpipeServer, "s3cret");
+  const calls = [];
+  globalThis.fetch = mock(async (target, init) => {
+    calls.push([init?.method || "GET", target.pathname, init?.body]);
+    if (target.pathname.endsWith("/playback")) return Response.json({ path: `/stream/${seedpipeHash}/0/a.mkv?playback=1.0.ab` });
+    return new Response(JSON.stringify({ id: "s1", status: "/api/v1/hls/s1", stream: "/hls/s1/1/x/index.m3u8", subtitles: "/hls/s1/1/x/subs/" }), { status: 202, headers: { "Content-Type": "application/json" } });
+  });
+  const links = await client.tsPlayerLease(new EventTarget(), seedpipeServer, seedpipeHash, 1, "hls", 4);
+  expect(links.direct).toBe(`${seedpipeServer}/stream/${seedpipeHash}/0/a.mkv?playback=1.0.ab`);
+  expect(links.stream).toBe("");
+  const started = await links.session.start(30000);
+  expect(started.stream).toBe(`${seedpipeServer}/hls/s1/1/x/index.m3u8`);
+  expect(calls.at(-1)).toEqual(["POST", `/api/v1/torrents/${seedpipeHash}/files/0/hls`, JSON.stringify({ start_ms: 30000, audio: "4" })]);
+});

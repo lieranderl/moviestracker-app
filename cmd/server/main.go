@@ -333,7 +333,8 @@ func newEngine(dataDir string, torrMgr *torrserver.Manager, startup config.Engin
 
 // newSeedpipe returns the launcher of a managed seedpipe, or nil when no
 // seedpipe program is installed. Whenever seedpipe (re)starts, eng is pointed
-// at it.
+// at it. With the HLS worker beside it, seedpipe converts MKV for browsers
+// when the worker's check passes.
 func newSeedpipe(dataDir string, eng *seedpipe.Engine) *seedpipe.Launcher {
 	executable, _ := os.Executable()
 	binary := seedpipe.FindBinary(os.Getenv, executable, dataDir)
@@ -341,10 +342,19 @@ func newSeedpipe(dataDir string, eng *seedpipe.Engine) *seedpipe.Launcher {
 		slog.Info("no seedpipe program found; managed seedpipe is unavailable")
 		return nil
 	}
-	slog.Info("seedpipe program", "path", binary)
+	worker := seedpipe.FindWorker(binary)
+	slog.Info("seedpipe program", "path", binary, "hls_worker", worker)
+	// The HLS worker finds GStreamer where its installer puts it, or in the
+	// one the macOS app downloaded for TorrServer.
+	var env []string
+	if dir, ok := gstinstall.InstalledIn(gstRoot(dataDir)); ok {
+		env = seedpipe.GStreamerEnv(dir)
+	}
 	return seedpipe.NewLauncher(seedpipe.LaunchConfig{
-		Binary: binary,
-		Dir:    filepath.Join(dataDir, "seedpipe"),
+		Binary:    binary,
+		HLSWorker: worker,
+		Env:       env,
+		Dir:       filepath.Join(dataDir, "seedpipe"),
 		OnReady: func(url, token string) {
 			if err := eng.SetEndpoint(url, token); err != nil {
 				slog.Error("cannot use the seedpipe address", "error", err)

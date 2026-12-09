@@ -31,7 +31,7 @@ func torrPage(t *testing.T, gst bool) string {
 func TestDirectAndHLSLinksAreLabelledAndKeptApart(t *testing.T) {
 	out := torrPage(t, true)
 	for _, want := range []string{
-		`aria-label="Direct: the original file"`, `aria-label="HLS: converted by GStreamer"`,
+		`aria-label="Direct: the original file"`, `aria-label="HLS: converted as it plays"`,
 		"For VLC and other players, and TVs", "Plays in any browser, on phones and TVs",
 	} {
 		if !strings.Contains(out, want) {
@@ -63,7 +63,7 @@ func TestHLSControlsShowOnlyWithGStreamer(t *testing.T) {
 		}
 	}
 	out := torrPage(t, true)
-	hls := regexp.MustCompile(`<[a-z]+[^>]*(?:aria-label="HLS: converted by GStreamer"|Copy HLS link|\$probeOpen = true")[^>]*>`).FindAllString(out, -1)
+	hls := regexp.MustCompile(`<[a-z]+[^>]*(?:aria-label="HLS: converted as it plays"|aria-label="HLS: converted by GStreamer"|Copy HLS link|\$probeOpen = true")[^>]*>`).FindAllString(out, -1)
 	if len(hls) < 4 {
 		t.Fatalf("expected HLS groups on the file row and the player, and the file menu's HLS link and tracks; found %d", len(hls))
 	}
@@ -122,7 +122,7 @@ func TestPlayerControlsLiveInsideFullscreenContainer(t *testing.T) {
 	if regexp.MustCompile(`\scontrols[\s>]`).MatchString(video) {
 		t.Errorf("native controls hide our menus in fullscreen; video should not use them: %s", video)
 	}
-	if !strings.Contains(video, `data-ref:_video`) || !strings.Contains(video, `data-on:torr-subtitle="$subTrack = evt.detail"`) {
+	if !strings.Contains(video, `data-ref:_video`) || !strings.Contains(video, `data-on:torr-subtitle="$subTrack = +evt.detail"`) {
 		t.Errorf("video should expose itself to the control bar and report subtitle changes: %s", video)
 	}
 	start := strings.Index(out, `data-ref:_player`)
@@ -256,9 +256,9 @@ func TestDoubleTappingTheVideoSidesSeeksTenSeconds(t *testing.T) {
 	for _, want := range []string{
 		"evt.offsetX / el.clientWidth", // where on the video
 		"x < 1 / 3", "x > 2 / 3",       // left third back, right third forward
-		"el.currentTime + step",
-		"document.fullscreenElement", // the middle still toggles fullscreen
-		"touch-manipulation",         // no double-tap zoom over the video
+		"window.playerSeek(el, window.playerTime(el) + step)", // movie time: a converted session maps it
+		"document.fullscreenElement",                          // the middle still toggles fullscreen
+		"touch-manipulation",                                  // no double-tap zoom over the video
 	} {
 		if !strings.Contains(video, want) {
 			t.Errorf("video double tap lacks %q:\n%s", want, video)
@@ -316,12 +316,13 @@ func TestEachStreamKindHasItsOwnPlayButtonAndThePlayerSwitchesBetweenThem(t *tes
 	if kinds["direct"] != 1 || kinds["hls"] != 1 {
 		t.Errorf("want Direct and HLS play on the file row, got %v", kinds)
 	}
-	// The HLS play sits inside the HLS group, which needs GStreamer.
-	group := regexp.MustCompile(`(?s)<div role="group" aria-label="HLS: converted by GStreamer"[^>]*>.*?</div>`).FindString(out)
-	if !strings.Contains(group, `data-kind="hls"`) || !strings.Contains(group, `data-show="$gst"`) {
-		t.Errorf("HLS play belongs in the GStreamer-gated HLS group: %s", group)
+	// The HLS play sits inside the HLS group, shown when the engine converts
+	// (a session engine, only MKV: this file is one).
+	group := regexp.MustCompile(`(?s)<div role="group" aria-label="HLS: converted as it plays"[^>]*>.*?</div>`).FindString(out)
+	if !strings.Contains(group, `data-kind="hls"`) || !strings.Contains(group, `data-show="$gst && (!$hlsSession || true)"`) {
+		t.Errorf("HLS play belongs in the conversion-gated HLS group: %s", group)
 	}
-	if !strings.Contains(out, `$playKind = d.kind === 'hls' && $gst ? 'hls' : 'direct'`) {
+	if !strings.Contains(out, `$playKind = d.kind === 'hls' && ($gst && (!$hlsSession || $_mkv)) ? 'hls' : 'direct'`) {
 		t.Error("playing should follow the button's kind, falling back to Direct without GStreamer")
 	}
 	for _, kind := range []string{"direct", "hls"} {
@@ -546,8 +547,8 @@ func TestTheFileMenuOpensExternalPlayersAndCopiesLinks(t *testing.T) {
 	if !regexp.MustCompile(`openInPlayer\('iina'[^"]*"\s+data-show="[^"]*Macintosh`).MatchString(menu) {
 		t.Error("IINA should be offered on Macs only")
 	}
-	if !regexp.MustCompile(`<button[^>]*data-show="\$gst && \$_file\.video"[^>]*copyLink\(\$_file\.hls`).MatchString(menu) {
-		t.Error("copying the HLS link needs GStreamer")
+	if !regexp.MustCompile(`<button[^>]*data-show="\$gst && !\$hlsSession && \$_file\.video"[^>]*copyLink\(\$_file\.hls`).MatchString(menu) {
+		t.Error("copying the HLS link needs GStreamer, which a session engine's HLS is not")
 	}
 }
 
@@ -655,12 +656,14 @@ func TestAnUnplayableFileOffersTheAlternativeThatApplies(t *testing.T) {
 	if notice == "" {
 		t.Fatal("no unplayable notice")
 	}
-	hls := regexp.MustCompile(`(?s)<div data-show="\$gst">.*?</div>`).FindString(notice)
+	hls := regexp.MustCompile(`(?s)<div data-show="\(\$gst && \(!\$hlsSession \|\| \$_mkv\)\) && \$playKind !== 'hls'">.*?</div>`).FindString(notice)
 	if hls == "" || !strings.Contains(notice, "Play HLS") || !strings.Contains(hls, "$playKind = 'hls'") {
 		t.Errorf("with HLS the notice should switch to it:\n%s", notice)
 	}
 	for _, want := range []string{
-		`data-show="$gstKnown && !$gst"`, "This server cannot convert it to HLS",
+		`data-show="$gstKnown && !$gst && !$hlsSession"`, "This server cannot convert it to HLS",
+		`data-show="$gstKnown && !$gst && $hlsSession"`, "seedpipe-hls serve --web-hls",
+		`data-show="$gst && $hlsSession && !$_mkv"`, "converts only MKV files",
 		`data-show="!$gstKnown"`, "Couldn't check whether this server can convert it to HLS",
 		"for VLC, another player or your TV",
 	} {
@@ -844,5 +847,38 @@ func TestLivePatchesFollowAnEngineSwitchMidStream(t *testing.T) {
 	kind = "seedpipe" // an admin switches engines while the page streams
 	if out := patch(); strings.Contains(out, "GStreamer") || strings.Contains(out, "Set up TorrServer") {
 		t.Error("a patch after the switch still speaks of TorrServer")
+	}
+}
+
+// A session engine (seedpipe) converts MKV for this player only: its HLS
+// plays through a session the player drives, offers no links or playlists
+// for other players, and says why a conversion could not run.
+func TestASessionEnginesHLSPlaysHereOnlyAndSaysWhyItCouldNotRun(t *testing.T) {
+	list := []torrents.Torrent{{Hash: "hash1", Title: "Movie", Files: []torrents.File{
+		{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}, {Number: 2, Path: "dir/movie.mp4", Size: 1 << 30},
+	}}}
+	info := torrents.Info{Name: "seedpipe", Version: "0.7.0", HLS: torrents.Capability{Known: true, Available: true}, HLSSession: true}
+	out := html.UnescapeString(render(t, views.TorrServer(testUser, "Your seedpipe", "http://192.168.1.20:8095", testLinks, info, list, views.GStreamerSetup{})))
+	for _, want := range []string{
+		"hlsSession: true",
+		`data-show="$gst && (!$hlsSession || true)"`,  // the MKV's HLS play
+		`data-show="$gst && (!$hlsSession || false)"`, // the MP4's
+		"window.playHlsSession(file + ':' + audio, window.appHlsApi($activeHash, +$activeFileIndex, audio)",
+		`data-on:torr-hls-problem="$_hlsProblem = evt.detail"`,
+		"already converting as many files as it can",
+		"converts only MKV files to HLS. Play this file Direct.",
+		"MKV files converted by the torrent server as they play here",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("seedpipe page lacks %q", want)
+		}
+	}
+	for _, shared := range []*regexp.Regexp{
+		regexp.MustCompile(`<a[^>]*data-show="\$gst"[^>]*>\s*<svg[^>]*>.*?</svg>\s*HLS \.m3u8`),
+		regexp.MustCompile(`<[a-z]+[^>]*data-show="\$gst(?: && \$_file\.video)?"[^>]*>[^<]*(?:<svg|Copy HLS link|Inspect)`),
+	} {
+		if m := shared.FindString(out); m != "" {
+			t.Errorf("an HLS link or probe is shown on $gst alone, so a session engine would offer it: %s", m)
+		}
 	}
 }
