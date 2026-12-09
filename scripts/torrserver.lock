@@ -1,10 +1,10 @@
 # TorrServer release Moviestracker is tested with, and the SHA-256 GitHub
 # publishes for each file. Update all lines together.
-version MatriX.150
-TorrServer-gst-darwin-amd64 8a3c889ffc48a278625a62596dbe6a17fafe3a51d6b34df425ca1e1b0fca5f8a
-TorrServer-gst-darwin-arm64 25d20d75aa94526a9ae852c7ca136d10bed91f6c1c097152e267deda3684fae3
-TorrServer-gst-linux-amd64 789fcac6dbe08f2530e95226198943f9e668247f4461cbc6868518dc2cf456ab
-TorrServer-gst-linux-arm64 47f0fd3db2b838a2c79a5a6488c33c809841b72ecdb1722c0e093c342977ac39
-TorrServer-gst-windows-amd64.exe 0a499b5dfaf647829a56f4d004964bfe4b5651494ed0536d4131987ed8578981
+version MatriX.152
+TorrServer-gst-darwin-amd64 dafcaa292c6c0b586a0664077f0751f19a76d5064550075d006bec18eb692c7e
+TorrServer-gst-darwin-arm64 4cc0aff9e73cd3c1570d23252b423d861ad0c8071e7fc48569c858d9c50f3d8e
+TorrServer-gst-linux-amd64 7654b63fa411bb0016a3abbfa2c19cee8877244aff0567996995bd1d5b34122a
+TorrServer-gst-linux-arm64 043a27cb8031d600307a536eb8bdb684ba139b05f3c3b0218fcc58798d1c8af2
+TorrServer-gst-windows-amd64.exe 608998b91c8e726987ea799d8b943c8c0a2092a83ee7674e5a2484b1a9e2ae82
 # TorrServer's licence (GPL-3.0) at that tag, shipped next to its binary.
 LICENSE 8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903
