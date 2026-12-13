@@ -32,7 +32,7 @@ func TestTheServerFormAlsoEdits(t *testing.T) {
 	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers, nil)))
 	form := regexp.MustCompile(`(?s)<form[^>]*data-show="\$tsAddOpen".*?</form>`).FindString(out)
 	for _, want := range []string{
-		"$_tsEditID ? @put('/api/torrservers/' + $_tsEditID, {filterSignals: {include: /^ts(Name|Url|EditUrl|Selected)$/}})",
+		"$_tsEditID ? @put('/api/torrservers/' + $_tsEditID, {filterSignals: {include: /^ts(Name|Url|EditUrl|Selected)$/}, retryMaxCount: 0})",
 		"@post('/api/torrservers', ", "Edit server", `<fieldset class="fieldset" data-show="!$_tsEditID">`,
 		"$_tsKept && $_tsUser.trim() === $_tsKeptUser ? 'A password is saved — leave empty to keep it", "A token is saved — leave empty to keep it",
 	} {
@@ -45,6 +45,28 @@ func TestTheServerFormAlsoEdits(t *testing.T) {
 	}
 	if !strings.Contains(tagOf(t, out, "ts-status"), "$_tsRecheck") {
 		t.Error("a changed login does not check the server again")
+	}
+}
+
+// The browser keeps the login from the form once the server answers, so
+// until then nothing can change the form: not Cancel, another pencil or
+// Add server. A lost connection is told, not retried behind the lock.
+func TestASaveLocksTheServersUntilItIsAnswered(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers, nil)))
+	if manage := tagOf(t, out, "ts-manage"); !strings.Contains(manage, `data-attr:inert="$_tsSaving"`) {
+		t.Errorf("the servers and the form can change during a save: %s", manage)
+	}
+	form := regexp.MustCompile(`<form[^>]*data-show="\$tsAddOpen"[^>]*>`).FindString(out)
+	for _, want := range []string{"data-indicator:_ts-saving", "evt.detail.el === el", "'retries-failed'", "The server could not be saved. Please try again."} {
+		if !strings.Contains(form, want) {
+			t.Errorf("the form lacks %q: %s", want, form)
+		}
+	}
+	if strings.Count(form, "retryMaxCount: 0") != 2 {
+		t.Errorf("a save is retried: %s", form)
+	}
+	if add := regexp.MustCompile(`<button[^>]*const adding[^>]*>`).FindString(out); !strings.Contains(add, `data-attr:disabled="$_tsSaving"`) {
+		t.Errorf("Add server can empty the form during a save: %s", add)
 	}
 }
 

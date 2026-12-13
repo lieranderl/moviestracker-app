@@ -1,6 +1,7 @@
 package views
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -25,13 +26,20 @@ func webTorrServerSignals(servers []store.TorrServer) string {
 	if len(servers) > 0 {
 		first = servers[0].URL
 	}
-	return fmt.Sprintf(`{ _tsEngines: %s, tsEngine: '', _tsGuideEngine: 'seedpipe', _tsToken: '', _tsEditID: '', tsEditUrl: '', _tsKept: false, _tsKeptUser: '', _tsSaved: '', _tsRecheck: 0, tsSelected: localStorage.getItem('mt-ts-selected') || %q, _readinessStatus: {}, _readinessHasStatus: false, _readinessServer: '', tsStatus: {checking: %t, ok: false, version: '', hls: false, hlsKnown: false, hlsSession: false, problem: '', status: 0}, tsAddOpen: false, _tsManageOpen: false, _tsSettingsJump: 0, _tsRemoveOpen: false, _tsRemoveID: '', _tsRemoveName: '', tsName: '', tsUrl: '', _tsUser: '', _tsPass: '', tsFormError: '', tsForget: '' }`, serverEnginesJSON(servers), first, len(servers) > 0)
+	return fmt.Sprintf(`{ _tsEngines: %s, tsEngine: '', _tsGuideEngine: 'seedpipe', _tsToken: '', _tsEditID: '', tsEditUrl: '', _tsKept: false, _tsKeptUser: '', _tsSaved: '', _tsSaving: false, _tsRecheck: 0, tsSelected: localStorage.getItem('mt-ts-selected') || %q, _readinessStatus: {}, _readinessHasStatus: false, _readinessServer: '', tsStatus: {checking: %t, ok: false, version: '', hls: false, hlsKnown: false, hlsSession: false, problem: '', status: 0}, tsAddOpen: false, _tsManageOpen: false, _tsSettingsJump: 0, _tsRemoveOpen: false, _tsRemoveID: '', _tsRemoveName: '', tsName: '', tsUrl: '', _tsUser: '', _tsPass: '', tsFormError: '', tsForget: '' }`, serverEnginesJSON(servers), first, len(servers) > 0)
 }
 
 // webTorrServerSave sends the form's name and address, never its login: a
 // new server's with its engine, an edit's to the server it names. The
-// browser keeps the login once the server is saved (webTorrServerKeepLogin).
-const webTorrServerSave = `$_tsEditID ? @put('/api/torrservers/' + $_tsEditID, {filterSignals: {include: /^ts(Name|Url|EditUrl|Selected)$/}}) : @post('/api/torrservers', {filterSignals: {include: /^ts(Name|Url|Engine|EditUrl)$/}})`
+// browser keeps the login once the server is saved (webTorrServerKeepLogin),
+// from the form, which $_tsSaving locks until then. A lost connection is not
+// retried, which would hold the lock for minutes and could add a server twice.
+const webTorrServerSave = `$_tsEditID ? @put('/api/torrservers/' + $_tsEditID, {filterSignals: {include: /^ts(Name|Url|EditUrl|Selected)$/}, retryMaxCount: 0}) : @post('/api/torrservers', {filterSignals: {include: /^ts(Name|Url|Engine|EditUrl)$/}, retryMaxCount: 0})`
+
+// webTorrServerSaveFailed tells in the form that its save got no answer.
+func webTorrServerSaveFailed(ctx context.Context) string {
+	return "if (evt.detail.el === el && ['error', 'retries-failed'].includes(evt.detail.type)) $tsFormError = " + trJS(ctx, "The server could not be saved. Please try again.")
+}
 
 // webTorrServerKeepLogin keeps the form's login (a TorrServer's) or token (a
 // seedpipe's) and engine in this browser for the address just saved.
@@ -72,14 +80,14 @@ templ WebTorrServerPage(user *auth.User, servers []store.TorrServer, settings []
 							@Icon("plus", "size-4")
 							{ tr(ctx, "Add Torrents") }
 						</button>
-						<button type="button" class="btn btn-outline btn-sm gap-2" data-on:click={ "const adding = $tsAddOpen && !$tsEditUrl; " + webTorrServerLeaveEdit + "; if (!adding) $tsEngine = $_tsGuideEngine; $tsAddOpen = !adding" }>
+						<button type="button" class="btn btn-outline btn-sm gap-2" data-attr:disabled="$_tsSaving" data-on:click={ "const adding = $tsAddOpen && !$tsEditUrl; " + webTorrServerLeaveEdit + "; if (!adding) $tsEngine = $_tsGuideEngine; $tsAddOpen = !adding" }>
 							@Icon("plus", "size-4")
 							{ tr(ctx, "Add server") }
 						</button>
 					</div>
 				</header>
 				@WebTorrServerBar(servers)
-				<div id="ts-manage" class="space-y-6" data-show="!($tsStatus.ok || $tsStatus.checking) || $_tsManageOpen || $tsAddOpen">
+				<div id="ts-manage" class="space-y-6" data-attr:inert="$_tsSaving" data-show="!($tsStatus.ok || $tsStatus.checking) || $_tsManageOpen || $tsAddOpen">
 					@WebTorrServers(servers)
 					@webTorrServerForm()
 					@webTorrServerStatus()
@@ -164,7 +172,7 @@ templ tsConnectionBadges(hlsClass string) {
 // stays. It scrolls into view as it opens: its buttons sit above it,
 // or far above it under the TorrServer explanation.
 templ webTorrServerForm() {
-	<form class="card bg-base-200/60 border border-base-content/10" data-show="$tsAddOpen" data-effect="$tsAddOpen && ($_tsEditID, el.scrollIntoView({behavior: 'smooth', block: 'center'}))" data-on:submit={ webTorrServerSave }>
+	<form class="card bg-base-200/60 border border-base-content/10" data-show="$tsAddOpen" data-effect="$tsAddOpen && ($_tsEditID, el.scrollIntoView({behavior: 'smooth', block: 'center'}))" data-indicator:_ts-saving data-on:submit={ webTorrServerSave } data-on:datastar-fetch={ webTorrServerSaveFailed(ctx) }>
 		<div class="card-body gap-4">
 			<h2 class="card-title text-base" data-text={ "$_tsEditID ? " + trJS(ctx, "Edit server") + " : " + trJS(ctx, "Add server") }>{ tr(ctx, "Add server") }</h2>
 			<fieldset class="fieldset" data-show="!$_tsEditID">
@@ -208,7 +216,10 @@ templ webTorrServerForm() {
 			</div>
 			<div class="card-actions justify-end">
 				<button type="button" class="btn btn-ghost btn-sm" data-on:click={ "$tsAddOpen = false; " + webTorrServerLeaveEdit }>{ tr(ctx, "Cancel") }</button>
-				<button type="submit" class="btn btn-primary btn-sm">{ tr(ctx, "Save") }</button>
+				<button type="submit" class="btn btn-primary btn-sm">
+					<span class="loading loading-spinner loading-xs hidden" data-class:hidden="!$_tsSaving"></span>
+					{ tr(ctx, "Save") }
+				</button>
 			</div>
 		</div>
 	</form>
