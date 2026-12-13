@@ -378,6 +378,27 @@ func TestTheEngineSpeaksTheRealSeedpipeAPI(t *testing.T) {
 	if code := statusCode(url, "wrong"); code != http.StatusUnauthorized {
 		t.Errorf("a wrong token got %d, want 401", code)
 	}
+	pid := l.Status().PID
+	set, err := eng.SaveSettings(ctx, map[string]any{"cache_mib": int64(128), "dht": false, "download_limit_kib": int64(2048)})
+	if err != nil || !set.Persisted || !set.RestartSupported || !set.RestartRequired {
+		t.Fatalf("save settings: %+v, %v", set, err)
+	}
+	if err := eng.Restart(ctx); err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+	set, err = eng.Settings(ctx)
+	if err != nil || set.RestartRequired || set.Values["cache_mib"] != int64(128) || set.Values["dht"] != false || set.Values["download_limit_kib"] != int64(2048) {
+		t.Errorf("settings after the restart: %+v, %v", set, err)
+	}
+	if size, err := eng.CacheSize(ctx); err != nil || size != 128<<20 {
+		t.Errorf("cache after the restart = %d, %v", size, err)
+	}
+	if list, err := eng.List(ctx); err != nil || len(list) != 1 {
+		t.Errorf("after the restart seedpipe lists %d torrents, %v", len(list), err)
+	}
+	if st := l.Status(); st.State != seedpipe.Running || st.PID != pid || st.Restarts != 0 {
+		t.Errorf("the launcher took the restart for a crash: %+v", st)
+	}
 	if err := l.Stop(); err != nil {
 		t.Fatal(err)
 	}

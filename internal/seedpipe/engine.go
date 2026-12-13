@@ -24,6 +24,8 @@ import (
 type Engine struct {
 	c atomic.Pointer[client]
 
+	settings sync.Mutex // held while settings are read, changed and saved
+
 	mu    sync.Mutex
 	files map[string][]torrents.File // per hash; a torrent's files never change
 	cache struct {

@@ -35,6 +35,8 @@ type settingField struct {
 	// Int fields: shown value range and unit; TorrServer stores shown*Scale.
 	Min, Max, Scale int64
 	Unit            string
+	// OrZero allows 0, meaning off, below Min.
+	OrZero bool
 	// Invert shows a Disable* field as the thing it enables.
 	Invert  bool
 	Choices []choice

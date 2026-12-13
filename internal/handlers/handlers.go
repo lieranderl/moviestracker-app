@@ -348,6 +348,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/settings/https/certificate/regenerate", s.torrServerOnly(s.handleRegenerateCertificate))
 	s.mux.HandleFunc("GET /api/settings/https/certificate", s.torrServerOnly(s.handleDownloadCertificate))
 	s.mux.HandleFunc("POST /api/settings/engine/{section}", s.torrServerOnly(s.handleSaveEngineSettings))
+	s.mux.HandleFunc("POST /api/settings/seedpipe/{section}", s.handleSaveSeedpipeSettings)
 	s.mux.HandleFunc("POST /api/settings/gstreamer", s.torrServerOnly(s.handleSaveGStreamer))
 	s.mux.HandleFunc("POST /api/settings/gstreamer/reset", s.torrServerOnly(s.handleResetGStreamer))
 	s.mux.HandleFunc("POST /api/gstreamer/install", s.handleGStreamerInstall)
