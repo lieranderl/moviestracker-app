@@ -428,7 +428,7 @@ func TestOnlyAnAdminSeesOrSavesSeedpipeSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	viewer := &http.Cookie{Name: auth.SessionCookieName, Value: token}
+	viewer := &http.Cookie{Name: auth.SessionCookieName, Value: token, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}
 	as := func(cookie *http.Cookie, method, path string) int {
 		req := httptest.NewRequest(method, path, strings.NewReader(`{"engine":{"peers":100}}`))
 		req.Header.Set("Content-Type", "application/json")
