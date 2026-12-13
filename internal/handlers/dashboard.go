@@ -344,8 +344,9 @@ func (s *Server) dashStreams(ctx context.Context, plays []playback.Session, list
 			row.Position = fmt.Sprintf("%.0f%%", p.Progress(size))
 		}
 		// The player takes data faster than the torrent brings it, and little
-		// is buffered ahead: playback is about to wait for the network.
-		if p.Rate > 0 && t.DownloadRate < p.Rate && row.Buffer < 30 && (size == 0 || t.Loaded < size) {
+		// is buffered ahead: playback is about to wait for the network. Until
+		// the cache's size is read, how much is buffered is not known.
+		if sys.CacheSize > 0 && p.Rate > 0 && t.DownloadRate < p.Rate && row.Buffer < 30 && (size == 0 || t.Loaded < size) {
 			row.Warn = i18n.T(ctx, "Downloading slower than it plays: it may pause to buffer.")
 		}
 		out = append(out, row)

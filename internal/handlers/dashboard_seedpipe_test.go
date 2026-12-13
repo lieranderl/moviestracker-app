@@ -10,6 +10,7 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/config"
 	playback "github.com/lieranderl/moviestracker-app/internal/streams"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 const dashMetrics = `seedpipe_engine_uptime_seconds 7500
@@ -238,4 +239,21 @@ func TestWithoutSeedpipesFiguresTheDashboardShowsTheRest(t *testing.T) {
 		t.Errorf("figures nobody measured are shown:\n%s\n%s", cards["app"], cards["swarm"])
 	}
 	wantTexts(t, "app", cards["app"], "64.0 MB")
+}
+
+// The cache's size is read after the page opens: until then nobody knows how
+// much is buffered.
+func TestAStreamIsCalledSlowOnlyOnceItsBufferIsKnown(t *testing.T) {
+	server := newSettingsSeedpipe(nil).server(t)
+	plays := []playback.Session{{Hash: hlsTestHash, Kind: playback.HLS, Rate: 1 << 20}}
+	list := []torrents.Torrent{{Hash: hlsTestHash, Size: 1 << 30, Buffered: 1 << 20, Loaded: 1 << 20}}
+	warning := func(cacheSize int64) string {
+		return server.dashStreams(t.Context(), plays, list, systemState{CacheSize: cacheSize})[0].Warn
+	}
+	if got := warning(0); got != "" {
+		t.Errorf("with the buffer unknown it warns %q", got)
+	}
+	if got := warning(64 << 20); !strings.Contains(got, "slower than it plays") {
+		t.Errorf("with 1 of 64 MB buffered it warns %q", got)
+	}
 }
