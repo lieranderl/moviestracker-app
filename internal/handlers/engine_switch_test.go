@@ -48,7 +48,7 @@ func fakeSeedpipe(t *testing.T) (*httptest.Server, *[]map[string]string) {
 
 // newSeedpipeServer is a server whose saved engine is the seedpipe at url;
 // its TorrServer records any add, which must never come.
-func newSeedpipeServer(t *testing.T, details *fakeTMDBDetails, url string) (*Server, *[]map[string]any) {
+func newSeedpipeServer(t *testing.T, details *fakeTMDBDetails, url string, set ...func(*Config)) (*Server, *[]map[string]any) {
 	t.Helper()
 	ts, torrServerAdds := fakeTorrServer(t)
 	cfg := validTestConfig(t)
@@ -63,6 +63,9 @@ func newSeedpipeServer(t *testing.T, details *fakeTMDBDetails, url string) (*Ser
 		t.Fatal(err)
 	}
 	cfg.TorrServer = nil
+	for _, f := range set {
+		f(&cfg)
+	}
 	return newTestServerWithConfig(t, cfg), torrServerAdds
 }
 

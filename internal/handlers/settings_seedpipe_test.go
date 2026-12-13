@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -31,6 +32,8 @@ type settingsSeedpipe struct {
 	noPort    bool   // no other peer port could be opened either
 	refuse    string // a problem every call is refused with, 403
 	metrics   string // what /metrics answers; empty for none
+	torrents  string // its torrents; empty for none
+	noHLS     bool
 	started   time.Time
 }
 
@@ -83,7 +86,7 @@ func (f *settingsSeedpipe) view() map[string]any {
 }
 
 // server is Moviestracker with this seedpipe as its engine.
-func (f *settingsSeedpipe) server(t *testing.T) *Server {
+func (f *settingsSeedpipe) server(t *testing.T, set ...func(*Config)) *Server {
 	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -97,7 +100,7 @@ func (f *settingsSeedpipe) server(t *testing.T) *Server {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v1/status":
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"version": "1.0.1", "hls": true, "uptime_ms": time.Since(f.started).Milliseconds(),
+				"version": "1.0.1", "hls": !f.noHLS, "uptime_ms": time.Since(f.started).Milliseconds(),
 				"cache": map[string]any{"configured_bytes": 67108864},
 			})
 		case "GET /metrics":
@@ -106,8 +109,12 @@ func (f *settingsSeedpipe) server(t *testing.T) *Server {
 				return
 			}
 			_, _ = w.Write([]byte(f.metrics))
-		case "GET /api/v1/torrents", "GET /api/v1/adds":
+		case "GET /api/v1/torrents":
+			_, _ = w.Write([]byte(cmp.Or(f.torrents, `[]`)))
+		case "GET /api/v1/adds":
 			_, _ = w.Write([]byte(`[]`))
+		case "GET /api/v1/torrents/" + hlsTestHash + "/files":
+			_, _ = w.Write([]byte(`[{"index":0,"path":["Movie.mkv"],"bytes":1000000}]`))
 		case "GET /api/v1/settings":
 			_ = json.NewEncoder(w).Encode(f.view())
 		case "PUT /api/v1/settings":
@@ -127,7 +134,7 @@ func (f *settingsSeedpipe) server(t *testing.T) *Server {
 		}
 	}))
 	t.Cleanup(ts.Close)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL)
+	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL, set...)
 	return server
 }
 

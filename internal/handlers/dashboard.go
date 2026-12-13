@@ -36,7 +36,7 @@ const slowRefresh = time.Minute
 // systemState is this machine plus what the engine's settings say about storage.
 type systemState struct {
 	System stats.System
-	// EngineElsewhere: TorrServer runs on another machine, so this one
+	// EngineElsewhere: the engine runs on another machine, so this one
 	// cannot measure it.
 	EngineElsewhere bool
 	DataDir         string
@@ -72,7 +72,7 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if time.Since(readAt) > slowRefresh && !s.usingTorrServer() {
-			// seedpipe keeps its cache in memory and has no GStreamer or HTTPS.
+			// seedpipe keeps its cache in memory, and topicSeedpipe its figures.
 			readAt, https, diskCache, segment = time.Now(), nil, "", 6
 			eng := s.torrentEngine()
 			go func() {
@@ -116,10 +116,8 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 			if st := s.engine.Status(); st.State == engine.Running {
 				watch.EnginePID = int32(st.PID) // #nosec G115 -- PIDs fit in int32
 			}
-		case s.seedpipeManaged():
-			if pid, ok := s.seedpipePID(); ok {
-				watch.EnginePID = int32(pid) // #nosec G115 -- PIDs fit in int32
-			}
+		case !s.usingTorrServer():
+			elsewhere = !local // seedpipe measures itself, wherever it runs
 		case local:
 			// The user's own TorrServer on this machine: find it by its port,
 			// once a minute (the socket table is slow to read).
@@ -189,7 +187,7 @@ func (s *Server) handleDashboardStream(w http.ResponseWriter, r *http.Request) {
 	sse := datastar.NewSSE(w, r)
 	ctx, cancel := s.streamContext(r)
 	defer cancel()
-	sub := s.live.Subscribe(topicEngine, topicTorrents, topicPlays, topicSystem, topicSources, topicGStreamer)
+	sub := s.live.Subscribe(topicEngine, topicTorrents, topicPlays, topicSystem, topicSources, topicGStreamer, topicSeedpipe)
 	defer sub.Close()
 	tick := time.NewTicker(dashRefresh)
 	defer tick.Stop()
@@ -215,7 +213,8 @@ func (s *Server) handleDashboardStream(w http.ResponseWriter, r *http.Request) {
 		plays := liveValue[[]playback.Session](sub, topicPlays)
 		people := s.dashPeople(ctx, now)
 		played := s.dashPlayed(ctx, now, tState.List)
-		problems, notes := s.dashProblems(ctx, system, now)
+		sp := liveValue[seedpipeState](sub, topicSeedpipe)
+		problems, notes := s.dashProblems(ctx, system, sp, now)
 		for _, card := range []struct {
 			id string
 			c  templ.Component
@@ -223,8 +222,8 @@ func (s *Server) handleDashboardStream(w http.ResponseWriter, r *http.Request) {
 			{"pulse", views.DashPulseStrip(dashPulse(ctx, plays, people, tState, system))},
 			{"streams", views.DashStreamsCard(s.dashStreams(ctx, plays, tState.List, system))},
 			{"played", views.DashPlayedCard(played)},
-			{"swarm", views.DashSwarmCard(dashSwarm(ctx, tState, plays, system.CacheSize))},
-			{"app", views.DashAppCard(s.dashApp(ctx, system, echo, plays))},
+			{"swarm", views.DashSwarmCard(s.dashSwarm(ctx, tState, plays, system.CacheSize, sp))},
+			{"app", views.DashAppCard(s.dashApp(ctx, system, echo, plays, sp))},
 			{"system", views.DashSystemCard(dashMachine(ctx, system))},
 			{"people", views.DashPeopleCard(people)},
 			{"sources", views.DashSourcesCard(dashSources(ctx, liveValue[map[string]sources.ServiceHealth](sub, topicSources)))},
@@ -323,6 +322,9 @@ func (s *Server) dashStreams(ctx context.Context, plays []playback.Session, list
 			row.Position = i18n.T(ctx, "starting")
 			if p.Segment >= 0 {
 				row.Position = formatDuration(p.Position(time.Duration(sys.SegmentSeconds) * time.Second))
+				if !s.usingTorrServer() {
+					row.Position = formatDuration(p.At) // its segments differ in length
+				}
 			}
 			if out, ok := s.hlsOutputs.load(hlsOutputKey{p.Hash, p.File, p.Audio}); ok {
 				row.Output = strings.TrimSpace(fmt.Sprintf("%s %s", codecName(out.VideoCodec), resolution(out.Width, out.Height)))
@@ -383,13 +385,17 @@ func viewerOf(ctx context.Context, p playback.Session) string {
 	}
 }
 
-func dashSwarm(ctx context.Context, t torrentsState, plays []playback.Session, cacheSize int64) views.DashSwarm {
+func (s *Server) dashSwarm(ctx context.Context, t torrentsState, plays []playback.Session, cacheSize int64, sp seedpipeState) views.DashSwarm {
 	totals := stats.TotalsOf(t.List)
 	v := views.DashSwarm{
 		Torrents: totals.Torrents, Active: totals.Active, Peers: totals.Peers, Seeders: totals.Seeders,
 		Down: speed(totals.Download), Up: speed(totals.Upload), Loaded: size(totals.Loaded),
 		Downloaded: size(totals.Downloaded), Uploaded: size(totals.Uploaded),
 		DownSpark: t.Down, UpSpark: t.Up,
+	}
+	fromSeedpipe := !s.usingTorrServer()
+	if fromSeedpipe {
+		seedpipeTotals(ctx, &v, sp)
 	}
 	active := slices.DeleteFunc(slices.Clone(t.List), func(tr torrents.Torrent) bool { return !stats.Connected(tr) })
 	slices.SortStableFunc(active, func(a, b torrents.Torrent) int { return cmp.Compare(b.DownloadRate, a.DownloadRate) })
@@ -400,6 +406,10 @@ func dashSwarm(ctx context.Context, t torrentsState, plays []playback.Session, c
 			Peers:      i18n.Tf(ctx, "%d of %d · %d seeders", tr.ActivePeers, tr.TotalPeers, tr.Seeders),
 			Downloaded: size(tr.Downloaded), Uploaded: size(tr.Uploaded),
 			Buffer: tr.BufferPercent(cacheSize),
+		}
+		if fromSeedpipe { // it lists connected peers only, and no totals
+			row.Peers = i18n.Tf(ctx, "%d peers · %d seeders", tr.ActivePeers, tr.Seeders)
+			row.Downloaded, row.Uploaded = "", ""
 		}
 		for _, p := range plays {
 			if p.Hash != strings.ToLower(tr.Hash) {
@@ -442,7 +452,7 @@ const problemRows = 6
 
 // dashProblems lists recent warnings and errors, and what needs attention
 // now: the managed engine's restarts and TorrServer's HTTPS certificate.
-func (s *Server) dashProblems(ctx context.Context, sys systemState, now time.Time) ([]views.DashProblem, []string) {
+func (s *Server) dashProblems(ctx context.Context, sys systemState, sp seedpipeState, now time.Time) ([]views.DashProblem, []string) {
 	var rows []views.DashProblem
 	if s.events != nil {
 		for _, e := range s.events.Recent() {
@@ -462,7 +472,7 @@ func (s *Server) dashProblems(ctx context.Context, sys systemState, now time.Tim
 			notes = append(notes, i18n.N(ctx, st.Restarts, "TorrServer restarted %d time since Moviestracker started.", "TorrServer restarted %d times since Moviestracker started."))
 		}
 	}
-	notes = append(notes, s.seedpipeNotes(ctx)...)
+	notes = append(notes, s.seedpipeNotes(ctx, sp)...)
 	if h := sys.HTTPS; h != nil && h.Enabled {
 		switch c := h.Cert; {
 		case c.Error != "":
@@ -563,9 +573,9 @@ func dashMachine(ctx context.Context, sys systemState) views.DashSystem {
 	return v
 }
 
-// dashApp is the app card: Moviestracker, TorrServer and its GStreamer,
-// what they use together, and TorrServer's caches.
-func (s *Server) dashApp(ctx context.Context, sys systemState, echoSnap live.Snapshot, plays []playback.Session) views.DashApp {
+// dashApp is the app card: Moviestracker, the engine and its GStreamer, what
+// they use together, and the engine's cache.
+func (s *Server) dashApp(ctx context.Context, sys systemState, echoSnap live.Snapshot, plays []playback.Session, sp seedpipeState) views.DashApp {
 	proc := func(p stats.Process) (string, string) {
 		return size(p.RSS), fmt.Sprintf("%.0f%%", p.CPU)
 	}
@@ -591,6 +601,11 @@ func (s *Server) dashApp(ctx context.Context, sys systemState, echoSnap live.Sna
 	self.Memory, self.CPU = proc(sys.System.Self)
 
 	info, _ := echoSnap.Value.(torrents.Info)
+	if !s.usingTorrServer() {
+		v.Procs = []views.DashProc{self}
+		s.seedpipeApp(ctx, &v, sys, info, echoSnap, plays, sp)
+		return v
+	}
 	echo := torrserver.EchoOf(info)
 	known := echoSnap.Version > 0
 	engineRow := views.DashProc{Name: "TorrServer", Known: known, Online: echoSnap.Err == nil && echo.Version != ""}
@@ -598,8 +613,7 @@ func (s *Server) dashApp(ctx context.Context, sys systemState, echoSnap live.Sna
 	case !known:
 		engineRow.Detail = i18n.T(ctx, "checking…")
 	case engineRow.Online:
-		label := []rune(i18n.T(ctx, s.engineLabel())) // "Run by Moviestracker": lowercase only its first letter
-		engineRow.Detail = echo.Version + " · " + strings.ToLower(string(label[:1])) + string(label[1:])
+		engineRow.Detail = echo.Version + " · " + s.engineOwner(ctx)
 	default:
 		engineRow.Detail = i18n.T(ctx, "not answering")
 	}
@@ -644,6 +658,12 @@ func (s *Server) dashApp(ctx context.Context, sys systemState, echoSnap live.Sna
 		v.Procs = append(v.Procs, row)
 	}
 	return v
+}
+
+// engineOwner is engineLabel inside a line: only its first letter is lowered.
+func (s *Server) engineOwner(ctx context.Context) string {
+	label := []rune(i18n.T(ctx, s.engineLabel()))
+	return strings.ToLower(string(label[:1])) + string(label[1:])
 }
 
 func dashSources(ctx context.Context, health map[string]sources.ServiceHealth) []views.DashService {

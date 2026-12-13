@@ -50,8 +50,9 @@ const (
 // building the seedpipe engine and running its program. Everything else
 // reaches seedpipe through internal/torrents.
 var seedpipeOnly = []string{
-	"internal/handlers/seedpipe_sources.go",  // seedpipe address, token and process
-	"internal/handlers/settings_seedpipe.go", // seedpipe settings pages
+	"internal/handlers/dashboard_seedpipe.go", // seedpipe's figures on the dashboard
+	"internal/handlers/seedpipe_sources.go",   // seedpipe address, token and process
+	"internal/handlers/settings_seedpipe.go",  // seedpipe settings pages
 }
 
 // wiring are the only files that may know both engines: they build each and

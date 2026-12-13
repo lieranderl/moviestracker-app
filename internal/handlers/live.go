@@ -24,9 +24,10 @@ import (
 const (
 	topicEngine   = "engine"
 	topicTorrents = "torrents"
-	topicPlays    = "plays"   // what plays through the proxy
-	topicSystem   = "system"  // this machine and the engine's storage
-	topicSources  = "sources" // how TMDB, JacRed and IMDb last answered
+	topicPlays    = "plays"    // what plays through the proxy
+	topicSystem   = "system"   // this machine and the engine's storage
+	topicSeedpipe = "seedpipe" // what seedpipe measures of itself
+	topicSources  = "sources"  // how TMDB, JacRed and IMDb last answered
 	playerPrefix  = "player:"
 )
 
@@ -82,6 +83,8 @@ func (s *Server) liveTopic(every LivePolling) live.Source {
 			}}, true
 		case topicSystem:
 			return live.Poller{Interval: every.Engine, Fetch: s.systemFetch()}, true
+		case topicSeedpipe:
+			return live.Poller{Interval: every.Engine, Fetch: s.seedpipeFetch()}, true
 		case topicGStreamer:
 			return live.Poller{Interval: every.Player, Fetch: func(context.Context) (any, error) {
 				return s.gstStatus(), nil

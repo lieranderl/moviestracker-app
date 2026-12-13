@@ -15,6 +15,9 @@ import (
 // TorrServer from the browser.
 type Site struct {
 	Cloud bool
+	// Seedpipe says the local app streams with seedpipe, so its pages credit
+	// it and not TorrServer.
+	Seedpipe bool
 	// BaseURL is where visitors reach the web app (https://…, no trailing
 	// slash), for its pages' canonical addresses; empty has none.
 	BaseURL string
