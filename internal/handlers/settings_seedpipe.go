@@ -91,12 +91,12 @@ func seedpipeUnavailable(set seedpipe.Settings, err error) string {
 func (s *Server) seedpipeSectionView(ctx context.Context, sec settingsSection) views.SettingsSection {
 	set, err := s.spEngine.Settings(ctx)
 	if err != nil {
-		slog.Warn("reading seedpipe's settings failed", "error", err)
+		slog.Warn("reading seedpipe's settings failed", "error", logError(err))
 	}
 	v := sectionView(sec, "/api/settings/seedpipe/"+sec.ID)
 	if v.Unavailable = seedpipeUnavailable(set, err); v.Unavailable != "" {
 		if set.PersistenceError != "" {
-			slog.Warn("seedpipe cannot save settings", "error", set.PersistenceError)
+			slog.Warn("seedpipe cannot save settings", "error", logValue(set.PersistenceError))
 		}
 		return v
 	}
@@ -200,7 +200,7 @@ func (s *Server) applySeedpipeSettings(ctx context.Context, sec settingsSection,
 	}
 	if len(changes) > 0 {
 		if set, err = s.spEngine.SaveSettings(ctx, changes); err != nil {
-			slog.Warn("saving seedpipe's settings failed", "section", sec.ID, "error", err)
+			slog.Warn("saving seedpipe's settings failed", "section", sec.ID, "error", logError(err))
 			return failed("seedpipe did not accept the settings: %v", err), false
 		}
 	}
@@ -210,7 +210,7 @@ func (s *Server) applySeedpipeSettings(ctx context.Context, sec settingsSection,
 		return succeeded("Saved. Restart seedpipe yourself to apply it."), false
 	case restart:
 		if err := s.spEngine.Restart(ctx); err != nil {
-			slog.Warn("restarting seedpipe with new settings failed", "error", err)
+			slog.Warn("restarting seedpipe with new settings failed", "error", logError(err))
 			return failed("Saved, but seedpipe did not restart: %v", err), false
 		}
 		return succeeded("Saved. seedpipe restarted."), true

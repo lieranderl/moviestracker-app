@@ -15,7 +15,6 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
 	"github.com/lieranderl/moviestracker-app/internal/config"
-	playback "github.com/lieranderl/moviestracker-app/internal/streams"
 )
 
 // settingsSeedpipe is a seedpipe whose engine settings the test controls.
@@ -41,6 +40,9 @@ type settingsSeedpipe struct {
 	refusePut string // the detail a save is refused with
 	noStart   string // the detail a restart is refused with
 	onPut     func() // runs after a save
+	// streaming gets a value when a file's stream began; the stream then
+	// stays open until its player leaves.
+	streaming chan struct{}
 	started   time.Time
 }
 
@@ -95,7 +97,15 @@ func (f *settingsSeedpipe) view() map[string]any {
 // server is Moviestracker with this seedpipe as its engine.
 func (f *settingsSeedpipe) server(t *testing.T, set ...func(*Config)) *Server {
 	t.Helper()
+	media := "/hls/" + hlsTestID + "/1900000000/" + hlsTestSig + "/"
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f.streaming != nil && r.URL.Path == "/stream/"+hlsTestHash+"/0" {
+			_, _ = w.Write([]byte("film"))
+			_ = http.NewResponseController(w).Flush()
+			f.streaming <- struct{}{}
+			<-r.Context().Done()
+			return
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if f.refuse != "" {
@@ -143,6 +153,11 @@ func (f *settingsSeedpipe) server(t *testing.T, set ...func(*Config)) *Server {
 			_, _ = w.Write([]byte(`[]`))
 		case "GET /api/v1/torrents/" + hlsTestHash + "/files":
 			_, _ = w.Write([]byte(`[{"index":0,"path":["Movie.mkv"],"bytes":1000000}]`))
+		case "POST /api/v1/torrents/" + hlsTestHash + "/files/0/hls":
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"id":"` + hlsTestID + `","status":"/api/v1/hls/` + hlsTestID + `","stream":"` + media + `index.m3u8"}`))
+		case "GET " + media + "segment00000.ts":
+			_, _ = w.Write([]byte("segment"))
 		case "GET /api/v1/settings":
 			_ = json.NewEncoder(w).Encode(f.view())
 		case "PUT /api/v1/settings":
@@ -396,17 +411,50 @@ func TestARandomPeerPortIsUsedAtOnce(t *testing.T) {
 }
 
 func TestSeedpipeSettingsWarnWhileSomethingIsPlaying(t *testing.T) {
-	server := newSettingsSeedpipe(nil).server(t)
-	server.playing.Add(1)
-	if page := get(t, server, "/settings/streaming", true).Body.String(); !strings.Contains(page, "1 stream is playing and will stop if seedpipe restarts.") {
-		t.Error("the page does not warn about the stream playing")
+	f := newSettingsSeedpipe(nil)
+	f.streaming = make(chan struct{}, 1)
+	server := f.server(t)
+	const warning = "stream is playing and will stop if seedpipe restarts."
+	if page := get(t, server, "/settings/streaming", true).Body.String(); strings.Contains(page, warning) {
+		t.Error("the page warns while nothing plays")
+	}
+
+	ctx, leave := context.WithCancel(t.Context())
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/torrents/stream/stream?link="+hlsTestHash+"&index=1&play", nil)
+	req.AddCookie(signedIn(t, server))
+	left := make(chan struct{})
+	go func() {
+		defer close(left)
+		server.ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	defer func() { leave(); <-left }()
+	select {
+	case <-f.streaming:
+	case <-left:
+		t.Fatal("the stream ended before it began")
+	case <-time.After(5 * time.Second):
+		t.Fatal("seedpipe was never asked for the stream")
+	}
+	// The app counts the stream once seedpipe's answer reached it.
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if strings.Contains(get(t, server, "/settings/streaming", true).Body.String(), "1 "+warning) {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("the page does not warn about the stream playing")
+		}
 	}
 }
 
 func TestSeedpipeSettingsWarnBetweenTheSegmentsOfAConversion(t *testing.T) {
 	f := newSettingsSeedpipe(nil)
 	server := f.server(t)
-	server.plays.Observe(playback.Request{Client: "192.0.2.1", Hash: hlsTestHash, File: 1, Kind: playback.HLS, Segment: 3})
+	if rec := hlsCall(t, server, http.MethodPost, "/api/torrents/hls?hash="+hlsTestHash+"&index=1", `{"start_ms":0,"audio":5}`); rec.Code != http.StatusAccepted {
+		t.Fatalf("start = %d %s", rec.Code, rec.Body)
+	}
+	if rec := hlsCall(t, server, http.MethodGet, "/api/torrents/stream/hls/"+hlsTestID+"/1900000000/"+hlsTestSig+"/segment00000.ts", ""); rec.Body.String() != "segment" {
+		t.Fatalf("segment = %d %s", rec.Code, rec.Body)
+	}
 	const warning = "1 stream is playing and will stop if seedpipe restarts."
 	if page := get(t, server, "/settings/streaming", true).Body.String(); !strings.Contains(page, warning) {
 		t.Error("the page does not warn about the conversion playing")
