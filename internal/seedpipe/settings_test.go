@@ -28,6 +28,8 @@ type settingsFake struct {
 	restarts int
 	after    time.Duration // how long a restart takes; the old engine answers until then
 	stuck    bool          // a restart never happens
+	always   bool          // it asks for a restart even after one
+	started  time.Time     // of the engine running now
 }
 
 func newSettingsFake() *settingsFake {
@@ -35,7 +37,7 @@ func newSettingsFake() *settingsFake {
 		"cache_mib": 64, "cache_burst_mib": 256, "peers": 80, "bt_port": 0, "dht": true, "upnp": true, "natpmp": true,
 		"stall_timeout_secs": 30, "download_limit_kib": 0, "upload_limit_kib": 0, "update_check": true,
 	}
-	return &settingsFake{saved: map[string]any{}, defaults: defaults, running: maps.Clone(defaults)}
+	return &settingsFake{saved: map[string]any{}, defaults: defaults, running: maps.Clone(defaults), started: time.Now().Add(-time.Hour)}
 }
 
 // next is what the next start runs with.
@@ -56,11 +58,17 @@ func (f *settingsFake) view() map[string]any {
 	}
 	asJSON := func(v any) string { raw, _ := json.Marshal(v); return string(raw) }
 	running := maps.Clone(f.running)
-	running["bt_port"] = 51820 // the bound port, never 0
+	if running["bt_port"] == 0 {
+		running["bt_port"] = 51820 // the port bound, never 0
+	}
+	upcoming := f.next()
+	if upcoming["bt_port"] == 0 {
+		upcoming["bt_port"] = running["bt_port"] // an automatic port asks for no restart
+	}
 	return map[string]any{
 		"saved": saved, "defaults": f.defaults, "running": running, "locked": f.locked,
 		"persisted": true, "persistence_error": nil, "restart_supported": true,
-		"restart_required": asJSON(f.next()) != asJSON(f.running), "bt_port_error": nil,
+		"restart_required": f.always || asJSON(upcoming) != asJSON(running), "bt_port_error": nil,
 	}
 }
 
@@ -71,7 +79,7 @@ func (f *settingsFake) engine(t *testing.T) *seedpipe.Engine {
 		defer f.mu.Unlock()
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v1/status":
-			_, _ = w.Write([]byte(`{"version":"1.0.1","cache":{"configured_bytes":` + jsonOf(f.running["cache_mib"]) + `000000}}`))
+			_, _ = w.Write([]byte(`{"version":"1.0.1","uptime_ms":` + jsonOf(time.Since(f.started).Milliseconds()) + `,"cache":{"configured_bytes":` + jsonOf(f.running["cache_mib"]) + `000000}}`))
 		case "GET /api/v1/settings":
 			_ = json.NewEncoder(w).Encode(f.view())
 		case "PUT /api/v1/settings":
@@ -88,7 +96,7 @@ func (f *settingsFake) engine(t *testing.T) *seedpipe.Engine {
 				time.AfterFunc(f.after, func() {
 					f.mu.Lock()
 					defer f.mu.Unlock()
-					f.running = f.next()
+					f.running, f.started = f.next(), time.Now()
 				})
 			}
 			w.WriteHeader(http.StatusAccepted)
@@ -189,6 +197,31 @@ func TestARestartIsOverOnceSeedpipeRunsWithTheSavedSettings(t *testing.T) {
 	}
 	if size, err := e.CacheSize(t.Context()); err != nil || size != 256000000 {
 		t.Errorf("cache after = %d, %v: the old size is remembered", size, err)
+	}
+}
+
+// A random peer port asks for no restart, and a seedpipe that sends its
+// peers through a proxy always asks for one: neither says it is over.
+func TestARestartIsOverOnceANewEngineRuns(t *testing.T) {
+	f := newSettingsFake()
+	f.after = 250 * time.Millisecond
+	f.saved, f.running["bt_port"] = map[string]any{"bt_port": 51413}, 51413
+	e := f.engine(t)
+	if set, err := e.SaveSettings(t.Context(), map[string]any{"bt_port": int64(0)}); err != nil || set.RestartRequired {
+		t.Fatalf("after saving: %+v, %v", set, err)
+	}
+	if err := e.Restart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if set, err := e.Settings(t.Context()); err != nil || set.PeerPort != 51820 {
+		t.Errorf("the port after the restart = %d, %v: the old engine still runs", set.PeerPort, err)
+	}
+
+	f.always = true
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if err := e.Restart(ctx); err != nil {
+		t.Errorf("a restart that happened is an error: %v", err)
 	}
 }
 

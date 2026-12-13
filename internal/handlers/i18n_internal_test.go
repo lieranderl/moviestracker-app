@@ -37,7 +37,7 @@ func TestSettingsAndMessagesHaveRussianTranslations(t *testing.T) {
 		}
 	}
 	texts = append(texts, reconnectCost, startupOnly, engineAsleep, gstCost, httpsCost, gstNotBuilt, noToneMapper, saveFailed,
-		seedpipeRestartCost, seedpipeLimitsCost, seedpipeFixed, seedpipeAsleep, seedpipeRefuses, seedpipeNoStore, seedpipeTooOld,
+		seedpipeRestartCost, seedpipeLimitsCost, seedpipeFixed, seedpipeAsleep, seedpipeRefuses, seedpipeNoStore, seedpipeBadStore, seedpipeTooOld,
 		"must be 0 or between %d and %d %s",
 		"Certificate uploaded. TorrServer serves it now.", "TorrServer serves the certificate from these files now.",
 		"TorrServer serves its self-signed certificate now.", "New self-signed certificate made. Browsers ask to accept it again.",

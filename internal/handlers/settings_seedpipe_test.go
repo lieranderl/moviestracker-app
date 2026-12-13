@@ -9,8 +9,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/config"
+	playback "github.com/lieranderl/moviestracker-app/internal/streams"
 )
 
 // settingsSeedpipe is a seedpipe whose engine settings the test controls.
@@ -24,12 +26,16 @@ type settingsSeedpipe struct {
 	restarts  int
 	noRestart bool   // it cannot restart itself
 	noStore   bool   // it runs without a state folder
+	badStore  string // why it could not open its state folder
 	portError string // why the peer port could not be opened
+	noPort    bool   // no other peer port could be opened either
 	refuse    string // a problem every call is refused with, 403
+	metrics   string // what /metrics answers; empty for none
+	started   time.Time
 }
 
 func newSettingsSeedpipe(saved map[string]any) *settingsSeedpipe {
-	f := &settingsSeedpipe{saved: map[string]any{}, defaults: map[string]any{
+	f := &settingsSeedpipe{started: time.Now().Add(-2 * time.Hour), saved: map[string]any{}, defaults: map[string]any{
 		"cache_mib": 64, "cache_burst_mib": 256, "peers": 80, "bt_port": 0, "dht": true, "upnp": true, "natpmp": true,
 		"stall_timeout_secs": 30, "download_limit_kib": 0, "upload_limit_kib": 0, "update_check": true,
 	}}
@@ -55,10 +61,24 @@ func (f *settingsSeedpipe) view() map[string]any {
 	if f.portError != "" {
 		portError = f.portError
 	}
+	var storeError any
+	if f.badStore != "" {
+		storeError = f.badStore
+	}
+	running, upcoming := maps.Clone(f.running), f.next()
+	if f.portError != "" || running["bt_port"] == 0 {
+		running["bt_port"] = 51820 // the port bound instead
+	}
+	if f.noPort {
+		running["bt_port"] = 0
+	}
+	if upcoming["bt_port"] == 0 {
+		upcoming["bt_port"] = f.running["bt_port"] // an automatic port asks for no restart
+	}
 	return map[string]any{
-		"saved": f.saved, "defaults": f.defaults, "running": f.running, "locked": f.locked,
-		"persisted": !f.noStore, "persistence_error": nil, "restart_supported": !f.noRestart,
-		"restart_required": encode(f.next()) != encode(f.running), "bt_port_error": portError,
+		"saved": f.saved, "defaults": f.defaults, "running": running, "locked": f.locked,
+		"persisted": !f.noStore && f.badStore == "", "persistence_error": storeError, "restart_supported": !f.noRestart,
+		"restart_required": encode(upcoming) != encode(f.running), "bt_port_error": portError,
 	}
 }
 
@@ -76,7 +96,16 @@ func (f *settingsSeedpipe) server(t *testing.T) *Server {
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v1/status":
-			_, _ = w.Write([]byte(`{"version":"1.0.1","cache":{"configured_bytes":67108864}}`))
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"version": "1.0.1", "hls": true, "uptime_ms": time.Since(f.started).Milliseconds(),
+				"cache": map[string]any{"configured_bytes": 67108864},
+			})
+		case "GET /metrics":
+			if f.metrics == "" {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(f.metrics))
 		case "GET /api/v1/torrents", "GET /api/v1/adds":
 			_, _ = w.Write([]byte(`[]`))
 		case "GET /api/v1/settings":
@@ -91,7 +120,7 @@ func (f *settingsSeedpipe) server(t *testing.T) *Server {
 			_ = json.NewEncoder(w).Encode(f.view())
 		case "POST /api/v1/restart":
 			f.restarts++
-			f.running = f.next()
+			f.running, f.started = f.next(), time.Now()
 			w.WriteHeader(http.StatusAccepted)
 		default:
 			http.NotFound(w, r)
@@ -265,6 +294,7 @@ func TestSeedpipeSettingsThatCannotBeShownExplainWhy(t *testing.T) {
 	}{
 		"management refused": {func(f *settingsSeedpipe) { f.refuse = "local-control-only" }, "--lan-control"},
 		"no state folder":    {func(f *settingsSeedpipe) { f.noStore = true }, "without a state folder"},
+		"a locked folder":    {func(f *settingsSeedpipe) { f.badStore = "Permission denied" }, "could not open its state folder"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSettingsSeedpipe(nil)
@@ -278,10 +308,32 @@ func TestSeedpipeSettingsThatCannotBeShownExplainWhy(t *testing.T) {
 }
 
 func TestAPeerPortSeedpipeCouldNotOpenIsShown(t *testing.T) {
-	f := newSettingsSeedpipe(nil)
+	f := newSettingsSeedpipe(map[string]any{"bt_port": 51413})
 	f.portError = "address already in use"
-	if page := get(t, f.server(t), "/settings/network", true).Body.String(); !strings.Contains(page, "address already in use") {
-		t.Error("the page does not say the peer port could not be opened")
+	server := f.server(t)
+	if page := get(t, server, "/settings/network", true).Body.String(); !strings.Contains(page, "could not open this peer port and uses 51820 instead: address already in use") {
+		t.Error("the page does not name the port in use and why")
+	}
+	f.noPort = true
+	if page := get(t, server, "/settings/network", true).Body.String(); !strings.Contains(page, "could not open any peer port, so peers cannot connect to it: address already in use") {
+		t.Error("the page does not say that no port is open")
+	}
+}
+
+// seedpipe asks for no restart when the port becomes random, but keeps the
+// old one until it gets one.
+func TestARandomPeerPortIsUsedAtOnce(t *testing.T) {
+	f := newSettingsSeedpipe(map[string]any{"bt_port": 51413})
+	body := postSignals(t, f.server(t), "/api/settings/seedpipe/network", `{"network":{"bt_port":0}}`).Body.String()
+	if !strings.Contains(body, "Saved. seedpipe restarted.") || f.restarts != 1 {
+		t.Errorf("restarts = %d, status: %s", f.restarts, body)
+	}
+
+	f = newSettingsSeedpipe(map[string]any{"bt_port": 51413})
+	f.noRestart = true
+	body = postSignals(t, f.server(t), "/api/settings/seedpipe/network", `{"network":{"bt_port":0}}`).Body.String()
+	if !strings.Contains(body, "Saved. Restart seedpipe yourself to apply it.") || f.restarts != 0 {
+		t.Errorf("restarts = %d, status: %s", f.restarts, body)
 	}
 }
 
@@ -290,6 +342,20 @@ func TestSeedpipeSettingsWarnWhileSomethingIsPlaying(t *testing.T) {
 	server.playing.Add(1)
 	if page := get(t, server, "/settings/streaming", true).Body.String(); !strings.Contains(page, "1 stream is playing and will stop if seedpipe restarts.") {
 		t.Error("the page does not warn about the stream playing")
+	}
+}
+
+func TestSeedpipeSettingsWarnBetweenTheSegmentsOfAConversion(t *testing.T) {
+	f := newSettingsSeedpipe(nil)
+	server := f.server(t)
+	server.plays.Observe(playback.Request{Client: "192.0.2.1", Hash: hlsTestHash, File: 1, Kind: playback.HLS, Segment: 3})
+	const warning = "1 stream is playing and will stop if seedpipe restarts."
+	if page := get(t, server, "/settings/streaming", true).Body.String(); !strings.Contains(page, warning) {
+		t.Error("the page does not warn about the conversion playing")
+	}
+	body := postSignals(t, server, "/api/settings/seedpipe/streaming", `{"streaming":{"cache_mib":256}}`).Body.String()
+	if !strings.Contains(body, "Saved. seedpipe restarted.") || strings.Contains(body, warning) {
+		t.Errorf("after the restart that ended the stream: %s", body)
 	}
 }
 

@@ -10,6 +10,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	playback "github.com/lieranderl/moviestracker-app/internal/streams"
 )
 
 const (
@@ -24,6 +27,17 @@ type hlsSeedpipe struct {
 	mu    sync.Mutex
 	calls []string
 	busy  bool
+	// manifest replaces the one-segment playlist of a conversion.
+	manifest string
+}
+
+func (f *hlsSeedpipe) playlist() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.manifest != "" {
+		return f.manifest
+	}
+	return "#EXTM3U\n#EXTINF:2,\nsegment00000.ts\n"
 }
 
 func (f *hlsSeedpipe) record(call string) {
@@ -52,8 +66,8 @@ func fakeHLSSeedpipe(t *testing.T) (*httptest.Server, *hlsSeedpipe) {
 			switch strings.TrimPrefix(r.URL.Path, signed) {
 			case "index.m3u8":
 				w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
-				_, _ = w.Write([]byte("#EXTM3U\n#EXTINF:2,\nsegment00000.ts\n"))
-			case "segment00000.ts":
+				_, _ = w.Write([]byte(f.playlist()))
+			case "segment00000.ts", "segment00003.ts":
 				f.record("segment " + r.Header.Get("Range"))
 				w.Header().Set("Content-Type", "video/mp2t")
 				_, _ = w.Write([]byte("segment"))
@@ -332,5 +346,103 @@ func TestASeedpipeFileWhoseNameIsUnknownIsStillOfferedForConversion(t *testing.T
 	body := rec.Body.String()
 	if !strings.Contains(body, `"_mkv":true`) || strings.Contains(body, `"playKind"`) {
 		t.Errorf("a file of unknown name should keep its HLS play:\n%s", body)
+	}
+}
+
+// hlsPlayer starts a conversion of the film and returns its media's address.
+func hlsPlayer(t *testing.T, server *Server) string {
+	t.Helper()
+	if rec := hlsCall(t, server, http.MethodPost, "/api/torrents/hls?hash="+hlsTestHash+"&index=2", `{"start_ms":90000,"audio":5}`); rec.Code != http.StatusAccepted {
+		t.Fatalf("start = %d %s", rec.Code, rec.Body)
+	}
+	if rec := hlsCall(t, server, http.MethodGet, "/api/torrents/hls/"+hlsTestID, ""); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d %s", rec.Code, rec.Body)
+	}
+	return "/api/torrents/stream/hls/" + hlsTestID + "/1900000000/" + hlsTestSig + "/"
+}
+
+func TestAConvertedFileCountsAsPlaying(t *testing.T) {
+	ts, f := fakeHLSSeedpipe(t)
+	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL)
+	media := hlsPlayer(t, server)
+	if plays := server.plays.Active(); len(plays) != 0 {
+		t.Fatalf("a conversion nobody reads plays: %+v", plays)
+	}
+
+	// The conversion begins at 1:29, the key frame before 1:30; segments are
+	// as long as the film's key frames are apart.
+	f.mu.Lock()
+	f.manifest = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:2.5,\nsegment00000.ts\n#EXTINF:4,\nsegment00001.ts\n"
+	f.mu.Unlock()
+	hlsCall(t, server, http.MethodGet, media+"index.m3u8", "")
+	f.mu.Lock()
+	f.manifest = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:1\n#EXTINF:4,\nsegment00001.ts\n#EXTINF:3.5,\nsegment00002.ts\n#EXTINF:2,\nsegment00003.ts\n"
+	f.mu.Unlock()
+	hlsCall(t, server, http.MethodGet, media+"index.m3u8", "")
+	hlsCall(t, server, http.MethodGet, media+"segment00003.ts", "")
+
+	plays := server.plays.Active()
+	if len(plays) != 1 {
+		t.Fatalf("plays = %+v, want one", plays)
+	}
+	p := plays[0]
+	if p.Hash != hlsTestHash || p.File != 2 || p.Audio != 5 || p.Kind != playback.HLS || p.Viewer != server.userFromRequest(requestAs(t, server)).Name {
+		t.Errorf("play = %+v", p)
+	}
+	if want := 99 * time.Second; p.At != want { // 89 s + 2.5 + 4 + 3.5
+		t.Errorf("it plays at %v, want %v", p.At, want)
+	}
+	if p.Bytes < int64(len("segment")) {
+		t.Errorf("sent = %d bytes, want the segment counted", p.Bytes)
+	}
+}
+
+// seedpipe leaves out the empty segments a seek begins with, and a manifest
+// the player missed leaves a gap.
+func TestAConversionsPositionSurvivesSegmentsNeverListed(t *testing.T) {
+	var h hlsPlays
+	h.start("a", playback.Request{}, time.Minute)
+	read := func(lines ...string) {
+		line := h.reader("a")
+		for _, l := range lines {
+			if got := line(l); got != l {
+				t.Errorf("line %q became %q", l, got)
+			}
+		}
+	}
+	at := func(file string) time.Duration {
+		play, ok := h.request("a", file)
+		if !ok {
+			t.Fatal("the conversion is not known")
+		}
+		return play.At
+	}
+	read("#EXTM3U", "#EXT-X-MEDIA-SEQUENCE:1", "#EXTINF:5,", "segment00001.ts", "#EXTINF:3,", "segment00002.ts")
+	if got := at("segment00002.ts"); got != 65*time.Second {
+		t.Errorf("segment 2 begins at %v, want 1m5s", got)
+	}
+	read("#EXTINF:2,", "segment00005.ts", "#EXTINF:2,", "segment00006.ts")
+	if got := at("segment00006.ts"); got != 74*time.Second { // 68 s, two lost segments of 2 s, then 2 s
+		t.Errorf("segment 6 begins at %v, want 1m14s", got)
+	}
+}
+
+func requestAs(t *testing.T, server *Server) *http.Request {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(signedIn(t, server))
+	return req
+}
+
+func TestAClosedConversionIsForgotten(t *testing.T) {
+	ts, _ := fakeHLSSeedpipe(t)
+	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL)
+	media := hlsPlayer(t, server)
+	if rec := hlsCall(t, server, http.MethodDelete, "/api/torrents/hls/"+hlsTestID, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("close = %d", rec.Code)
+	}
+	hlsCall(t, server, http.MethodGet, media+"segment00000.ts", "")
+	if plays := server.plays.Active(); len(plays) != 0 {
+		t.Errorf("plays = %+v, want none", plays)
 	}
 }

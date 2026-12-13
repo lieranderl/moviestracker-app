@@ -88,6 +88,7 @@ type Server struct {
 	startedAt          time.Time
 	version            string
 	hlsOutputs         hlsOutputCache         // what GStreamer serves, as seen by the stream proxy
+	hlsPlays           hlsPlays               // who plays each seedpipe conversion
 	setupCode          string                 // lets another device create the first admin
 	titles             *TitleMatcher          // looks up torrents' titles on TMDB
 	appsPort           *gateway.Port          // other apps' door to TorrServer; nil without one

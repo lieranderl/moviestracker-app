@@ -26,8 +26,10 @@ type Settings struct {
 	// RestartRequired says the saved settings differ from the running ones;
 	// RestartSupported, that Restart can apply them.
 	RestartRequired, RestartSupported bool
-	// PeerPortError is why the peer port set could not be opened.
+	// PeerPortError is why the peer port set could not be opened. PeerPort
+	// is the port in use instead, or 0 when none could be opened.
 	PeerPortError string
+	PeerPort      int
 
 	locked []string
 }
@@ -38,20 +40,23 @@ func (s Settings) Locked(field string) bool { return slices.Contains(s.locked, f
 
 // settingsView is seedpipe's answer to GET and PUT /api/v1/settings.
 type settingsView struct {
-	Saved            map[string]json.RawMessage `json:"saved"`
-	Defaults         map[string]json.RawMessage `json:"defaults"`
-	Locked           []string                   `json:"locked"`
-	Persisted        bool                       `json:"persisted"`
-	PersistenceError string                     `json:"persistence_error"`
-	RestartSupported bool                       `json:"restart_supported"`
-	RestartRequired  bool                       `json:"restart_required"`
-	BTPortError      string                     `json:"bt_port_error"`
+	Saved    map[string]json.RawMessage `json:"saved"`
+	Defaults map[string]json.RawMessage `json:"defaults"`
+	Running  struct {
+		BTPort int `json:"bt_port"`
+	} `json:"running"`
+	Locked           []string `json:"locked"`
+	Persisted        bool     `json:"persisted"`
+	PersistenceError string   `json:"persistence_error"`
+	RestartSupported bool     `json:"restart_supported"`
+	RestartRequired  bool     `json:"restart_required"`
+	BTPortError      string   `json:"bt_port_error"`
 }
 
 func (v settingsView) settings() (Settings, error) {
 	s := Settings{
 		Values: map[string]any{}, Persisted: v.Persisted, PersistenceError: v.PersistenceError,
-		RestartRequired: v.RestartRequired, RestartSupported: v.RestartSupported, PeerPortError: v.BTPortError,
+		RestartRequired: v.RestartRequired, RestartSupported: v.RestartSupported, PeerPortError: v.BTPortError, PeerPort: v.Running.BTPort,
 		locked: v.Locked,
 	}
 	for field, raw := range v.Defaults {
@@ -142,7 +147,7 @@ func (e *Engine) SaveSettings(ctx context.Context, changes map[string]any) (Sett
 // Restart restarts seedpipe's engine in place to apply saved settings, and
 // returns once it runs with them. Streams and HLS sessions end. The old
 // engine may answer for a moment after the request, so it is over only when
-// seedpipe no longer asks for a restart.
+// an engine started since answers.
 func (e *Engine) Restart(ctx context.Context) error {
 	c, err := e.client()
 	if err != nil {
@@ -152,6 +157,7 @@ func (e *Engine) Restart(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	asked := time.Now()
 	if _, err := c.do(req, nil); err != nil {
 		return err
 	}
@@ -160,11 +166,11 @@ func (e *Engine) Restart(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("seedpipe did not come back with the new settings: %w", ctx.Err())
+			return fmt.Errorf("seedpipe did not come back: %w", ctx.Err())
 		case <-tick.C:
 		}
-		var view settingsView
-		if _, err := c.get(ctx, settingsPath, &view); err != nil || view.RestartRequired {
+		st, err := e.Status(ctx)
+		if err != nil || time.Duration(st.UptimeMS)*time.Millisecond > time.Since(asked) {
 			continue
 		}
 		e.mu.Lock()

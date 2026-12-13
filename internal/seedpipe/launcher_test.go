@@ -396,6 +396,11 @@ func TestTheEngineSpeaksTheRealSeedpipeAPI(t *testing.T) {
 	if list, err := eng.List(ctx); err != nil || len(list) != 1 {
 		t.Errorf("after the restart seedpipe lists %d torrents, %v", len(list), err)
 	}
+	if m, err := eng.Metrics(ctx); err != nil || m.Uptime <= 0 || m.CacheLimit != 128<<20 || m.PeerPort != set.PeerPort || m.PeerPort == 0 || m.DHTEnabled {
+		t.Errorf("metrics after the restart: %+v, %v", m, err)
+	} else if runtime.GOOS != "windows" && (m.Memory <= 0 || m.CPUTime <= 0) {
+		t.Errorf("seedpipe's own memory and CPU time are missing: %+v", m)
+	}
 	if st := l.Status(); st.State != seedpipe.Running || st.PID != pid || st.Restarts != 0 {
 		t.Errorf("the launcher took the restart for a crash: %+v", st)
 	}

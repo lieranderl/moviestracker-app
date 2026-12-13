@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
@@ -20,6 +21,7 @@ const (
 	seedpipeAsleep      = "seedpipe is not answering, so its settings cannot be shown. Check Settings → Sources."
 	seedpipeRefuses     = "seedpipe does not let Moviestracker manage it. Start it with --lan-control and a --token, or enter its token in Settings → Sources."
 	seedpipeNoStore     = "This seedpipe runs without a state folder, so it cannot save settings."
+	seedpipeBadStore    = "seedpipe could not open its state folder, so it cannot save settings. Its log says why."
 	seedpipeTooOld      = "This seedpipe has no settings to change here. Update it to a newer version."
 )
 
@@ -41,7 +43,7 @@ var seedpipeSections = []settingsSection{
 		Intro: "How much seedpipe keeps in memory for the player.",
 		Fields: []settingField{
 			{Key: "cache_mib", Label: "RAM cache", Kind: kindInt, Min: 16, Max: 4096, Unit: "MB", Help: "Memory for the pieces around what is playing. seedpipe keeps no pieces on disk."},
-			{Key: "cache_burst_mib", Label: "Let the cache grow to", Kind: kindInt, Min: 16, Max: 4096, OrZero: true, Unit: "MB", Help: "Used while a stream downloads at full speed; the cache shrinks back about 10 seconds later. 0 turns it off."},
+			{Key: "cache_burst_mib", Label: "Largest cache size", Kind: kindInt, Min: 16, Max: 4096, OrZero: true, Unit: "MB", Help: "The cache grows up to this while a stream downloads at full speed, and shrinks back about 10 seconds later. 0 keeps it at its normal size."},
 			{Key: "stall_timeout_secs", Label: "Give up on a stalled stream after", Kind: kindInt, Min: 11, Max: 600, Unit: "s", Help: "How long a stream waits for data before it fails."},
 		},
 	},
@@ -76,6 +78,8 @@ func seedpipeUnavailable(set seedpipe.Settings, err error) string {
 		return seedpipeTooOld
 	case err != nil:
 		return seedpipeAsleep
+	case set.PersistenceError != "":
+		return seedpipeBadStore
 	case !set.Persisted:
 		return seedpipeNoStore
 	}
@@ -91,6 +95,9 @@ func (s *Server) seedpipeSectionView(ctx context.Context, sec settingsSection) v
 	}
 	v := sectionView(sec, "/api/settings/seedpipe/"+sec.ID)
 	if v.Unavailable = seedpipeUnavailable(set, err); v.Unavailable != "" {
+		if set.PersistenceError != "" {
+			slog.Warn("seedpipe cannot save settings", "error", set.PersistenceError)
+		}
 		return v
 	}
 	v.Cost = seedpipeRestartCost
@@ -116,7 +123,11 @@ func (s *Server) seedpipeSectionView(ctx context.Context, sec settingsSection) v
 		v.Notices = append(v.Notices, i18n.T(ctx, "Some saved settings wait for seedpipe to restart. Save to restart it now."))
 	}
 	if sec.ID == "network" && set.PeerPortError != "" {
-		v.Notices = append(v.Notices, i18n.Tf(ctx, "seedpipe could not open its peer port, so it picked another: %s", set.PeerPortError))
+		if set.PeerPort > 0 {
+			v.Notices = append(v.Notices, i18n.Tf(ctx, "seedpipe could not open this peer port and uses %d instead: %s", set.PeerPort, set.PeerPortError))
+		} else {
+			v.Notices = append(v.Notices, i18n.Tf(ctx, "seedpipe could not open any peer port, so peers cannot connect to it: %s", set.PeerPortError))
+		}
 	}
 	return v
 }
@@ -147,15 +158,30 @@ func (s *Server) handleSaveSeedpipeSettings(w http.ResponseWriter, r *http.Reque
 // saveSeedpipeSection saves the posted values of a section and returns the
 // section after it, with what happened.
 func (s *Server) saveSeedpipeSection(ctx context.Context, sec settingsSection, posted map[string]any) (views.SettingsSection, views.SourceStatus) {
-	st := s.applySeedpipeSettings(ctx, sec, posted)
-	return s.seedpipeSectionView(ctx, sec), st
+	st, restarted := s.applySeedpipeSettings(ctx, sec, posted)
+	// A restart may have used up ctx's time; the form still shows after it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	v := s.seedpipeSectionView(ctx, sec)
+	if restarted {
+		v.Playing = 0 // what played has just been stopped
+	}
+	return v, st
 }
 
-func (s *Server) applySeedpipeSettings(ctx context.Context, sec settingsSection, posted map[string]any) views.SourceStatus {
+// seedpipeLive are the settings seedpipe uses as soon as they are saved; the
+// others wait for a restart. It asks for none when its peer port becomes
+// random, yet keeps the old port until it gets one.
+var seedpipeLive = []string{"download_limit_kib", "upload_limit_kib"}
+
+// applySeedpipeSettings saves what changed and restarts seedpipe's engine
+// when the changes need it.
+func (s *Server) applySeedpipeSettings(ctx context.Context, sec settingsSection, posted map[string]any) (st views.SourceStatus, restarted bool) {
 	set, err := s.spEngine.Settings(ctx)
 	if why := seedpipeUnavailable(set, err); why != "" {
-		return failed(why)
+		return failed(why), false
 	}
+	restart := false
 	changes := map[string]any{}
 	for _, f := range sec.Fields {
 		value, present := posted[f.Key]
@@ -165,29 +191,31 @@ func (s *Server) applySeedpipeSettings(ctx context.Context, sec settingsSection,
 		}
 		wanted, err := f.parse(value)
 		if err != nil {
-			return fieldProblem(ctx, f, err)
+			return fieldProblem(ctx, f, err), false
 		}
 		if wanted != current {
 			changes[f.Key] = wanted
+			restart = restart || !slices.Contains(seedpipeLive, f.Key)
 		}
 	}
 	if len(changes) > 0 {
 		if set, err = s.spEngine.SaveSettings(ctx, changes); err != nil {
 			slog.Warn("saving seedpipe's settings failed", "section", sec.ID, "error", err)
-			return failed("seedpipe did not accept the settings: %v", err)
+			return failed("seedpipe did not accept the settings: %v", err), false
 		}
 	}
+	restart = restart || set.RestartRequired
 	switch {
-	case set.RestartRequired && !set.RestartSupported:
-		return succeeded("Saved. Restart seedpipe yourself to apply it.")
-	case set.RestartRequired:
+	case restart && !set.RestartSupported:
+		return succeeded("Saved. Restart seedpipe yourself to apply it."), false
+	case restart:
 		if err := s.spEngine.Restart(ctx); err != nil {
 			slog.Warn("restarting seedpipe with new settings failed", "error", err)
-			return failed("Saved, but seedpipe did not restart: %v", err)
+			return failed("Saved, but seedpipe did not restart: %v", err), false
 		}
-		return succeeded("Saved. seedpipe restarted.")
+		return succeeded("Saved. seedpipe restarted."), true
 	case len(changes) > 0:
-		return succeeded("Saved. seedpipe uses it now.")
+		return succeeded("Saved. seedpipe uses it now."), false
 	}
-	return succeeded("Nothing changed.")
+	return succeeded("Nothing changed."), false
 }
