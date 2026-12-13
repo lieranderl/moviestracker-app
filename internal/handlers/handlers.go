@@ -226,7 +226,7 @@ func NewServer(cfg Config) (*Server, error) {
 	// Rejects cross-origin POSTs (Sec-Fetch-Site / Origin), so no other site
 	// can submit forms or Datastar actions with a visitor's cookies.
 	s.presence = newPresence()
-	s.handler = http.NewCrossOriginProtection().Handler(language(s.localSite(SignedIn(s.username, s.setupGate(s.presenceMiddleware(s.updateNotice(s.withEngine(s.mux))))))))
+	s.handler = http.NewCrossOriginProtection().Handler(language(localSite(SignedIn(s.username, s.setupGate(s.presenceMiddleware(s.updateNotice(s.withEngine(s.mux))))))))
 	return s, nil
 }
 
@@ -293,12 +293,10 @@ func SignedIn(user func(*http.Request) (string, bool), next http.Handler) http.H
 	})
 }
 
-// localSite marks every page as the app's, with the engine in use.
-func (s *Server) localSite(next http.Handler) http.Handler {
+// localSite marks every page as the app's.
+func localSite(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		site := appSite
-		site.Seedpipe = !s.usingTorrServer()
-		next.ServeHTTP(w, r.WithContext(views.WithSite(r.Context(), site)))
+		next.ServeHTTP(w, r.WithContext(views.WithSite(r.Context(), appSite)))
 	})
 }
 

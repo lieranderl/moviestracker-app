@@ -19,6 +19,9 @@ import (
 type seedpipeState struct {
 	Known   bool
 	Metrics seedpipe.Metrics
+	// PortError is why it has no peer port; empty when it has one or opened
+	// none on purpose (behind a proxy).
+	PortError string
 	// CPU is its use of one core since the last poll, in %; CPUKnown from
 	// the second poll on.
 	CPU      float64
@@ -47,9 +50,15 @@ func (s *Server) seedpipeFetch() func(context.Context) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		var portError string
+		if m.PeerPort == 0 {
+			if status, err := s.spEngine.Status(ctx); err == nil {
+				portError = status.Network.BTPortError
+			}
+		}
 		mu.Lock()
 		defer mu.Unlock()
-		now, st := time.Now(), seedpipeState{Known: true, Metrics: m}
+		now, st := time.Now(), seedpipeState{Known: true, Metrics: m, PortError: portError}
 		// Its CPU time starts again with a new process.
 		if !at.IsZero() && from == address && m.CPUTime >= cpu && m.CPUTime > 0 {
 			st.CPU, st.CPUKnown = float64(m.CPUTime-cpu)*100/float64(now.Sub(at)), true
@@ -81,7 +90,7 @@ func (s *Server) seedpipeApp(ctx context.Context, v *views.DashApp, sys systemSt
 	}
 	switch {
 	case sys.EngineElsewhere:
-		row.Note = i18n.T(ctx, "runs on another machine: not counted in the total")
+		row.Note = i18n.T(ctx, "runs on another machine: its memory and CPU there")
 	case sp.Metrics.Memory > 0:
 		v.Memory = size(sys.System.Self.RSS + sp.Metrics.Memory)
 		v.CPU = fmt.Sprintf("%.0f%%", sys.System.Self.CPU+sp.CPU)
@@ -121,11 +130,14 @@ func seedpipeFacts(ctx context.Context, m seedpipe.Metrics) []views.DashFact {
 	switch {
 	case m.DHTRunning:
 		dht = i18n.N(ctx, int(m.DHTNodes), "%d node", "%d nodes")
-	case m.DHTEnabled:
-		dht = i18n.T(ctx, "starting")
+	case m.DHTEnabled: // it starts with the first torrent that may use it
+		dht = i18n.T(ctx, "on, not used yet")
 	}
-	if m.FirstByte > 0 {
+	switch {
+	case m.FirstByte >= 100*time.Millisecond:
 		first = i18n.Tf(ctx, "%.1f s", m.FirstByte.Seconds())
+	case m.FirstByte > 0:
+		first = i18n.T(ctx, "under 0.1 s")
 	}
 	return []views.DashFact{
 		{Label: i18n.T(ctx, "RAM cache"), Value: i18n.Tf(ctx, "%s of %s", size(m.CacheUsed), size(m.CacheLimit))},
@@ -163,8 +175,8 @@ func (s *Server) seedpipeNotes(ctx context.Context, sp seedpipeState) []string {
 	if !sp.Known {
 		return notes
 	}
-	if sp.Metrics.PeerPort == 0 {
-		notes = append(notes, i18n.T(ctx, "seedpipe has no open peer port, so peers cannot connect to it. Check Settings → Network."))
+	if sp.PortError != "" {
+		notes = append(notes, i18n.Tf(ctx, "seedpipe could not open any peer port, so peers cannot connect to it: %s", sp.PortError))
 	}
 	if n := int(sp.Metrics.StoreFailures); n > 0 {
 		notes = append(notes, i18n.N(ctx, n, "seedpipe could not save to its state folder %d time since it started.", "seedpipe could not save to its state folder %d times since it started."))

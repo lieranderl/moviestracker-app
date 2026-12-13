@@ -43,7 +43,7 @@ var seedpipeSections = []settingsSection{
 		Intro: "How much seedpipe keeps in memory for the player.",
 		Fields: []settingField{
 			{Key: "cache_mib", Label: "RAM cache", Kind: kindInt, Min: 16, Max: 4096, Unit: "MB", Help: "Memory for the pieces around what is playing. seedpipe keeps no pieces on disk."},
-			{Key: "cache_burst_mib", Label: "Largest cache size", Kind: kindInt, Min: 16, Max: 4096, OrZero: true, Unit: "MB", Help: "The cache grows up to this while a stream downloads at full speed, and shrinks back about 10 seconds later. 0 keeps it at its normal size."},
+			{Key: "cache_burst_mib", Label: "Cache size at full download speed", Kind: kindInt, Min: 16, Max: 4096, OrZero: true, Unit: "MB", Help: "The cache grows up to this while a stream downloads at full speed, and shrinks back about 10 seconds later. 0, or a size no larger than the RAM cache, keeps it at its normal size."},
 			{Key: "stall_timeout_secs", Label: "Give up on a stalled stream after", Kind: kindInt, Min: 11, Max: 600, Unit: "s", Help: "How long a stream waits for data before it fails."},
 		},
 	},

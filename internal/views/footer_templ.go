@@ -210,7 +210,7 @@ func footer(showVersion bool) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if siteOf(ctx).Seedpipe {
+		if !IsCloud(ctx) && !torrServerInUse(ctx) {
 			templ_7745c5c3_Err = externalLink(seedpipeRepoURL, "seedpipe").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

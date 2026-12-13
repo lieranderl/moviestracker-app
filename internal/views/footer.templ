@@ -44,7 +44,7 @@ templ footer(showVersion bool) {
 		</nav>
 		<nav aria-label={ tr(ctx, "Streaming") }>
 			<h2 class="footer-title">{ tr(ctx, "Streaming") }</h2>
-			if siteOf(ctx).Seedpipe {
+			if !IsCloud(ctx) && !torrServerInUse(ctx) {
 				@externalLink(seedpipeRepoURL, "seedpipe")
 				@externalLink(gstreamerURL, "GStreamer")
 				<p class="text-xs max-w-xs">{ tr(ctx, "seedpipe streams torrents; GStreamer converts MKV files for the browser.") }</p>

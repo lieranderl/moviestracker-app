@@ -198,6 +198,11 @@ func (s *Server) proxyHLSMedia(w http.ResponseWriter, r *http.Request, path stri
 		s.proxyRequest(w, r, req, strings.TrimPrefix(path, "/"), "", nil, nil)
 		return
 	}
+	if strings.HasSuffix(file, ".m3u8") {
+		// The manifest is read here: let the transport ask for gzip and undo
+		// it, instead of passing on a format only the browser knows.
+		req.Header.Del("Accept-Encoding")
+	}
 	s.proxyRequest(w, r, req, strings.TrimPrefix(path, "/"), "", play, s.hlsPlays.reader(id))
 }
 

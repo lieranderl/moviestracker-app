@@ -87,6 +87,9 @@ type Status struct {
 	} `json:"cache"`
 	Network struct {
 		BTPort int `json:"bt_port"`
+		// BTPortError is why the peer port could not be opened; empty when it
+		// is open or closed on purpose.
+		BTPortError string `json:"bt_port_error"`
 	} `json:"network"`
 	Profile  string `json:"profile"`
 	Torrents int    `json:"torrents"`

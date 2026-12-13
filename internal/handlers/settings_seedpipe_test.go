@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lieranderl/moviestracker-app/internal/auth"
 	"github.com/lieranderl/moviestracker-app/internal/config"
 	playback "github.com/lieranderl/moviestracker-app/internal/streams"
 )
@@ -34,6 +36,11 @@ type settingsSeedpipe struct {
 	metrics   string // what /metrics answers; empty for none
 	torrents  string // its torrents; empty for none
 	noHLS     bool
+	down      bool   // it answers nothing useful
+	tooOld    bool   // it has no settings API
+	refusePut string // the detail a save is refused with
+	noStart   string // the detail a restart is refused with
+	onPut     func() // runs after a save
 	started   time.Time
 }
 
@@ -97,11 +104,32 @@ func (f *settingsSeedpipe) server(t *testing.T, set ...func(*Config)) *Server {
 			_, _ = w.Write([]byte(`{"type":"urn:seedpipe:problem:` + f.refuse + `","status":403}`))
 			return
 		}
-		switch r.Method + " " + r.URL.Path {
+		refused := func(status int, kind, detail string) {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(map[string]any{"type": "urn:seedpipe:problem:" + kind, "status": status, "detail": detail})
+		}
+		call := r.Method + " " + r.URL.Path
+		switch {
+		case f.down:
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		case f.tooOld && r.URL.Path == "/api/v1/settings":
+			refused(http.StatusNotFound, "not-found", "")
+			return
+		case f.refusePut != "" && call == "PUT /api/v1/settings":
+			refused(http.StatusUnprocessableEntity, "invalid-settings", f.refusePut)
+			return
+		case f.noStart != "" && call == "POST /api/v1/restart":
+			refused(http.StatusNotImplemented, "restart-unsupported", f.noStart)
+			return
+		}
+		switch call {
 		case "GET /api/v1/status":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"version": "1.0.1", "hls": !f.noHLS, "uptime_ms": time.Since(f.started).Milliseconds(),
-				"cache": map[string]any{"configured_bytes": 67108864},
+				"cache":   map[string]any{"configured_bytes": 67108864},
+				"network": map[string]any{"bt_port_error": f.view()["bt_port_error"]},
 			})
 		case "GET /metrics":
 			if f.metrics == "" {
@@ -125,6 +153,9 @@ func (f *settingsSeedpipe) server(t *testing.T, set ...func(*Config)) *Server {
 				f.running[live] = f.next()[live]
 			}
 			_ = json.NewEncoder(w).Encode(f.view())
+			if f.onPut != nil {
+				f.onPut()
+			}
 		case "POST /api/v1/restart":
 			f.restarts++
 			f.running, f.started = f.next(), time.Now()
@@ -168,6 +199,14 @@ func TestWithSeedpipeTheSettingsPagesShowSeedpipesSettings(t *testing.T) {
 	page := get(t, server, "/settings/streaming", true).Body.String()
 	if !strings.Contains(page, "512") {
 		t.Error("the saved cache size is not shown")
+	}
+	limits := get(t, server, "/settings/engine", true).Body.String()
+	if strings.Count(limits, `min="0"`) != 2 { // both limits can be turned off
+		t.Error("a limit cannot be set to 0")
+	}
+	const atOnce = "Speed limits apply at once."
+	if !strings.Contains(limits, atOnce) || strings.Contains(page, atOnce) {
+		t.Error("only the Torrent engine page has settings that apply at once")
 	}
 	// The browser would post an emptied number as 0, which turns some off.
 	if fields := strings.Count(page, `type="number"`); fields != 3 || strings.Count(page, ` required min="`) != fields {
@@ -233,6 +272,8 @@ func TestSeedpipeSettingsOutOfRangeAreRefusedBeforeSaving(t *testing.T) {
 		"too many peers":       {"engine", `{"peers":501}`, "must be between 1 and 500"},
 		"a limit below 16":     {"engine", `{"download_limit_kib":8}`, "must be 0 or between 16 and 4194304 KB/s"},
 		"a burst below 16":     {"streaming", `{"cache_burst_mib":4}`, "must be 0 or between 16 and 4096 MB"},
+		"no peers":             {"engine", `{"peers":0}`, "must be between 1 and 500"},
+		"no cache":             {"streaming", `{"cache_mib":0}`, "must be between 16 and 4096 MB"},
 		"not a number":         {"streaming", `{"cache_mib":"lots"}`, "must be a whole number"},
 		"one bad, one good":    {"streaming", `{"stall_timeout_secs":60,"cache_mib":1}`, "must be between 16 and 4096 MB"},
 		"a switch, not on/off": {"network", `{"dht":"maybe"}`, "must be on or off"},
@@ -301,6 +342,8 @@ func TestSeedpipeSettingsThatCannotBeShownExplainWhy(t *testing.T) {
 	}{
 		"management refused": {func(f *settingsSeedpipe) { f.refuse = "local-control-only" }, "--lan-control"},
 		"no state folder":    {func(f *settingsSeedpipe) { f.noStore = true }, "without a state folder"},
+		"seedpipe is down":   {func(f *settingsSeedpipe) { f.down = true }, "seedpipe is not answering"},
+		"no settings API":    {func(f *settingsSeedpipe) { f.tooOld = true }, "Update it to a newer version"},
 		"a locked folder":    {func(f *settingsSeedpipe) { f.badStore = "Permission denied" }, "could not open its state folder"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -309,6 +352,11 @@ func TestSeedpipeSettingsThatCannotBeShownExplainWhy(t *testing.T) {
 			page := get(t, f.server(t), "/settings/engine", true).Body.String()
 			if !strings.Contains(page, tc.want) || strings.Contains(page, `id="setting-engine-peers"`) {
 				t.Errorf("the page must say %q instead of a form", tc.want)
+			}
+			// It may have stopped answering after the page was opened.
+			body := postSignals(t, f.server(t), "/api/settings/seedpipe/engine", `{"engine":{"peers":100}}`).Body.String()
+			if !strings.Contains(body, tc.want) || strings.Contains(body, "Nothing changed.") || strings.Contains(body, "Saved.") || len(f.puts) != 0 {
+				t.Errorf("a save must say %q; sent %v: %s", tc.want, f.puts, body)
 			}
 		})
 	}
@@ -320,6 +368,9 @@ func TestAPeerPortSeedpipeCouldNotOpenIsShown(t *testing.T) {
 	server := f.server(t)
 	if page := get(t, server, "/settings/network", true).Body.String(); !strings.Contains(page, "could not open this peer port and uses 51820 instead: address already in use") {
 		t.Error("the page does not name the port in use and why")
+	}
+	if page := get(t, server, "/settings/streaming", true).Body.String(); strings.Contains(page, "address already in use") {
+		t.Error("the Streaming page shows the peer port's trouble")
 	}
 	f.noPort = true
 	if page := get(t, server, "/settings/network", true).Body.String(); !strings.Contains(page, "could not open any peer port, so peers cannot connect to it: address already in use") {
@@ -372,13 +423,34 @@ func TestOnlyAnAdminSeesOrSavesSeedpipeSettings(t *testing.T) {
 	if rec := get(t, server, "/settings/engine", false); rec.Code == http.StatusOK {
 		t.Error("a signed-out visitor sees the settings")
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/settings/seedpipe/engine", strings.NewReader(`{"engine":{"peers":100}}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Datastar-Request", "true")
-	rec := httptest.NewRecorder()
-	server.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized || len(f.puts) != 0 {
-		t.Errorf("code = %d, sent %v", rec.Code, f.puts)
+	addTestAccount(t, server.store, "kid", "Kid", config.RoleViewer, testPassword)
+	token, err := server.sessions.CreateSession(server.accounts.Lookup("kid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewer := &http.Cookie{Name: auth.SessionCookieName, Value: token}
+	as := func(cookie *http.Cookie, method, path string) int {
+		req := httptest.NewRequest(method, path, strings.NewReader(`{"engine":{"peers":100}}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Datastar-Request", "true")
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		server.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := as(viewer, http.MethodGet, "/settings/engine"); code != http.StatusForbidden {
+		t.Errorf("a viewer opens the settings: %d, want 403", code)
+	}
+	if code := as(viewer, http.MethodPost, "/api/settings/seedpipe/engine"); code != http.StatusForbidden {
+		t.Errorf("a viewer saves the settings: %d, want 403", code)
+	}
+	if code := as(nil, http.MethodPost, "/api/settings/seedpipe/engine"); code != http.StatusUnauthorized {
+		t.Errorf("a signed-out visitor saves the settings: %d, want 401", code)
+	}
+	if len(f.puts) != 0 || f.restarts != 0 {
+		t.Errorf("sent %v, restarted %d times", f.puts, f.restarts)
 	}
 }
 
@@ -389,5 +461,38 @@ func TestSeedpipesSettingsAreOnlySavedWhileItIsTheEngine(t *testing.T) {
 	rec := postSignals(t, server, "/api/settings/seedpipe/engine", `{"engine":{"peers":100}}`)
 	if rec.Code != http.StatusNotFound || len(f.puts) != 0 {
 		t.Errorf("code = %d, sent %v", rec.Code, f.puts)
+	}
+}
+
+func TestASeedpipeThatRefusesASaveOrARestartSaysWhy(t *testing.T) {
+	const change = `{"streaming":{"cache_mib":256}}`
+	f := newSettingsSeedpipe(nil)
+	f.refusePut = "cache_mib is too large for this host"
+	body := postSignals(t, f.server(t), "/api/settings/seedpipe/streaming", change).Body.String()
+	if !strings.Contains(body, "seedpipe did not accept the settings") || !strings.Contains(body, f.refusePut) || strings.Contains(body, "Saved.") || f.restarts != 0 {
+		t.Errorf("restarts = %d, status: %s", f.restarts, body)
+	}
+
+	f = newSettingsSeedpipe(nil)
+	f.noStart = "this build cannot restart"
+	body = postSignals(t, f.server(t), "/api/settings/seedpipe/streaming", change).Body.String()
+	if !strings.Contains(body, "Saved, but seedpipe did not restart") || !strings.Contains(body, f.noStart) || strings.Contains(body, "seedpipe restarted.") {
+		t.Errorf("status: %s", body)
+	}
+}
+
+func TestLeavingThePageDoesNotStopBetweenSavingAndRestarting(t *testing.T) {
+	f := newSettingsSeedpipe(nil)
+	server := f.server(t)
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	f.onPut = leave
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/settings/seedpipe/streaming", strings.NewReader(`{"streaming":{"cache_mib":256}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Datastar-Request", "true")
+	req.AddCookie(signedIn(t, server))
+	server.ServeHTTP(httptest.NewRecorder(), req)
+	if f.restarts != 1 {
+		t.Errorf("restarts = %d, want 1", f.restarts)
 	}
 }

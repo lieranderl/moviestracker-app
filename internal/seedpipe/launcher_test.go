@@ -383,6 +383,11 @@ func TestTheEngineSpeaksTheRealSeedpipeAPI(t *testing.T) {
 	if err != nil || !set.Persisted || !set.RestartSupported || !set.RestartRequired {
 		t.Fatalf("save settings: %+v, %v", set, err)
 	}
+	// A magnet still looking for its files is not kept over a restart.
+	before, err := eng.List(ctx)
+	if err != nil || len(before) != 1 {
+		t.Fatalf("before the restart: %+v, %v", before, err)
+	}
 	if err := eng.Restart(ctx); err != nil {
 		t.Fatalf("restart: %v", err)
 	}
@@ -393,7 +398,7 @@ func TestTheEngineSpeaksTheRealSeedpipeAPI(t *testing.T) {
 	if size, err := eng.CacheSize(ctx); err != nil || size != 128<<20 {
 		t.Errorf("cache after the restart = %d, %v", size, err)
 	}
-	if list, err := eng.List(ctx); err != nil || len(list) != 1 {
+	if list, err := eng.List(ctx); err != nil || (before[0].State != torrents.StateResolving && len(list) != 1) {
 		t.Errorf("after the restart seedpipe lists %d torrents, %v", len(list), err)
 	}
 	if m, err := eng.Metrics(ctx); err != nil || m.Uptime <= 0 || m.CacheLimit != 128<<20 || m.PeerPort != set.PeerPort || m.PeerPort == 0 || m.DHTEnabled {

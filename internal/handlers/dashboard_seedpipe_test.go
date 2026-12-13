@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lieranderl/moviestracker-app/internal/config"
 	playback "github.com/lieranderl/moviestracker-app/internal/streams"
 )
 
@@ -34,7 +35,7 @@ process_cpu_seconds_total 12.5
 `
 
 const dashTorrents = `[{"info_hash":"` + hlsTestHash + `","name":"Dune","title":"Dune","size_bytes":1000000,"file_count":1,
-	"peers":12,"connected_seeders":3,"pieces_total":10,"pieces_resident":5,"download_bytes_per_sec":5242880,"upload_bytes_per_sec":1024}]`
+	"peers":12,"connected_seeders":1,"pieces_total":10,"pieces_resident":5,"download_bytes_per_sec":5242880,"upload_bytes_per_sec":1024}]`
 
 // dashRecorder ends a dashboard stream once done holds for what arrived.
 type dashRecorder struct {
@@ -107,7 +108,7 @@ func TestWithSeedpipeTheDashboardShowsSeedpipesFigures(t *testing.T) {
 	f.metrics, f.torrents = dashMetrics, dashTorrents
 	server := f.server(t, quickPolls)
 
-	cards := seedpipeDashboard(t, server, "Inside seedpipe", "up 2 h 5 min", "idle", "Together", "12 peers · 3 seeders", "0%</span>")
+	cards := seedpipeDashboard(t, server, "Inside seedpipe", "up 2 h 5 min", "idle", "Together", "12 peers · 1 seeder<", "0%</span>")
 
 	wantTexts(t, "app", cards["app"],
 		"seedpipe", "1.0.1 · your seedpipe", "up 2 h 5 min", "41.3 MB", // its own measure of its memory
@@ -120,7 +121,7 @@ func TestWithSeedpipeTheDashboardShowsSeedpipesFigures(t *testing.T) {
 		"905 · 5 bad",           // pieces
 		"GStreamer", "idle",
 	)
-	wantTexts(t, "torrents", cards["swarm"], "↓ 1.00 GB", "100 MB uploaded", "12 peers · 3 seeders", "5.00 MB/s")
+	wantTexts(t, "torrents", cards["swarm"], "↓ 1.00 GB", "100 MB uploaded", "12 peers · 1 seeder<", "5.00 MB/s")
 	if strings.Contains(cards["swarm"], "↓ 0 B") || strings.Contains(cards["swarm"], "12 of 12") {
 		t.Errorf("the torrents card shows totals seedpipe does not list:\n%s", cards["swarm"])
 	}
@@ -165,8 +166,66 @@ func TestASeedpipeThatConvertsNothingSaysWhereMKVPlays(t *testing.T) {
 func TestTheDashboardWarnsAboutSeedpipesOwnTroubles(t *testing.T) {
 	f := newSettingsSeedpipe(nil)
 	f.metrics = strings.Replace(dashMetrics, "seedpipe_bt_port 51820", "seedpipe_bt_port 0", 1) + "seedpipe_store_write_failures_total 3\n"
-	cards := seedpipeDashboard(t, f.server(t, quickPolls), "peers cannot connect to it", "could not save to its state folder 3 times")
+	f.portError, f.noPort = "address already in use", true
+	cards := seedpipeDashboard(t, f.server(t, quickPolls), "peers cannot connect to it: address already in use", "could not save to its state folder 3 times")
 	wantTexts(t, "app", cards["app"], "closed")
+}
+
+// Behind a proxy seedpipe opens no peer port on purpose.
+func TestASeedpipeWithoutAPeerPortOnPurposeIsNoTrouble(t *testing.T) {
+	f := newSettingsSeedpipe(nil)
+	f.metrics = strings.Replace(dashMetrics, "seedpipe_bt_port 51820", "seedpipe_bt_port 0", 1)
+	server := f.server(t, quickPolls)
+	seedpipeDashboard(t, server, "Inside seedpipe")
+	// This page opens with the figures already read.
+	cards := seedpipeDashboard(t, server, "Inside seedpipe", `id="dash-problems"`)
+	wantTexts(t, "app", cards["app"], "closed")
+	if strings.Contains(cards["problems"], "peer port") {
+		t.Errorf("a port closed on purpose is reported:\n%s", cards["problems"])
+	}
+}
+
+func TestChoosingSeedpipeClearsTorrServersFiguresAtOnce(t *testing.T) {
+	f := newSettingsSeedpipe(nil)
+	f.metrics = dashMetrics
+	server := f.server(t, quickPolls)
+	certificate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "ssl") {
+			_, _ = w.Write([]byte(`{"enabled":true,"port":"8091","cert":{"dns_names":["ts.example"],"not_after":"2020-01-01T00:00:00Z"}}`))
+			return
+		}
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(certificate.Close)
+	if err := server.torrServer.SetURL(certificate.URL); err != nil {
+		t.Fatal(err)
+	}
+	fetch := server.systemFetch()
+	read := func() systemState {
+		state, err := fetch(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state.(systemState)
+	}
+	server.useEngine(config.EngineTorrServer)
+	for end := time.Now().Add(5 * time.Second); read().HTTPS == nil; {
+		if time.Now().After(end) {
+			t.Fatal("TorrServer's certificate was never read")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	server.useEngine(config.EngineSeedpipe)
+	if state := read(); state.HTTPS != nil || state.DiskCache != "" {
+		t.Errorf("the dashboard still shows TorrServer's certificate or disk cache: %+v", state)
+	}
+}
+
+func TestAFreshSeedpipesFiguresReadWell(t *testing.T) {
+	f := newSettingsSeedpipe(nil)
+	f.metrics = strings.NewReplacer("seconds_sum 3", "seconds_sum 0.004", "dht_running 1", "dht_running 0", "dht_nodes 312", "dht_nodes 0").Replace(dashMetrics)
+	cards := seedpipeDashboard(t, f.server(t, quickPolls), "Inside seedpipe")
+	wantTexts(t, "app", cards["app"], "under 0.1 s", "on, not used yet")
 }
 
 // Without its figures (an older seedpipe, or one that refuses them) the
@@ -174,7 +233,7 @@ func TestTheDashboardWarnsAboutSeedpipesOwnTroubles(t *testing.T) {
 func TestWithoutSeedpipesFiguresTheDashboardShowsTheRest(t *testing.T) {
 	f := newSettingsSeedpipe(nil)
 	f.torrents = dashTorrents
-	cards := seedpipeDashboard(t, f.server(t, quickPolls), "1.0.1 · your seedpipe", "12 peers · 3 seeders", "RAM cache", "64.0 MB")
+	cards := seedpipeDashboard(t, f.server(t, quickPolls), "1.0.1 · your seedpipe", "12 peers · 1 seeder<", "RAM cache", "64.0 MB")
 	if strings.Contains(cards["app"], "Inside seedpipe") || strings.Contains(cards["swarm"], "0 B uploaded") {
 		t.Errorf("figures nobody measured are shown:\n%s\n%s", cards["app"], cards["swarm"])
 	}

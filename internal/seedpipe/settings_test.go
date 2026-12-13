@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -28,6 +29,8 @@ type settingsFake struct {
 	restarts int
 	after    time.Duration // how long a restart takes; the old engine answers until then
 	stuck    bool          // a restart never happens
+	refuse   bool          // it refuses to restart
+	slowGet  time.Duration // how long it takes to answer with its settings
 	always   bool          // it asks for a restart even after one
 	started  time.Time     // of the engine running now
 }
@@ -77,11 +80,22 @@ func (f *settingsFake) engine(t *testing.T) *seedpipe.Engine {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if f.refuse && r.URL.Path == "/api/v1/restart" {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusNotImplemented)
+			_, _ = w.Write([]byte(`{"type":"urn:seedpipe:problem:restart-unsupported","detail":"this build cannot restart"}`))
+			return
+		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v1/status":
 			_, _ = w.Write([]byte(`{"version":"1.0.1","uptime_ms":` + jsonOf(time.Since(f.started).Milliseconds()) + `,"cache":{"configured_bytes":` + jsonOf(f.running["cache_mib"]) + `000000}}`))
 		case "GET /api/v1/settings":
 			_ = json.NewEncoder(w).Encode(f.view())
+			if f.slowGet > 0 { // another save may ask meanwhile
+				f.mu.Unlock()
+				time.Sleep(f.slowGet)
+				f.mu.Lock()
+			}
 		case "PUT /api/v1/settings":
 			body := map[string]any{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -243,4 +257,35 @@ func withoutNulls(m map[string]any) map[string]any {
 	out := maps.Clone(m)
 	maps.DeleteFunc(out, func(_ string, v any) bool { return v == nil })
 	return out
+}
+
+func TestARefusedRestartSaysWhyAtOnce(t *testing.T) {
+	f := newSettingsFake()
+	f.refuse = true
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	err := f.engine(t).Restart(ctx)
+	if err == nil || !strings.Contains(err.Error(), "this build cannot restart") || ctx.Err() != nil {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// seedpipe replaces every saved value at once, so two saves must not read
+// the same old ones.
+func TestTwoSavesAtOnceKeepBothChanges(t *testing.T) {
+	f := newSettingsFake()
+	f.slowGet = 50 * time.Millisecond
+	e := f.engine(t)
+	var wg sync.WaitGroup
+	for field, value := range map[string]int64{"cache_mib": 256, "peers": 120} {
+		wg.Go(func() {
+			if _, err := e.SaveSettings(t.Context(), map[string]any{field: value}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if saved := withoutNulls(f.saved); saved["cache_mib"] != float64(256) || saved["peers"] != float64(120) {
+		t.Errorf("saved %v, want both changes", saved)
+	}
 }

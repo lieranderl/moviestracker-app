@@ -55,6 +55,7 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 	var (
 		mu        sync.Mutex
 		readAt    time.Time
+		kind      string // the engine these were read from
 		cacheSize int64
 		diskCache string
 		segment   = 6
@@ -71,17 +72,23 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 	return func(ctx context.Context) (any, error) {
 		mu.Lock()
 		defer mu.Unlock()
+		now := s.engineKind()
+		if now != kind { // nothing read from the other engine is true any more
+			kind, readAt, cacheSize, https, diskCache, segment = now, time.Time{}, 0, nil, "", 6
+		}
 		if time.Since(readAt) > slowRefresh && !s.usingTorrServer() {
 			// seedpipe keeps its cache in memory, and topicSeedpipe its figures.
-			readAt, https, diskCache, segment = time.Now(), nil, "", 6
+			readAt = time.Now()
 			eng := s.torrentEngine()
 			go func() {
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 				defer cancel()
 				if size, err := eng.CacheSize(ctx); err == nil {
 					mu.Lock()
-					cacheSize = size
-					mu.Unlock()
+					defer mu.Unlock()
+					if kind == now {
+						cacheSize = size
+					}
 				}
 			}()
 		} else if time.Since(readAt) > slowRefresh {
@@ -97,6 +104,9 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 				ssl := s.shownSSL(sslStatus(ctx, client))
 				mu.Lock()
 				defer mu.Unlock()
+				if kind != now {
+					return
+				}
 				https = ssl
 				if setsErr == nil {
 					cacheSize, diskCache = sets.Int64("CacheSize"), ""
@@ -408,7 +418,7 @@ func (s *Server) dashSwarm(ctx context.Context, t torrentsState, plays []playbac
 			Buffer: tr.BufferPercent(cacheSize),
 		}
 		if fromSeedpipe { // it lists connected peers only, and no totals
-			row.Peers = i18n.Tf(ctx, "%d peers · %d seeders", tr.ActivePeers, tr.Seeders)
+			row.Peers = i18n.N(ctx, tr.ActivePeers, "%d peer", "%d peers") + " · " + i18n.N(ctx, tr.Seeders, "%d seeder", "%d seeders")
 			row.Downloaded, row.Uploaded = "", ""
 		}
 		for _, p := range plays {

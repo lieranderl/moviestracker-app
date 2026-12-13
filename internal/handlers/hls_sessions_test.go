@@ -28,7 +28,8 @@ type hlsSeedpipe struct {
 	calls []string
 	busy  bool
 	// manifest replaces the one-segment playlist of a conversion.
-	manifest string
+	manifest   string
+	manifestAs string // the encodings the manifest was last asked for in
 }
 
 func (f *hlsSeedpipe) playlist() string {
@@ -65,6 +66,7 @@ func fakeHLSSeedpipe(t *testing.T) (*httptest.Server, *hlsSeedpipe) {
 		if strings.HasPrefix(r.URL.Path, signed) {
 			switch strings.TrimPrefix(r.URL.Path, signed) {
 			case "index.m3u8":
+				f.manifestAs = r.Header.Get("Accept-Encoding")
 				w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 				_, _ = w.Write([]byte(f.playlist()))
 			case "segment00000.ts", "segment00003.ts":
@@ -444,5 +446,19 @@ func TestAClosedConversionIsForgotten(t *testing.T) {
 	hlsCall(t, server, http.MethodGet, media+"segment00000.ts", "")
 	if plays := server.plays.Active(); len(plays) != 0 {
 		t.Errorf("plays = %+v, want none", plays)
+	}
+}
+
+// The manifest is read as it passes, so it must not come compressed in a way
+// only the browser understands (a proxy in front of seedpipe may do that).
+func TestAConversionsManifestIsAskedForInAFormTheAppCanRead(t *testing.T) {
+	ts, f := fakeHLSSeedpipe(t)
+	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL)
+	req := httptest.NewRequest(http.MethodGet, hlsPlayer(t, server)+"index.m3u8", nil)
+	req.AddCookie(signedIn(t, server))
+	req.Header.Set("Accept-Encoding", "gzip, deflate, br, zstd")
+	server.ServeHTTP(httptest.NewRecorder(), req)
+	if f.manifestAs != "gzip" {
+		t.Errorf("the manifest was asked for as %q, want gzip only", f.manifestAs)
 	}
 }
