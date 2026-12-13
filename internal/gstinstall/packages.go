@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -87,6 +88,7 @@ type packages struct {
 const downloadTries = 10
 
 func newPackages(rel Release, root string) *packages {
+	recoverInstall(root)
 	return &packages{rel: rel, root: root, client: &http.Client{}, retryEvery: 3 * time.Second, stall: time.Minute}
 }
 
@@ -149,26 +151,51 @@ func (p *packages) install(ctx context.Context) error {
 	return p.swapIn(ctx, out)
 }
 
-// swapIn makes out root/<version>. Other versions stay for now: a running
-// torrent server still uses theirs (see tidy).
-func (p *packages) swapIn(ctx context.Context, out string) error {
-	dir := filepath.Join(p.root, p.rel.Version)
-	old := filepath.Join(p.root, ".download", "old")
-	hadOld := false
-	if _, err := os.Stat(dir); err == nil {
-		// Windows does not move files a program has loaded.
-		if err := rename(ctx, dir, old); err != nil {
-			return errors.New("GStreamer is in use: stop what is playing and try again")
-		}
-		hadOld = true
-	}
-	if err := rename(ctx, out, dir); err != nil {
-		if hadOld {
-			_ = os.Rename(old, dir)
-		}
+// swapIn makes out root/<version>. An older version stays for now: a running
+// torrent server still uses it (see tidy). The same version makes room, and
+// so does a newer one, which the torrent server would prefer (InstalledIn).
+func (p *packages) swapIn(ctx context.Context, out string) (err error) {
+	aside := filepath.Join(p.root, ".download", "old")
+	if err := os.MkdirAll(aside, 0o750); err != nil {
 		return err
 	}
-	return nil
+	defer func() {
+		if err != nil {
+			restore(p.root)
+		}
+	}()
+	for _, version := range versionsIn(p.root) {
+		if slices.Compare(versionOf(version), versionOf(p.rel.Version)) < 0 {
+			continue
+		}
+		// Windows does not move files a program has loaded.
+		if rename(ctx, filepath.Join(p.root, version), filepath.Join(aside, version)) != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return errors.New("GStreamer is in use: stop what is playing and try again")
+		}
+	}
+	return rename(ctx, out, filepath.Join(p.root, p.rel.Version))
+}
+
+// restore puts back the versions swapIn moved aside.
+func restore(root string) {
+	aside := filepath.Join(root, ".download", "old")
+	for _, version := range versionsIn(aside) {
+		if _, err := os.Stat(filepath.Join(root, version)); err != nil {
+			_ = os.Rename(filepath.Join(aside, version), filepath.Join(root, version))
+		}
+	}
+}
+
+// recoverInstall tidies an install that ended with Moviestracker: a
+// GStreamer it had moved aside comes back unless another is there.
+func recoverInstall(root string) {
+	if _, installed := InstalledIn(root); !installed {
+		restore(root)
+	}
+	_ = os.RemoveAll(filepath.Join(root, ".download"))
 }
 
 // tidy removes versions other than the installed one. What a program still

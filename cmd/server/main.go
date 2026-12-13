@@ -168,6 +168,7 @@ func main() {
 	defer stopReleases()
 	go releases.Run(releaseCtx)
 
+	gst := newGStreamerInstaller(dataDir, env, store, torrMgr, sup, spEngine, spLauncher)
 	server, err := handlers.NewServer(handlers.Config{
 		Sessions:          sessions,
 		Plays:             plays,
@@ -190,7 +191,7 @@ func main() {
 		Engine:            sup,
 		Seedpipe:          spEngine,
 		SeedpipeLauncher:  spLauncher,
-		GStreamer:         newGStreamerInstaller(dataDir, env, store, torrMgr, sup, spEngine, spLauncher),
+		GStreamer:         gst,
 		Version:           version,
 		Updates:           releases,
 		Events:            problems,
@@ -267,6 +268,9 @@ func main() {
 		_ = appsTLSPort.Close()
 		// Close background stores cleanly
 		server.Close()
+		if gst != nil {
+			gst.Close()
+		}
 		if sup != nil {
 			_ = sup.Stop()
 		}
@@ -410,17 +414,30 @@ func (e gstEngines) target() gstEngine {
 	return e.torrServer
 }
 
+// use gives dir to the engine in use, and to the one chosen meanwhile when
+// that changed: GStreamer's first load can take minutes.
 func (e gstEngines) use(ctx context.Context, dir string) error {
-	t := e.target()
-	if t.use == nil {
-		return errors.New("this torrent server is not run by Moviestracker, so it cannot restart it with GStreamer")
+	for {
+		kind, t := e.kind(), e.target()
+		if t.use == nil {
+			return errors.New("this torrent server is not run by Moviestracker, so it cannot restart it with GStreamer")
+		}
+		if err := t.use(ctx, dir); e.kind() == kind || ctx.Err() != nil {
+			return err
+		}
 	}
-	return t.use(ctx, dir)
 }
 
 func (e gstEngines) running(ctx context.Context) bool {
 	t := e.target()
 	return t.running != nil && t.running(ctx)
+}
+
+// ownGStreamer is an engine that needs no download: Windows' TorrServer
+// carries a GStreamer.
+var ownGStreamer = gstEngine{
+	use:     func(context.Context, string) error { return nil },
+	running: func(context.Context) bool { return true },
 }
 
 // newGStreamerInstaller lets admins download GStreamer from the web pages:
@@ -431,6 +448,7 @@ func (e gstEngines) running(ctx context.Context) bool {
 // download goes to the engine in use: TorrServer is pointed at it, seedpipe
 // restarts so its HLS worker's check finds it.
 func newGStreamerInstaller(dataDir string, env config.Env, store *config.Store, torrMgr *torrserver.Manager, sup *engine.Supervisor, spEngine *seedpipe.Engine, spLauncher *seedpipe.Launcher) *gstinstall.Installer {
+	var ts, sp gstEngine
 	var install func(use func(context.Context, string) error, check gstinstall.Option) *gstinstall.Installer
 	root := gstRoot(dataDir)
 	switch {
@@ -443,7 +461,7 @@ func newGStreamerInstaller(dataDir string, env config.Env, store *config.Store, 
 			return gstinstall.New(script, root, use, check)
 		}
 	case runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && spLauncher != nil && spLauncher.HasWorker():
-		sup = nil
+		sup, ts = nil, ownGStreamer
 		install = func(use func(context.Context, string) error, check gstinstall.Option) *gstinstall.Installer {
 			return gstinstall.NewFromPackages(gstinstall.WindowsRelease(), root, use, check)
 		}
@@ -451,7 +469,6 @@ func newGStreamerInstaller(dataDir string, env config.Env, store *config.Store, 
 		return nil
 	}
 	slog.Info("GStreamer can be downloaded from Settings → Sources")
-	var ts, sp gstEngine
 	if sup != nil {
 		ts = gstEngine{
 			use: func(ctx context.Context, dir string) error {
@@ -478,6 +495,9 @@ func newGStreamerInstaller(dataDir string, env config.Env, store *config.Store, 
 				}
 				if err := spLauncher.PrepareWorker(ctx, 3*time.Minute); err != nil {
 					return err
+				}
+				if env.Apply(store.State()).EngineKind() != config.EngineSeedpipe {
+					return nil // another engine was chosen meanwhile, and seedpipe stopped
 				}
 				slog.Info("seedpipe restarts with the downloaded GStreamer")
 				return spLauncher.Restart(ctx)

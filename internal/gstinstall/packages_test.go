@@ -351,6 +351,53 @@ func TestANewerGStreamerReplacesTheOlderOneOnceItIsInUse(t *testing.T) {
 	}
 }
 
+// Someone goes back to an older Moviestracker, which pins an older GStreamer.
+func TestAnOlderPinnedGStreamerReplacesANewerOneBeforeItIsUsed(t *testing.T) {
+	s := servePackages(t, windowsFiles())
+	root := filepath.Join(t.TempDir(), "gstreamer")
+	newer := filepath.Join(root, "1.28.10", "bin", "gstreamer-1.0-0.dll")
+	if err := os.MkdirAll(filepath.Dir(newer), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newer, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inst := gstinstall.NewFromPackages(s.release, root, func(_ context.Context, used string) error {
+		// seedpipe restarts with the folder InstalledIn names.
+		if dir, _ := gstinstall.InstalledIn(root); dir != used || filepath.Base(dir) != "1.28.9" {
+			t.Errorf("the torrent server restarts with %s and %s, want 1.28.9", used, dir)
+		}
+		return nil
+	})
+	defer inst.Close()
+	if st := finish(t, inst); st.Phase != gstinstall.Done || st.Installed != "1.28.9" {
+		t.Fatalf("after going back = %+v", st)
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 1 {
+		t.Errorf("going back left %v", entries)
+	}
+}
+
+func TestWhatAnInterruptedInstallLeftIsTidiedAtTheNextStart(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "gstreamer")
+	for _, f := range []string{".download/gstreamer_libs.zip", ".download/old/1.28.9/bin/gstreamer-1.0-0.dll"} {
+		f = filepath.Join(root, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(f), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Moviestracker ended between moving the old GStreamer away and the new
+	// one in: the old one comes back.
+	inst := gstinstall.NewFromPackages(gstinstall.Release{Version: "1.28.9"}, root, nil)
+	defer inst.Close()
+	if got := installed(t, root); len(got) != 1 || !got["1.28.9/bin/gstreamer-1.0-0.dll"] {
+		t.Errorf("after the next start: %v, want the old GStreamer back and nothing else", got)
+	}
+}
+
 func TestReinstallingTheSameGStreamerReplacesItsFiles(t *testing.T) {
 	s := servePackages(t, windowsFiles())
 	root := filepath.Join(t.TempDir(), "gstreamer")
@@ -383,7 +430,8 @@ func TestClosingStopsAPackageDownload(t *testing.T) {
 		close(stopped)
 		return true
 	}
-	inst := gstinstall.NewFromPackages(s.release, filepath.Join(t.TempDir(), "gstreamer"), nil)
+	root := filepath.Join(t.TempDir(), "gstreamer")
+	inst := gstinstall.NewFromPackages(s.release, root, nil)
 	inst.Start()
 	waitFor(t, "the download to begin", func() bool { return inst.Status().Downloaded == 100 })
 	inst.Close()
@@ -392,7 +440,10 @@ func TestClosingStopsAPackageDownload(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the download goes on after Close")
 	}
-	waitFor(t, "the install to end", func() bool { return !inst.Status().Running() })
+	// Close waits for the cleanup: Moviestracker quits right after it.
+	if got := installed(t, root); len(got) != 0 || inst.Status().Running() {
+		t.Errorf("Close left %v", got)
+	}
 }
 
 func TestThePinnedWindowsReleaseIsGStreamersOwnPackages(t *testing.T) {

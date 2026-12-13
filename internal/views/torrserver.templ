@@ -446,9 +446,7 @@ templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, 
 				</div>
 			</section>
 			<div id="torr-alert-container"></div>
-			if torrServerInUse(ctx) {
-				@GStreamerLive(gst, true)
-			}
+			@GStreamerLive(gst, true)
 			@TorrServerGuide(info, engine, gst.Can)
 			<!-- Toolbar lives outside the streamed fragment so typing is never interrupted -->
 			<section class="space-y-4" aria-labelledby="torr-list-title">

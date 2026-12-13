@@ -66,7 +66,7 @@ func (s *Server) gstStatus() gstinstall.Status {
 // gstNow builds the card from a fresh engine check, for a page render.
 func (s *Server) gstNow(ctx context.Context, user *auth.User) views.GStreamerSetup {
 	if !s.gstCan() {
-		return views.GStreamerSetup{}
+		return views.GStreamerSetup{Follow: s.gst != nil}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

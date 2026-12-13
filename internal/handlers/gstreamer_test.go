@@ -221,3 +221,46 @@ func TestGStreamerIsNotOfferedForTorrServerOnWindows(t *testing.T) {
 		t.Errorf("installing it for TorrServer = %d, want 404", rr.Code)
 	}
 }
+
+func TestChoosingSeedpipeBringsUpTheGStreamerOfferOnTheOpenPage(t *testing.T) {
+	prepare, spOpt := withAppsSeedpipe(t, false)
+	l := newLocal(t, func(st *config.Store) {
+		prepare(st)
+		if err := st.Update(func(s *config.State) error { s.Engine = config.EngineTorrServer; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}, spOpt, withWindowsGStreamerDownload(t))
+	admin := l.admin(t)
+
+	page := l.do(t, httptest.NewRequest(http.MethodGet, "/settings/sources", nil), admin).Body.String()
+	if strings.Contains(page, "Install GStreamer (") {
+		t.Fatal("GStreamer is offered before seedpipe is chosen")
+	}
+	if !strings.Contains(page, `id="gst-setup"`) || !strings.Contains(page, `/api/gstreamer`) {
+		t.Fatal("the page has no place for the offer, nor follows it")
+	}
+}
+
+func TestTheOpenGStreamerCardFollowsAChangeOfEngine(t *testing.T) {
+	ts := newFakeEngine(t, false)
+	prepare, spOpt := withAppsSeedpipe(t, false)
+	l := newLocal(t, prepare, spOpt, withWindowsGStreamerDownload(t), fastLive)
+	admin := l.admin(t)
+	time.AfterFunc(500*time.Millisecond, func() {
+		l.action(t, "/api/settings/sources/torrserver", `{"torrserverMode":"external","torrserverUrl":"`+ts.URL+`"}`, admin)
+	})
+	body := openStreams(t, l, admin, 2*time.Second, "/api/gstreamer")[0]
+	offer, gone := strings.Index(body, "Install GStreamer (100 MB)"), strings.LastIndex(body, `<div id="gst-setup"></div>`)
+	if offer < 0 || gone < offer {
+		t.Errorf("the open card does not follow the engine (offer at %d, gone at %d):\n%s", offer, gone, body)
+	}
+}
+
+func TestTheStreamingPageOffersGStreamerForSeedpipe(t *testing.T) {
+	prepare, spOpt := withAppsSeedpipe(t, false)
+	l := newLocal(t, prepare, spOpt, withWindowsGStreamerDownload(t))
+	page := l.do(t, httptest.NewRequest(http.MethodGet, "/torrents", nil), l.admin(t)).Body.String()
+	if !strings.Contains(page, "Install GStreamer (100 MB)") {
+		t.Error("the Streaming page does not offer GStreamer, though MKV files do not play there")
+	}
+}

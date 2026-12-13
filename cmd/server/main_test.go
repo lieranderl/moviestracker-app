@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -262,6 +263,32 @@ func TestTorrServerGetsOnlyTheMacAppsDownloadedGStreamer(t *testing.T) {
 		if mac := filepath.Ext(f) == ".dylib"; ok != mac || mac && filepath.Base(dir) != "1.28.7" {
 			t.Errorf("with %s downloaded, TorrServer gets %q", f, dir)
 		}
+	}
+}
+
+func TestAnEngineSwitchedWhileGStreamerInstallsGetsIt(t *testing.T) {
+	kind := config.EngineSeedpipe
+	var used []string
+	e := gstEngines{
+		kind: func() string { return kind },
+		seedpipe: gstEngine{use: func(context.Context, string) error {
+			used = append(used, "seedpipe")
+			kind = config.EngineTorrServer // meanwhile, in Sources
+			return errors.New("seedpipe was stopped")
+		}},
+		torrServer: gstEngine{use: func(context.Context, string) error { used = append(used, "torrserver"); return nil }},
+	}
+	if err := e.use(t.Context(), "/gst"); err != nil || !slices.Equal(used, []string{"seedpipe", "torrserver"}) {
+		t.Errorf("the download went to %v (%v), want it to follow the switch", used, err)
+	}
+}
+
+// Windows' TorrServer has its own GStreamer: nothing is left to do for it,
+// and seedpipe finds the download when it is chosen again.
+func TestTheWindowsDownloadIsDoneWhenTorrServerIsChosenMeanwhile(t *testing.T) {
+	e := gstEngines{kind: func() string { return config.EngineTorrServer }, torrServer: ownGStreamer}
+	if err := e.use(t.Context(), "/gst"); err != nil || !e.running(t.Context()) {
+		t.Errorf("the install fails although GStreamer is there: %v", err)
 	}
 }
 

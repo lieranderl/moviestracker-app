@@ -88,6 +88,8 @@ type Installer struct {
 	mu     sync.Mutex
 	phase  Phase
 	errMsg string
+	// running is closed when the last install started has ended.
+	running chan struct{}
 }
 
 // New makes an installer for the macOS app's script, which installs into
@@ -138,23 +140,25 @@ func WithRetry(every, stall time.Duration) Option {
 	}
 }
 
-// Close stops an install in progress.
-func (i *Installer) Close() { i.cancel() }
+// Close stops an install in progress and waits a few seconds for it to
+// clean up.
+func (i *Installer) Close() {
+	i.cancel()
+	i.mu.Lock()
+	running := i.running
+	i.mu.Unlock()
+	if running == nil {
+		return
+	}
+	select {
+	case <-running:
+	case <-time.After(5 * time.Second):
+	}
+}
 
 // InstalledIn returns the GStreamer folder under root, newest version first.
 func InstalledIn(root string) (string, bool) {
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return "", false
-	}
-	var names []string
-	for _, e := range entries {
-		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
-			names = append(names, e.Name())
-		}
-	}
-	slices.SortFunc(names, func(a, b string) int { return slices.Compare(versionOf(b), versionOf(a)) })
-	for _, name := range names {
+	for _, name := range versionsIn(root) {
 		dir := filepath.Join(root, name)
 		for _, library := range []string{filepath.Join("lib", "libgstreamer-1.0.0.dylib"), windowsLibrary} {
 			if _, err := os.Stat(filepath.Join(dir, library)); err == nil {
@@ -163,6 +167,19 @@ func InstalledIn(root string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// versionsIn lists the version folders in root, newest first.
+func versionsIn(root string) []string {
+	entries, _ := os.ReadDir(root)
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+			names = append(names, e.Name())
+		}
+	}
+	slices.SortFunc(names, func(a, b string) int { return slices.Compare(versionOf(b), versionOf(a)) })
+	return names
 }
 
 // IsWindows reports whether dir, an installed GStreamer, is one for Windows.
@@ -201,12 +218,16 @@ func (i *Installer) Status() Status {
 func (i *Installer) Start() bool {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if (Status{Phase: i.phase}).Running() {
+	if (Status{Phase: i.phase}).Running() || i.ctx.Err() != nil {
 		return false
 	}
 	i.src.begin()
 	i.phase, i.errMsg = Downloading, ""
-	go i.run()
+	i.running = make(chan struct{})
+	go func(ended chan struct{}) {
+		defer close(ended)
+		i.run()
+	}(i.running)
 	return true
 }
 
