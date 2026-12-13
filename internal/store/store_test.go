@@ -3,7 +3,9 @@ package store_test
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -225,6 +227,20 @@ func TestATorrServerNeedsAnHTTPAddress(t *testing.T) {
 	})
 }
 
+// A name is as long as its form field takes, in any alphabet.
+func TestAServerNameMayBe80Letters(t *testing.T) {
+	eachStore(t, func(t *testing.T, s store.Store, uid string, _ *time.Time) {
+		ctx := context.Background()
+		if _, err := s.SaveTorrServer(ctx, uid, store.TorrServer{Name: strings.Repeat("я", 80), URL: "http://nas"}); err != nil {
+			t.Errorf("a name of 80 Cyrillic letters is refused: %v", err)
+		}
+		_, err := s.SaveTorrServer(ctx, uid, store.TorrServer{Name: strings.Repeat("я", 81), URL: "http://nas"})
+		if !errors.Is(err, store.ErrInvalidTorrServer) {
+			t.Errorf("a name of 81 letters = %v, want ErrInvalidTorrServer", err)
+		}
+	})
+}
+
 func TestATorrentServerKeepsWhichEngineItIs(t *testing.T) {
 	eachStore(t, func(t *testing.T, s store.Store, uid string, clock *time.Time) {
 		ctx := context.Background()
@@ -237,7 +253,7 @@ func TestATorrentServerKeepsWhichEngineItIs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		pipe.Name = "seedpipe NAS"
+		pipe.Name, pipe.URL = "seedpipe NAS", "https://nas.example:7374"
 		if _, err := s.SaveTorrServer(ctx, uid, pipe); err != nil {
 			t.Fatal(err)
 		}
@@ -245,7 +261,7 @@ func TestATorrentServerKeepsWhichEngineItIs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(list) != 2 || list[0].ID != home.ID || list[0].Engine != "" || list[1].Engine != store.EngineSeedpipe || list[1].Name != "seedpipe NAS" {
+		if len(list) != 2 || list[0].ID != home.ID || list[0].Engine != "" || list[1].Engine != store.EngineSeedpipe || list[1].Name != "seedpipe NAS" || list[1].URL != "https://nas.example:7374" {
 			t.Fatalf("TorrServers() = %+v, want TorrServer Home, then seedpipe NAS", list)
 		}
 		if _, err := s.SaveTorrServer(ctx, uid, store.TorrServer{Name: "x", URL: "http://localhost:1", Engine: "qbittorrent"}); err == nil {

@@ -95,7 +95,7 @@ func TestOpeningTheAddTorrServerFormScrollsToIt(t *testing.T) {
 	if form == "" {
 		t.Fatal("no add TorrServer form")
 	}
-	if !strings.Contains(form, `data-effect="$tsAddOpen && el.scrollIntoView({behavior: 'smooth', block: 'center'})"`) {
+	if !strings.Contains(form, `data-effect="$tsAddOpen && ($_tsEditID, el.scrollIntoView({behavior: 'smooth', block: 'center'}))"`) {
 		t.Errorf("opening the add TorrServer form does not scroll to it: %s", form)
 	}
 }

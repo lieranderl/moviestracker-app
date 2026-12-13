@@ -830,3 +830,49 @@ test("a seedpipe file played as HLS hands the player a conversion of the chosen 
   expect(started.stream).toBe(`${seedpipeServer}/hls/s1/1/x/index.m3u8`);
   expect(calls.at(-1)).toEqual(["POST", `/api/v1/torrents/${seedpipeHash}/files/0/hls`, JSON.stringify({ start_ms: 30000, audio: "4" })]);
 });
+
+test("editing a TorrServer shows its username, and only whether a password is kept", () => {
+  client.tsSaveLogin(server, "ann", "s3cret");
+  expect(client.tsKept(server)).toEqual({ user: "ann", secret: true });
+  expect(client.tsKept("https://other.example")).toEqual({ user: "", secret: false });
+});
+
+test("an address changed in an edit keeps the password left empty", async () => {
+  client.tsSaveLogin(server, "ann", "s3cret");
+  client.tsEditLogin(server, "https://new.example", "", { user: "ann", pass: "" });
+  await client.tsCheck(new EventTarget(), "https://new.example");
+  expect(requests.mock.calls[0][1].headers.Authorization).toBe(`Basic ${btoa("ann:s3cret")}`);
+});
+
+test("an edit changes a TorrServer's password, and an emptied username forgets the login", () => {
+  client.tsSaveLogin(server, "ann", "old");
+  client.tsEditLogin(server, server, "", { user: " ann ", pass: "new" });
+  expect(JSON.parse(storage.get(`mt-ts-login:${server}`))).toEqual({ user: "ann", pass: "new" });
+  client.tsEditLogin(server, server, "", { user: "", pass: "" });
+  expect(storage.size).toBe(0);
+});
+
+test("another user's password is not kept for a new username", () => {
+  client.tsSaveLogin(server, "ann", "s3cret");
+  client.tsEditLogin(server, server, "", { user: "bob", pass: "" });
+  expect(JSON.parse(storage.get(`mt-ts-login:${server}`))).toEqual({ user: "bob", pass: "" });
+});
+
+test("an edit of a seedpipe changes its token, or keeps it when left empty", async () => {
+  client.tsSaveEngine(seedpipeServer, "seedpipe");
+  client.tsSaveToken(seedpipeServer, "old");
+  expect(client.tsKept(seedpipeServer)).toEqual({ user: "", secret: true });
+  client.tsEditLogin(seedpipeServer, "https://new.example", "seedpipe", { token: "" });
+  await client.tsCheck(new EventTarget(), "https://new.example");
+  expect(requests.mock.calls[0][1].headers.Authorization).toBe("Bearer old");
+  client.tsEditLogin(seedpipeServer, seedpipeServer, "seedpipe", { token: " new " });
+  expect(storage.get(`mt-sp-token:${seedpipeServer}`)).toBe("new");
+});
+
+test("a new server's login is kept as typed, not a forgotten one's at its address", () => {
+  client.tsSaveToken(seedpipeServer, "stale");
+  client.tsEditLogin("", seedpipeServer, "seedpipe", { token: "" });
+  expect(client.tsKept(seedpipeServer)).toEqual({ user: "", secret: false });
+  client.tsEditLogin("", server, "", { user: "ann", pass: "s3cret" });
+  expect(client.tsKept(server)).toEqual({ user: "ann", secret: true });
+});
