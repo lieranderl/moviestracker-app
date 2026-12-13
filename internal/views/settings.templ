@@ -139,7 +139,7 @@ templ settingInput(section string, f SettingField) {
 					<input id={ "setting-" + section + "-" + f.Key } type="checkbox" class="toggle toggle-primary mt-1.5" data-bind={ bind } disabled?={ f.ReadOnly != "" }/>
 				case "int":
 					<label class="input w-full max-w-xs">
-						<input id={ "setting-" + section + "-" + f.Key } type="number" class="grow font-mono" min={ fmt.Sprint(f.Min) } max={ fmt.Sprint(f.Max) } data-bind={ bind } disabled?={ f.ReadOnly != "" }/>
+						<input id={ "setting-" + section + "-" + f.Key } type="number" class="grow font-mono" required min={ fmt.Sprint(f.Min) } max={ fmt.Sprint(f.Max) } data-bind={ bind } disabled?={ f.ReadOnly != "" }/>
 						if f.Unit != "" {
 							<span class="text-xs text-base-content/70">{ tr(ctx, f.Unit) }</span>
 						}

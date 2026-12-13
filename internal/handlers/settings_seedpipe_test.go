@@ -129,8 +129,13 @@ func TestWithSeedpipeTheSettingsPagesShowSeedpipesSettings(t *testing.T) {
 			t.Errorf("/settings/%s shows TorrServer's settings", section)
 		}
 	}
-	if page := get(t, server, "/settings/streaming", true).Body.String(); !strings.Contains(page, "512") {
+	page := get(t, server, "/settings/streaming", true).Body.String()
+	if !strings.Contains(page, "512") {
 		t.Error("the saved cache size is not shown")
+	}
+	// The browser would post an emptied number as 0, which turns some off.
+	if fields := strings.Count(page, `type="number"`); fields != 3 || strings.Count(page, ` required min="`) != fields {
+		t.Error("a number can be left empty")
 	}
 	for _, section := range []string{"storage", "sharing", "https", "gstreamer", "apps", "nope"} {
 		if rec := get(t, server, "/settings/"+section, true); rec.Code != http.StatusNotFound {
