@@ -1,7 +1,8 @@
 # Installs the Windows installer on this machine as a user would, then checks
 # the whole life cycle: install, the tray app starting the server and
 # TorrServer (with its own GStreamer), first-run setup, upgrade in place,
-# quitting, uninstall (keeping settings), reinstall, and uninstall /PURGE.
+# quitting, seedpipe with the GStreamer Moviestracker downloads for it,
+# uninstall (keeping settings), reinstall, and uninstall /PURGE.
 #
 #   pwsh scripts/ci/windows-install-e2e.ps1 dist\Moviestracker-Setup-<version>-x64.exe
 #
@@ -17,15 +18,13 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Moviestracker'
 $data = Join-Path $env:LOCALAPPDATA 'Moviestracker'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 # TorrServer is the engine until one is chosen; seedpipe must never outlive a quit either.
-# seedpipe's HLS worker is installed beside it but loads a GStreamer the user
-# installs (the official MSVC runtime); the runner has none, so it is not run here.
 $programs = 'Moviestracker', 'moviestracker-server', 'torrserver'
 $everyProgram = $programs + 'seedpipe'
 
 function Step($text) { Write-Host "`n==> $text" }
 function Fail($text) {
   Write-Host "FAIL: $text"
-  foreach ($name in 'moviestracker.log', 'engine\engine.out', 'engine\torrserver.log') {
+  foreach ($name in 'moviestracker.log', 'engine\engine.out', 'engine\torrserver.log', 'seedpipe\seedpipe.out', 'seedpipe\seedpipe.log') {
     $log = Join-Path $data $name
     if (Test-Path $log) {
       Write-Host "--- $name"
@@ -104,7 +103,8 @@ Step 'First-run setup from this computer'
 if ((Location '/movies') -ne "$base/setup") { Fail 'a fresh install does not send visitors to setup' }
 $secret = -join ((1..32) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
 $body = @{ accepted = $true; username = 'ci'; password = $secret } | ConvertTo-Json -Compress
-$body | & curl.exe -fsS -X POST "$base/api/setup" -H 'Content-Type: application/json' -H 'Datastar-Request: true' --data-binary '@-' | Out-Null
+$jar = Join-Path ([IO.Path]::GetTempPath()) 'moviestracker-e2e-cookies.txt'
+$body | & curl.exe -fsS -c $jar -X POST "$base/api/setup" -H 'Content-Type: application/json' -H 'Datastar-Request: true' --data-binary '@-' | Out-Null
 if ((Location '/setup') -ne "$base/login") { Fail 'setup did not create the administrator' }
 
 Step 'Upgrade in place keeps the accounts'
@@ -123,13 +123,42 @@ Start-Process -FilePath (Join-Path $app 'Moviestracker.exe')
 Wait-Until 'Moviestracker answers' { Healthy }
 if (-not (Running 'torrserver')) { Fail 'TorrServer did not start again' }
 
-Step 'Uninstall keeps settings, removes the programs, TorrServer and its GStreamer'
+Step 'seedpipe converts MKV with the GStreamer Moviestracker downloads'
+function Post($path, $json) {
+  $json | & curl.exe -fsS -b $jar -X POST "$base$path" -H 'Content-Type: application/json' -H 'Datastar-Request: true' --data-binary '@-' | Out-Null
+  if ($LASTEXITCODE -ne 0) { Fail "POST $path failed" }
+}
+function SourcesPage { (& curl.exe -fsS -b $jar "$base/settings/sources") -join "`n" }
+Post '/api/settings/sources/seedpipe' '{"seedpipeMode":"managed"}'
+Wait-Until 'seedpipe runs' { Running 'seedpipe' }
+if (-not (SourcesPage).Contains('Install GStreamer (')) { Fail 'the Sources page does not offer GStreamer for seedpipe' }
+Post '/api/gstreamer/install' '{}'
+Wait-Until 'seedpipe runs with the downloaded GStreamer' {
+  $page = SourcesPage
+  if ($page.Contains('GStreamer was not installed')) { Fail "the install failed: $([regex]::Match($page, 'GStreamer was not installed</p>\s*<p>([^<]*)').Groups[1].Value)" }
+  $page.Contains('is ready: the torrent server runs with it')
+} 600
+$gstreamer = @(Get-ChildItem (Join-Path $data 'gstreamer') -Force)
+if ($gstreamer.Count -ne 1) { Fail "the install left $($gstreamer.Name -join ', ')" }
+Write-Host "GStreamer $($gstreamer[0].Name), $([math]::Round((Get-ChildItem $gstreamer[0].FullName -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB"
+# The check seedpipe starts with does not convert anything: do that here.
+$env:MT_TEST_HLS_WORKER = Join-Path $app 'seedpipe-hls-worker.exe'
+$env:MT_TEST_GSTREAMER = $gstreamer[0].FullName
+Push-Location (Join-Path $PSScriptRoot '..\..')
+$out = (& go test -count=1 -v -run '^TestTheRealHLSWorker' ./internal/seedpipe) -join "`n"
+$code = $LASTEXITCODE
+Pop-Location
+Write-Host $out
+if ($code -ne 0 -or -not $out.Contains('--- PASS: TestTheRealHLSWorker')) { Fail 'the HLS worker does not convert an MKV with the downloaded GStreamer' }
+
+Step 'Uninstall keeps settings, removes the programs, TorrServer and both GStreamers'
 Uninstall @()
 foreach ($name in $everyProgram) { if (Running $name) { Fail "$name still runs" } }
 if (Get-ItemProperty $runKey -Name Moviestracker -ErrorAction SilentlyContinue) { Fail 'start at sign-in is left behind' }
 if (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Moviestracker.lnk')) { Fail 'the Start menu shortcut is left behind' }
 if (Test-Path (Join-Path $data 'engine')) { Fail "TorrServer's data is left behind" }
 if (Get-ChildItem (Join-Path $env:LOCALAPPDATA 'TorrServer') -Filter 'gst-lib-*' -ErrorAction SilentlyContinue) { Fail "TorrServer's GStreamer is left behind" }
+if (Test-Path (Join-Path $data 'gstreamer')) { Fail 'the downloaded GStreamer is left behind' }
 if (-not (Test-Path (Join-Path $data 'moviestracker.json'))) { Fail 'the settings were not kept' }
 
 Step 'Reinstall picks the settings up again'
@@ -141,6 +170,7 @@ Uninstall @('/PURGE')
 if (Test-Path $data) { Fail "$data is left behind after /PURGE" }
 if (Healthy) { Fail 'something still answers on 8095' }
 
+Remove-Item $jar -ErrorAction SilentlyContinue
 Write-Host "`nThe Windows install, upgrade, quit, uninstall and purge all work."
 # The last check expects curl to fail; that is not the result of this script.
 exit 0
