@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Preferences are a user's settings.
@@ -365,14 +366,19 @@ type TorrServer struct {
 // TorrServer, as every server was before seedpipe.
 const EngineSeedpipe = "seedpipe"
 
+// ErrInvalidTorrServer is why a torrent server cannot be kept as given: its
+// address is not an http(s) URL, or it or its name is too long.
+var ErrInvalidTorrServer = errors.New("invalid torrent server")
+
 // checkTorrServer is t with its name and address tidied, or why it cannot
-// be kept: the address must be an http(s) URL with a host.
+// be kept (ErrInvalidTorrServer): the address must be an http(s) URL with a
+// host.
 func checkTorrServer(t TorrServer) (TorrServer, error) {
 	t.Name = strings.TrimSpace(t.Name)
 	t.URL = strings.TrimRight(strings.TrimSpace(t.URL), "/")
 	u, err := url.Parse(t.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
-		return t, fmt.Errorf("TorrServer address %q is not an http(s) URL", t.URL)
+		return t, fmt.Errorf("%w: address %q is not an http(s) URL", ErrInvalidTorrServer, t.URL)
 	}
 	if t.Name == "" {
 		t.Name = u.Host
@@ -382,10 +388,10 @@ func checkTorrServer(t TorrServer) (TorrServer, error) {
 		t.Engine = ""
 	case EngineSeedpipe:
 	default:
-		return t, fmt.Errorf("unknown torrent engine %q", t.Engine)
+		return t, fmt.Errorf("%w: unknown engine %q", ErrInvalidTorrServer, t.Engine)
 	}
-	if len(t.Name) > 80 || len(t.URL) > 300 {
-		return t, errors.New("TorrServer name or address is too long")
+	if utf8.RuneCountInString(t.Name) > 80 || len(t.URL) > 300 {
+		return t, fmt.Errorf("%w: name or address too long", ErrInvalidTorrServer)
 	}
 	return t, nil
 }

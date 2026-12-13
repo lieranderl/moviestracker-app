@@ -76,6 +76,30 @@ window.tsForgetLogin = (url) => {
   window.tsSaveEngine(url, "");
 };
 
+// tsKept is what this browser keeps to sign in to the server at url, for
+// the form that edits it: a TorrServer's username, and only whether a
+// password (or a seedpipe's token) is kept.
+window.tsKept = (url) => {
+  if (isSeedpipe(url)) return { user: "", secret: Boolean(seedpipe.readToken(url)) };
+  const login = readLogin(url);
+  return { user: login?.user || "", secret: Boolean(login?.pass) };
+};
+
+// tsEditLogin keeps the login (or token) typed for the server saved at to,
+// which was at url (empty: a new one). An empty token keeps the one it had,
+// as does an empty password while the username is the same; an empty username
+// forgets the login. The login at url stays (see tsForgetLogin).
+window.tsEditLogin = (url, to, engine, { user = "", pass = "", token = "" }) => {
+  window.tsSaveEngine(to, engine);
+  if (engine === "seedpipe") {
+    seedpipe.saveToken(to, token.trim() || seedpipe.readToken(url));
+    return;
+  }
+  const kept = readLogin(url);
+  const name = user.trim();
+  window.tsSaveLogin(to, name, pass || (kept?.user === name ? kept.pass : ""));
+};
+
 // base64 encodes text as UTF-8, so logins beyond Latin-1 (Cyrillic) work;
 // btoa alone takes Latin-1 only.
 const base64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));

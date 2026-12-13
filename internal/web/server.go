@@ -136,6 +136,7 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("GET /torrserver", handlers.MovedTo("/torrents"))
 	mux.HandleFunc("GET /api/ts/selector", a.handleTorrServerSelector)
 	mux.HandleFunc("POST /api/torrservers", a.handleAddTorrServer)
+	mux.HandleFunc("PUT /api/torrservers/{id}", a.handleEditTorrServer)
 	mux.HandleFunc("DELETE /api/torrservers/{id}", a.handleRemoveTorrServer)
 	mux.HandleFunc("POST /api/ts/torrents", a.handleTorrents)
 	mux.HandleFunc("POST /api/ts/recent", a.handleRecentTorrents)

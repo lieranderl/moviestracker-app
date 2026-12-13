@@ -108,7 +108,7 @@ func TestAUserAddsASeedpipeAndTheBrowserLearnsItsEngine(t *testing.T) {
 		}
 	}
 	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
-	for _, want := range []string{"tsSaveEngines($_tsEngines)", `"http://localhost:8091":"seedpipe"`, "data-bind:ts-engine", "data-bind:_ts-token", "data-bind:_ts-user", "data-bind:_ts-pass", "tsSaveToken(", "/^ts(Name|Url|Engine)$/"} {
+	for _, want := range []string{"tsSaveEngines($_tsEngines)", `"http://localhost:8091":"seedpipe"`, "data-bind:ts-engine", "data-bind:_ts-token", "data-bind:_ts-user", "data-bind:_ts-pass", "tsEditLogin(", "/^ts(Name|Url|Engine|EditUrl)$/"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the servers page lacks %q", want)
 		}

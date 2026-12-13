@@ -16,7 +16,8 @@ const timeoutMs = 6000;
 // so a paused film still plays on.
 export const linkSeconds = 43200;
 
-const readToken = (url) => {
+// readToken is the token this browser keeps for the seedpipe at url, or "".
+export const readToken = (url) => {
   try {
     return localStorage.getItem(tokenKey(url)) || "";
   } catch {
