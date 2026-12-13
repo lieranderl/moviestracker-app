@@ -170,3 +170,54 @@ func TestTheGStreamerCardSaysSeedpipeConvertsOnceItsHLSIsOn(t *testing.T) {
 		t.Errorf("with seedpipe's HLS on, the card should say MKV files play, not offer the download:\n%s", page)
 	}
 }
+
+// withWindowsGStreamerDownload gives the server the Windows app's GStreamer
+// installer, whose download does not end before the test does.
+func withWindowsGStreamerDownload(t *testing.T) localOption {
+	t.Helper()
+	over := make(chan struct{})
+	pypi := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { <-over }))
+	inst := gstinstall.NewFromPackages(gstinstall.Release{
+		Version:  "1.28.9",
+		Packages: []gstinstall.Package{{Name: "gstreamer_libs", URL: pypi.URL, Size: 100 << 20}},
+	}, filepath.Join(t.TempDir(), "gstreamer"), nil)
+	t.Cleanup(func() {
+		inst.Close()
+		close(over)
+		pypi.Close()
+		for inst.Status().Running() {
+			time.Sleep(time.Millisecond)
+		}
+	})
+	return func(c *handlers.Config) { c.GStreamer = inst }
+}
+
+func TestTheAdminInstallsGStreamerForSeedpipeOnWindows(t *testing.T) {
+	prepare, spOpt := withAppsSeedpipe(t, false)
+	l := newLocal(t, prepare, spOpt, withWindowsGStreamerDownload(t))
+	admin := l.admin(t)
+
+	page := l.do(t, httptest.NewRequest(http.MethodGet, "/settings/sources", nil), admin).Body.String()
+	if !strings.Contains(page, "Install GStreamer (100 MB)") || !strings.Contains(page, "From pypi.org, about 150 MB on disk") {
+		t.Fatalf("Sources page does not offer GStreamer, its size and where it comes from:\n%s", page)
+	}
+	rr := l.action(t, "/api/gstreamer/install", `{}`, admin)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "Downloading GStreamer 1.28.9") {
+		t.Fatalf("starting the install = %d:\n%s", rr.Code, rr.Body.String())
+	}
+}
+
+// Windows' TorrServer carries a GStreamer of its own.
+func TestGStreamerIsNotOfferedForTorrServerOnWindows(t *testing.T) {
+	engineOpt, _ := withEngine(t)
+	l := newLocal(t, withAdmin(t), engineOpt, withWindowsGStreamerDownload(t))
+	admin := l.admin(t)
+	l.action(t, "/api/settings/sources/torrserver", `{"torrserverMode":"managed"}`, admin)
+	page := l.do(t, httptest.NewRequest(http.MethodGet, "/settings/sources", nil), admin).Body.String()
+	if strings.Contains(page, "Install GStreamer") {
+		t.Error("GStreamer is offered for a TorrServer that has it")
+	}
+	if rr := l.action(t, "/api/gstreamer/install", `{}`, admin); rr.Code != http.StatusNotFound {
+		t.Errorf("installing it for TorrServer = %d, want 404", rr.Code)
+	}
+}

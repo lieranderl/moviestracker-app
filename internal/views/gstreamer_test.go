@@ -14,8 +14,9 @@ func gstCard(t *testing.T, v views.GStreamerSetup, compact bool) string {
 }
 
 func TestGStreamerCanBeInstalledFromThePageWithItsSize(t *testing.T) {
-	out := gstCard(t, views.GStreamerSetup{Can: true, Admin: true, Pinned: "1.28.7", Size: "154 MB"}, false)
+	out := gstCard(t, views.GStreamerSetup{Can: true, Admin: true, Pinned: "1.28.7", Size: "154 MB", From: "pypi.org", Disk: "150 MB"}, false)
 	for _, want := range []string{
+		"From pypi.org, about 150 MB on disk",
 		`id="gst-setup"`, "Install GStreamer (154 MB)", `@post('/api/gstreamer/install`,
 		"MKV", "VLC", // why it helps, and what works without it
 	} {

@@ -243,6 +243,28 @@ func TestADownloadedGStreamerGoesToTheEngineInUse(t *testing.T) {
 	}
 }
 
+// The Windows app's download holds only what seedpipe needs, and its
+// TorrServer carries a GStreamer of its own.
+func TestTorrServerGetsOnlyTheMacAppsDownloadedGStreamer(t *testing.T) {
+	root := t.TempDir()
+	if dir, ok := torrServerGStreamer(root); ok {
+		t.Errorf("nothing was downloaded, yet TorrServer gets %s", dir)
+	}
+	for _, f := range []string{"1.28.7/lib/libgstreamer-1.0.0.dylib", "1.28.9/bin/gstreamer-1.0-0.dll"} {
+		f = filepath.Join(root, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(f), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		dir, ok := torrServerGStreamer(root)
+		if mac := filepath.Ext(f) == ".dylib"; ok != mac || mac && filepath.Base(dir) != "1.28.7" {
+			t.Errorf("with %s downloaded, TorrServer gets %q", f, dir)
+		}
+	}
+}
+
 func TestADownloadedGStreamerForAnEngineMoviestrackerDoesNotRunFails(t *testing.T) {
 	e := gstEngines{kind: func() string { return config.EngineSeedpipe }}
 	if err := e.use(t.Context(), "/gst"); err == nil {

@@ -3,8 +3,8 @@ package views
 import "fmt"
 
 // GStreamerSetup is what the GStreamer card shows. Moviestracker can
-// download GStreamer only when it runs the torrent server (TorrServer or
-// seedpipe) itself in the macOS app.
+// download GStreamer only when it runs the torrent server itself: TorrServer
+// or seedpipe in the macOS app, seedpipe in the Windows app.
 type GStreamerSetup struct {
 	Can      bool   // this server can download GStreamer
 	Admin    bool   // the viewer may start it
@@ -12,6 +12,8 @@ type GStreamerSetup struct {
 	Percent  int    // of the download
 	Progress string // "87 MB of 154 MB"
 	Size     string // the download's size
+	From     string // the site it comes from
+	Disk     string // the space it takes once installed
 	Error    string // why the last install failed
 	// Installed is the GStreamer Moviestracker downloaded, Pinned the one
 	// this version installs.
@@ -203,7 +205,7 @@ templ gstButton(v GStreamerSetup, compact bool, icon, label string) {
 				@Icon(icon, "size-4")
 				{ label }
 			</button>
-			<span class="text-xs text-base-content/70">{ tr(ctx, "From gstreamer.freedesktop.org, about 350 MB on disk. No admin password.") }</span>
+			<span class="text-xs text-base-content/70">{ trf(ctx, "From %s, about %s on disk. No admin password.", v.From, v.Disk) }</span>
 		</div>
 	} else {
 		<p class="text-sm text-base-content/70">{ tr(ctx, "Ask an administrator to install it.") }</p>
