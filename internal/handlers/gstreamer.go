@@ -44,7 +44,7 @@ func (s *Server) gstWorking(info torrents.Info, st gstinstall.Status) (bool, str
 func (s *Server) gstSetup(user *auth.User, st gstinstall.Status, info torrents.Info) views.GStreamerSetup {
 	working, version := s.gstWorking(info, st)
 	v := views.GStreamerSetup{
-		Can: s.gstCan(), Admin: user != nil && user.IsAdmin(),
+		Can: s.gstCan(), Follow: s.gst != nil, Admin: user != nil && user.IsAdmin(),
 		Phase: string(st.Phase), Error: st.Error, Installed: st.Installed, Pinned: st.Pinned,
 		Size: size(st.Total), From: st.From, Disk: size(st.Disk), Working: working, Version: version,
 	}

@@ -464,3 +464,13 @@ func TestThePinnedWindowsReleaseIsGStreamersOwnPackages(t *testing.T) {
 		}
 	}
 }
+
+func TestAnInstallThatNoTorrentServerNeedsAnyMoreEndsQuietly(t *testing.T) {
+	s := servePackages(t, windowsFiles())
+	inst := gstinstall.NewFromPackages(s.release, filepath.Join(t.TempDir(), "gstreamer"),
+		func(context.Context, string) error { return gstinstall.ErrNoEngine })
+	defer inst.Close()
+	if st := finish(t, inst); st.Phase != gstinstall.Idle || st.Error != "" || st.Installed != "1.28.9" {
+		t.Errorf("after switching to an engine without GStreamer = %+v", st)
+	}
+}

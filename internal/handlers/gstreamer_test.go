@@ -232,12 +232,14 @@ func TestChoosingSeedpipeBringsUpTheGStreamerOfferOnTheOpenPage(t *testing.T) {
 	}, spOpt, withWindowsGStreamerDownload(t))
 	admin := l.admin(t)
 
-	page := l.do(t, httptest.NewRequest(http.MethodGet, "/settings/sources", nil), admin).Body.String()
-	if strings.Contains(page, "Install GStreamer (") {
-		t.Fatal("GStreamer is offered before seedpipe is chosen")
-	}
-	if !strings.Contains(page, `id="gst-setup"`) || !strings.Contains(page, `/api/gstreamer`) {
-		t.Fatal("the page has no place for the offer, nor follows it")
+	for _, path := range []string{"/settings/sources", "/torrents"} {
+		page := l.do(t, httptest.NewRequest(http.MethodGet, path, nil), admin).Body.String()
+		if strings.Contains(page, "Install GStreamer (") {
+			t.Errorf("%s offers GStreamer before seedpipe is chosen", path)
+		}
+		if !strings.Contains(page, `id="gst-setup"`) || !strings.Contains(page, `/api/gstreamer`) {
+			t.Errorf("%s has no place for the offer, nor follows it", path)
+		}
 	}
 }
 

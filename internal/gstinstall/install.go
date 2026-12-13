@@ -169,6 +169,11 @@ func InstalledIn(root string) (string, bool) {
 	return "", false
 }
 
+// ErrNoEngine is what use returns when the torrent server was changed during
+// the install to one that takes no GStreamer. Nothing failed, and there is
+// nothing to announce: the download waits for a torrent server that uses it.
+var ErrNoEngine = errors.New("no torrent server to restart with GStreamer")
+
 // versionsIn lists the version folders in root, newest first.
 func versionsIn(root string) []string {
 	entries, _ := os.ReadDir(root)
@@ -256,18 +261,21 @@ func (i *Installer) run() {
 			if err == nil {
 				err = i.waitForEngine()
 			}
-			if err == nil {
+			if err == nil || errors.Is(err, ErrNoEngine) {
 				i.src.tidy()
 			}
 		}
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrNoEngine):
+		i.phase = Idle
+	case err != nil:
 		i.phase, i.errMsg = Failed, err.Error()
-		return
+	default:
+		i.phase = Done
 	}
-	i.phase = Done
 }
 
 func (i *Installer) setPhase(p Phase) {
