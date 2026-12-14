@@ -1,0 +1,100 @@
+package store
+
+import (
+	"fmt"
+	"maps"
+	"strings"
+)
+
+// Locate says where an engine keeps the file another engine knew as file:
+// its number and path there; false when it has no such file.
+type Locate func(file string) (index int, path string, ok bool)
+
+// renumbered is kept, one account's records by progressID, with those of the
+// torrent hash moved to where locate finds their files. It goes by the file,
+// not the number, so doing it again changes nothing. Where two records meet
+// on one file, better keeps a rather than b. It is false when nothing moved.
+func renumbered[T any](kept map[string]T, hash string, locate Locate, file func(T) string, move func(T, int, string) T, better func(a, b T) bool) (map[string]T, bool) {
+	out, moved := maps.Clone(kept), map[string]T{}
+	changed := false
+	for id, r := range kept {
+		if !strings.HasPrefix(id, strings.ToLower(hash)+"-") {
+			continue
+		}
+		index, path, ok := locate(file(r))
+		if !ok {
+			continue
+		}
+		to, err := progressID(hash, index)
+		if err != nil {
+			continue
+		}
+		delete(out, id)
+		changed = changed || to != id || path != file(r)
+		if other, taken := moved[to]; !taken || better(r, other) {
+			moved[to] = r
+		}
+	}
+	for id, r := range moved {
+		index, path, _ := locate(file(r))
+		out[id] = move(r, index, path)
+	}
+	return out, changed
+}
+
+// Renumber moves what every account watched of the torrent hash to the file
+// numbers of another engine, keeping when it was watched. Files locate does
+// not know stay as they are.
+func (f *ProgressFile) Renumber(hash string, locate Locate) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	users, changed := renumberedUsers(f.users, hash, locate,
+		func(p Progress) string { return p.File },
+		func(p Progress, index int, path string) Progress { p.Index, p.File = index, path; return p },
+		func(a, b Progress) bool { return a.UpdatedAt.After(b.UpdatedAt) })
+	if !changed {
+		return nil
+	}
+	if err := writeJSONFile(f.path, users); err != nil {
+		return fmt.Errorf("renumber progress: %w", err)
+	}
+	f.users = users
+	return nil
+}
+
+// Renumber moves every account's confirmed episodes of the torrent hash to
+// the file numbers of another engine. Files locate does not know stay as
+// they are.
+func (f *EpisodeMappingFile) Renumber(hash string, locate Locate) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	users, changed := renumberedUsers(f.users, hash, locate,
+		func(m EpisodeMapping) string { return m.File },
+		func(m EpisodeMapping, index int, path string) EpisodeMapping {
+			m.Index, m.File = index, path
+			return m
+		},
+		// The one confirmed in the new engine is the later one.
+		func(a, _ EpisodeMapping) bool {
+			index, path, _ := locate(a.File)
+			return a.Index == index && a.File == path
+		})
+	if !changed {
+		return nil
+	}
+	if err := writeJSONFile(f.path, users); err != nil {
+		return fmt.Errorf("renumber episode mappings: %w", err)
+	}
+	f.users = users
+	return nil
+}
+
+func renumberedUsers[T any](users map[string]map[string]T, hash string, locate Locate, file func(T) string, move func(T, int, string) T, better func(a, b T) bool) (map[string]map[string]T, bool) {
+	out, changed := maps.Clone(users), false
+	for uid, kept := range users {
+		if next, moved := renumbered(kept, hash, locate, file, move, better); moved {
+			out[uid], changed = next, true
+		}
+	}
+	return out, changed
+}
