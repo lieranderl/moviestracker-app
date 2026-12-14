@@ -162,10 +162,11 @@ func (p *pages) walk(id uint64, only []byte, seen map[uint64]bool, visit func(fl
 
 // page reads the page id with the pages it continues on.
 func (p *pages) page(id uint64) ([]byte, error) {
-	if id >= uint64(p.size/p.pageSize) {
+	n := int64(id) // #nosec G115 -- a number too large turns negative, and is refused
+	if n < 0 || n >= p.size/p.pageSize {
 		return nil, errDamaged
 	}
-	at := int64(id) * p.pageSize
+	at := n * p.pageSize
 	header := make([]byte, headerSize)
 	if _, err := p.file.ReadAt(header, at); err != nil {
 		return nil, err

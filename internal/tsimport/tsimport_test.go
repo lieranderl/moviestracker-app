@@ -548,7 +548,7 @@ func TestADatabaseDamagedAnywhereIsNotFatal(t *testing.T) {
 			for _, word := range []string{"\xff\xff\xff\xff", "\xff\xff\x00\x00", "\x02\x00\x00\x00"} {
 				data := bytes.Clone(whole)
 				copy(data[page+at:], word)
-				if err := os.WriteFile(dbPath(dir), data, 0o600); err != nil {
+				if err := os.WriteFile(dbPath(dir), data, 0o600); err != nil { // #nosec G703 -- a file in the test's own folder
 					t.Fatal(err)
 				}
 				_ = os.Remove(filepath.Join(dir, "imported.json"))
