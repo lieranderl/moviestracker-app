@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -93,6 +94,7 @@ type fakeSeedpipe struct {
 	reply   func(fields map[string]string) (status int, problem string)
 	files   string // each torrent's files
 	missing string // a torrent it does not hold
+	name    string // each torrent's name
 }
 
 func newSeedpipe(t *testing.T) *fakeSeedpipe {
@@ -129,7 +131,7 @@ func newSeedpipe(t *testing.T) *fakeSeedpipe {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"type":"urn:seedpipe:problem:torrent-not-found"}`)
 		default:
-			_ = json.NewEncoder(w).Encode(map[string]any{"info_hash": filepath.Base(r.URL.Path), "file_count": strings.Count(f.files, `"index"`)})
+			_ = json.NewEncoder(w).Encode(map[string]any{"info_hash": filepath.Base(r.URL.Path), "name": f.name, "file_count": strings.Count(f.files, `"index"`)})
 		}
 	}))
 	t.Cleanup(f.Close)
@@ -347,11 +349,12 @@ func TestSavedPositionsFollowTheirFiles(t *testing.T) {
 	show := torrent("My Show", 100)
 	dir := torrServer(t, show)
 	f := newSeedpipe(t)
+	f.name = "My Show"
 	f.files = `[{"index":0,"path":["Season 1","Show.E10.mkv"]},{"index":1,"path":["Season 1","Show.E2.mkv"]},{"index":2,"path":["Extras","a.txt"]},{"index":3,"path":["Season 1","Show.E1.mkv"]}]`
 	got := map[string]string{}
 	importInto(t, dir, f, func(hash string, locate store.Locate) error {
 		for _, file := range []string{"My Show/Extras/a.txt", "My Show/Season 1/Show.E1.mkv", "My Show/Season 1/Show.E2.mkv", "My Show/Season 1/Show.E10.mkv", "Season 1/Show.E2.mkv", "My Show/gone.mkv"} {
-			n, path, ok := locate(file)
+			n, path, ok := locate(9, file)
 			got[file] = fmt.Sprint(n, " ", path, " ", ok)
 		}
 		if hash != show.InfoHash {
@@ -386,7 +389,7 @@ func TestPositionsSavedBackInTorrServerFollowTheirFilesTheNextTime(t *testing.T)
 	log := importInto(t, dir, f, func(hash string, locate store.Locate) error {
 		mu.Lock()
 		defer mu.Unlock()
-		if n, _, ok := locate("Film/film.mkv"); n == 1 && ok {
+		if n, _, ok := locate(1, "Film/film.mkv"); n == 1 && ok {
 			moved = append(moved, hash)
 		}
 		return nil
@@ -402,9 +405,10 @@ func TestPositionsSavedBackInTorrServerFollowTheirFilesTheNextTime(t *testing.T)
 func TestPositionsAreFoundWhenATorrentsNameHoldsASlash(t *testing.T) {
 	dir := torrServer(t, torrent("AC/DC - Live", 100))
 	f := newSeedpipe(t)
+	f.name = "AC/DC - Live"
 	f.files = `[{"index":0,"path":["CD1","02.mkv"]},{"index":1,"path":["CD1","01.mkv"]}]`
 	importInto(t, dir, f, func(_ string, locate store.Locate) error {
-		if n, path, ok := locate("AC/DC - Live/CD1/01.mkv"); n != 2 || path != "CD1/01.mkv" || !ok {
+		if n, path, ok := locate(1, "AC/DC - Live/CD1/01.mkv"); n != 2 || path != "CD1/01.mkv" || !ok {
 			t.Errorf("the file is at %d %s %v", n, path, ok)
 		}
 		return nil
@@ -451,4 +455,53 @@ func TestWhatSeedpipeAnswersStaysOnOneLogLine(t *testing.T) {
 	if !strings.Contains(log, "broken%0D%0Alevel=ERROR") {
 		t.Errorf("the line break is not encoded; the log says %s", log)
 	}
+}
+
+// A folder named like its torrent, with the same file in both: TorrServer's
+// path of one file is seedpipe's path of the other.
+func TestTwoFilesAreNotTakenForOneWhenAFolderIsNamedLikeTheTorrent(t *testing.T) {
+	type at struct {
+		number int
+		file   string
+	}
+	for name, test := range map[string]struct {
+		files       string
+		first, next map[at]string // when it comes over, and at a later start
+	}{
+		"numbered differently": {
+			files: `[{"index":0,"path":["Show","e.mkv"]},{"index":1,"path":["e.mkv"]},{"index":2,"path":["a.txt"]}]`,
+			first: map[at]string{{1, "Show/Show/e.mkv"}: "1 Show/e.mkv true", {3, "Show/e.mkv"}: "2 e.mkv true"},
+			next:  map[at]string{{1, "Show/e.mkv"}: "1 Show/e.mkv true", {2, "e.mkv"}: "2 e.mkv true", {3, "Show/e.mkv"}: "2 e.mkv true"},
+		},
+		"numbered alike": {
+			files: `[{"index":0,"path":["e.mkv"]},{"index":1,"path":["Show","e.mkv"]}]`,
+			first: map[at]string{{1, "Show/Show/e.mkv"}: "2 Show/e.mkv true", {2, "Show/e.mkv"}: "1 e.mkv true"},
+			next:  map[at]string{{2, "Show/e.mkv"}: "2 Show/e.mkv true", {1, "e.mkv"}: "1 e.mkv true"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := torrServer(t, torrent("Show", 100))
+			for _, want := range []map[at]string{test.first, test.next} {
+				f := newSeedpipe(t)
+				f.name, f.files = "Show", test.files
+				var asked atomic.Bool
+				importInto(t, dir, f, func(_ string, locate store.Locate) error {
+					defer asked.Store(true)
+					for r, place := range want {
+						n, path, ok := locate(r.number, r.file)
+						if got := fmt.Sprint(n, " ", path, " ", ok); got != place {
+							t.Errorf("%d %s is at %s, want %s", r.number, r.file, got, place)
+						}
+					}
+					return nil
+				}, func(string) bool { return asked.Load() && recorded(dir) })
+			}
+		})
+	}
+}
+
+// recorded says the import noted what came over.
+func recorded(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "imported.json"))
+	return err == nil
 }

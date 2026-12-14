@@ -29,7 +29,7 @@ func TestWhatAccountsKeepOfAFileFollowsItToAnotherEngine(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if err := l.server.RenumberFiles(hash, func(file string) (int, string, bool) { return 4, "E1.mkv", file == "My Show/E1.mkv" }); err != nil {
+	if err := l.server.RenumberFiles(hash, func(_ int, file string) (int, string, bool) { return 4, "E1.mkv", file == "My Show/E1.mkv" }); err != nil {
 		t.Fatal(err)
 	}
 	progress, err := store.OpenProgressFile(filepath.Join(dir, "progress.json"))

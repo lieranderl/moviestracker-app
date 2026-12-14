@@ -12,7 +12,7 @@ const renumbered = "f7fc7856a1fedeeb2aaccbf675a794569738d3fe"
 
 // asInSeedpipe places the files of a torrent the way seedpipe lists them:
 // TorrServer had them as "My Show/E1.mkv" 1 and "My Show/E2.mkv" 2.
-func asInSeedpipe(file string) (int, string, bool) {
+func asInSeedpipe(_ int, file string) (int, string, bool) {
 	switch file {
 	case "My Show/E1.mkv", "E1.mkv":
 		return 2, "E1.mkv", true

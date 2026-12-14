@@ -6,37 +6,39 @@ import (
 	"strings"
 )
 
-// Locate says where an engine keeps the file another engine knew as file:
-// its number and path there; false when it has no such file.
-type Locate func(file string) (index int, path string, ok bool)
+// Locate says where an engine keeps the file that was saved as number and
+// file, by it or by another engine: its number and path there; false when it
+// has no such file.
+type Locate func(number int, file string) (index int, path string, ok bool)
 
 // renumbered is kept, one account's records by progressID, with those of the
-// torrent hash moved to where locate finds their files. It goes by the file,
-// not the number, so doing it again changes nothing. Where two records meet
-// on one file, better keeps a rather than b. It is false when nothing moved.
-func renumbered[T any](kept map[string]T, hash string, locate Locate, file func(T) string, move func(T, int, string) T, better func(a, b T) bool) (map[string]T, bool) {
+// torrent hash moved to where locate finds their files. saved is what a record
+// says of its file. Where two records meet on one file, better keeps a rather
+// than b. It is false when nothing moved.
+func renumbered[T any](kept map[string]T, hash string, locate Locate, saved func(T) (int, string), move func(T, int, string) T, better func(a, b T) bool) (map[string]T, bool) {
 	out, moved := maps.Clone(kept), map[string]T{}
 	changed := false
 	for id, r := range kept {
 		if !strings.HasPrefix(id, strings.ToLower(hash)+"-") {
 			continue
 		}
-		index, path, ok := locate(file(r))
+		index, path, ok := locate(saved(r))
 		if !ok {
 			continue
 		}
+		_, was := saved(r)
 		to, err := progressID(hash, index)
 		if err != nil {
 			continue
 		}
 		delete(out, id)
-		changed = changed || to != id || path != file(r)
+		changed = changed || to != id || path != was
 		if other, taken := moved[to]; !taken || better(r, other) {
 			moved[to] = r
 		}
 	}
 	for id, r := range moved {
-		index, path, _ := locate(file(r))
+		index, path, _ := locate(saved(r))
 		out[id] = move(r, index, path)
 	}
 	return out, changed
@@ -49,7 +51,7 @@ func (f *ProgressFile) Renumber(hash string, locate Locate) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	users, changed := renumberedUsers(f.users, hash, locate,
-		func(p Progress) string { return p.File },
+		func(p Progress) (int, string) { return p.Index, p.File },
 		func(p Progress, index int, path string) Progress { p.Index, p.File = index, path; return p },
 		func(a, b Progress) bool { return a.UpdatedAt.After(b.UpdatedAt) })
 	if !changed {
@@ -69,7 +71,7 @@ func (f *EpisodeMappingFile) Renumber(hash string, locate Locate) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	users, changed := renumberedUsers(f.users, hash, locate,
-		func(m EpisodeMapping) string { return m.File },
+		func(m EpisodeMapping) (int, string) { return m.Index, m.File },
 		func(m EpisodeMapping, index int, path string) EpisodeMapping {
 			m.Index, m.File = index, path
 			return m
@@ -77,7 +79,7 @@ func (f *EpisodeMappingFile) Renumber(hash string, locate Locate) error {
 		// Numbers are moved each time the new engine starts, so the one not
 		// moved yet was confirmed since, in the other engine.
 		func(a, _ EpisodeMapping) bool {
-			index, path, _ := locate(a.File)
+			index, path, _ := locate(a.Index, a.File)
 			return a.Index != index || a.File != path
 		})
 	if !changed {
@@ -90,10 +92,10 @@ func (f *EpisodeMappingFile) Renumber(hash string, locate Locate) error {
 	return nil
 }
 
-func renumberedUsers[T any](users map[string]map[string]T, hash string, locate Locate, file func(T) string, move func(T, int, string) T, better func(a, b T) bool) (map[string]map[string]T, bool) {
+func renumberedUsers[T any](users map[string]map[string]T, hash string, locate Locate, saved func(T) (int, string), move func(T, int, string) T, better func(a, b T) bool) (map[string]map[string]T, bool) {
 	out, changed := maps.Clone(users), false
 	for uid, kept := range users {
-		if next, moved := renumbered(kept, hash, locate, file, move, better); moved {
+		if next, moved := renumbered(kept, hash, locate, saved, move, better); moved {
 			out[uid], changed = next, true
 		}
 	}
