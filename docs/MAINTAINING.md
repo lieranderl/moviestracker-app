@@ -50,7 +50,7 @@ changing it (it updates what exists).
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml` | pull requests, pushes to `main`, called by releases | `make ci` split into parallel jobs (`make lint-linux`: generated files and lint; `make test-only`: race tests and the TorrServer API contract; `make security lint-windows binary`); gitleaks over the whole history; macOS tests and a real DMG build; Windows tests, a real installer build, and its install, upgrade, quit, uninstall and purge; the Docker image end to end with `compose.yaml` (`scripts/ci/docker-e2e.sh`: TorrServer and GStreamer, setup, persistence, shutdown, licences) on amd64 and on native arm64 runners, then Trivy over that image (fixable HIGH/CRITICAL fail: the Dockerfile's `base` stage's Debian packages, without GStreamer and its codec libraries, and the image's Go modules; TorrServer's are only reported in the job summary); zizmor over the workflows; **CI passed** when all of them are green. A pull request that changes only Markdown or `docs/` runs only the secret scan and zizmor. Each Go job restores its own module and build cache, saved only by pushes to `main` |
+| `ci.yml` | pull requests, pushes to `main`, called by releases | `make ci` split into parallel jobs (`make lint-linux`: generated files and lint; `make test-only`: race tests and the TorrServer API contract; `make security lint-windows binary`); gitleaks over the whole history; macOS tests and a real DMG build; Windows tests, a real installer build, and its install, upgrade, quit, uninstall and purge, with the GStreamer download and an MKV converted by seedpipe's HLS worker; the Docker image end to end with `compose.yaml` (`scripts/ci/docker-e2e.sh`: TorrServer and GStreamer, setup, persistence, shutdown, licences) on amd64 and on native arm64 runners, then Trivy over that image (fixable HIGH/CRITICAL fail: the Dockerfile's `base` stage's Debian packages, without GStreamer and its codec libraries, and the image's Go modules; TorrServer's are only reported in the job summary); zizmor over the workflows; **CI passed** when all of them are green. A pull request that changes only Markdown or `docs/` runs only the secret scan and zizmor. Each Go job restores its own module and build cache, saved only by pushes to `main` |
 | `pr.yml` | pull requests | Conventional Commit titles; dependency review (vulnerable or AGPL-incompatible dependencies); labels from the title |
 | `dependabot-merge.yml` | CI finishing on a Dependabot branch | Turns on auto-merge for minor and patch updates as the pins app (major ones and Docker digest updates wait for a person), reading the update types from Dependabot's commit message; it uses `workflow_run` because GitHub blocks `pull_request_target` on public repositories by default; a merge that `GITHUB_TOKEN` turned on would push to `main` without starting its CI or the web app's deploy. It runs nothing from the pull request |
 | `dependabot-assets.yml` | Dependabot's Bun and Go pull requests | Rebuilds the committed frontend assets or Templ-generated Go files from the pull request merged into `main` and uploads the ones that changed; Go uses the generator pinned in `go.mod`; it runs on `pull_request`, with a read-only token and no secrets |
@@ -314,8 +314,9 @@ directive signs the uninstaller too.
   (the Docker image too).
 - The Docker base images are pinned by tag and digest in the `Dockerfile`;
   GStreamer in the image is Debian 13's.
-- GStreamer for the Mac app is pinned in `macos/install-gstreamer.sh`; on
-  Windows it comes inside the pinned TorrServer.
+- GStreamer for the Mac app is pinned in `macos/install-gstreamer.sh`. On
+  Windows it comes inside the pinned TorrServer, and for seedpipe from the
+  GStreamer project's PyPI packages pinned in `internal/gstinstall/windows.lock`.
 - Inno Setup, which builds the Windows installer in CI, is pinned by version
   and SHA-256 in `scripts/ci/install-inno-setup.ps1`.
 - Frontend tools are pinned in `package.json` and `bun.lock`.
@@ -323,7 +324,8 @@ directive signs the uninstaller too.
 `pins.yml` opens a pull request every week one of them has a stable release
 at least a week old (`scripts/update-pins.sh`, which you can also run
 yourself: it takes the SHA-256 GitHub publishes for each TorrServer file and
-the `.sha256sum` beside GStreamer's installer, and skips GStreamer's odd,
+the `.sha256sum` beside GStreamer's installer and the one PyPI publishes for
+each Windows package (once all of them are uploaded), and skips GStreamer's odd,
 development minor versions). TorrServer follows its MatriX series, which
 has the `TorrServer-gst-*` builds; a newer release of another series (Silo)
 is only reported in the job's log, for a person to pin by hand. CI builds and tests the apps and the image with

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	playback "github.com/lieranderl/moviestracker-app/internal/streams"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
@@ -115,6 +116,9 @@ func (s *Server) handleStartHLS(w http.ResponseWriter, r *http.Request) {
 		writeHLSProblem(w, err)
 		return
 	}
+	play := s.playRequest(r, s.userFromRequest(r).Name)
+	play.Kind, play.Hash, play.File, play.Audio = playback.HLS, hash, index, body.Audio
+	s.hlsPlays.start(session.ID, play, time.Duration(body.StartMs)*time.Millisecond)
 	writeHLS(w, http.StatusAccepted, answerOf(session))
 }
 
@@ -129,6 +133,9 @@ func (s *Server) handleHLSStatus(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeHLSProblem(w, err)
 		return
+	}
+	if session.State == torrents.HLSReady {
+		s.hlsPlays.ready(session.ID, time.Duration(session.StartMs)*time.Millisecond)
 	}
 	writeHLS(w, http.StatusOK, answerOf(session))
 }
@@ -145,6 +152,7 @@ func (s *Server) handleCloseHLS(w http.ResponseWriter, r *http.Request) {
 		writeHLSProblem(w, err)
 		return
 	}
+	s.hlsPlays.end(r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -171,7 +179,8 @@ func (s *Server) handleHLSRate(w http.ResponseWriter, r *http.Request) {
 
 // proxyHLSMedia plays a conversion's signed media (path is the engine's
 // /hls/… path) through the app, as the engine serves it: segment names in
-// the manifest are relative, so nothing is rewritten.
+// the manifest are relative, so nothing is rewritten. The manifest is read as
+// it passes, for where in the film each segment is.
 func (s *Server) proxyHLSMedia(w http.ResponseWriter, r *http.Request, path string) {
 	engine, ok := s.hlsSessions()
 	if !ok {
@@ -183,7 +192,18 @@ func (s *Server) proxyHLSMedia(w http.ResponseWriter, r *http.Request, path stri
 		http.NotFound(w, r)
 		return
 	}
-	s.proxyRequest(w, r, req, strings.TrimPrefix(path, "/"), "", nil, nil)
+	id, file := hlsMediaFile(path)
+	play, known := s.hlsPlays.request(id, file)
+	if !known {
+		s.proxyRequest(w, r, req, strings.TrimPrefix(path, "/"), "", nil, nil)
+		return
+	}
+	if strings.HasSuffix(file, ".m3u8") {
+		// The manifest is read here: let the transport ask for gzip and undo
+		// it, instead of passing on a format only the browser knows.
+		req.Header.Del("Accept-Encoding")
+	}
+	s.proxyRequest(w, r, req, strings.TrimPrefix(path, "/"), "", play, s.hlsPlays.reader(id))
 }
 
 // sessionTracks lists the audio and subtitle tracks a session engine can

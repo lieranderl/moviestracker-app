@@ -1,16 +1,15 @@
-// Package gstinstall downloads GStreamer for the macOS app's torrent server: it
-// runs the app's install-gstreamer.sh in the background and reports its
-// progress, so a web page can show it.
+// Package gstinstall downloads GStreamer for the torrent server of the macOS
+// and Windows apps in the background and reports its progress, so a web page
+// can show it. On macOS it runs the app's install-gstreamer.sh; on Windows it
+// unpacks GStreamer's own packages.
 package gstinstall
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +36,8 @@ type Status struct {
 	Error             string // why the last install failed
 	Installed         string // the downloaded GStreamer's version, "" when none
 	Pinned            string // the version this Moviestracker installs
+	From              string // the site it comes from
+	Disk              int64  // the bytes it takes once installed, roughly
 }
 
 // UpdateAvailable reports an earlier download older than the pinned version.
@@ -49,10 +50,29 @@ func (s Status) Running() bool {
 	return s.Phase == Downloading || s.Phase == Installing || s.Phase == Starting
 }
 
-// Installer runs install-gstreamer.sh into root. It is safe for concurrent use.
+// source is where an install comes from: it puts a GStreamer into a folder
+// named after its version.
+type source interface {
+	// pinned is the version it installs and the size of its download.
+	pinned() (version string, size int64)
+	// from is the site it comes from, and roughly the space it takes.
+	from() (site string, disk int64)
+	// begin is called before each install.
+	begin()
+	install(ctx context.Context) error
+	// progress is where a running install is, and the bytes downloaded of
+	// total.
+	progress(total int64) (Phase, int64)
+	// tidy removes what an update left, once the torrent server runs with
+	// the new version.
+	tidy()
+}
+
+// Installer installs GStreamer into a folder. It is safe for concurrent use.
 type Installer struct {
-	script, root string
-	use          func(ctx context.Context, dir string) error
+	src  source
+	root string
+	use  func(ctx context.Context, dir string) error
 
 	check        func(ctx context.Context) bool // the torrent server runs with GStreamer
 	checkEvery   time.Duration
@@ -68,19 +88,37 @@ type Installer struct {
 	mu     sync.Mutex
 	phase  Phase
 	errMsg string
-	seen   bool // the download has appeared: once gone, it is unpacking
+	// running is closed when the last install started has ended.
+	running chan struct{}
 }
 
-// New makes an installer for script, which installs into root/<version>.
-// use, when not nil, is called with the new folder once an install is done:
-// it points the torrent server at it.
-func New(script, root string, use func(ctx context.Context, dir string) error, opts ...Option) *Installer {
+// New makes an installer for the macOS app's script, which installs into
+// root/<version>. use, when not nil, is called with the new folder once an
+// install is done: it points the torrent server at it.
+func New(scriptPath, root string, use func(ctx context.Context, dir string) error, opts ...Option) *Installer {
+	return newInstaller(&script{path: scriptPath, root: root}, root, use, opts)
+}
+
+// NewFromPackages makes an installer that unpacks the packages of rel, a
+// GStreamer for Windows, into root/<version>; use is as for New. It holds
+// only what seedpipe's HLS worker uses, so it is not for TorrServer.
+func NewFromPackages(rel Release, root string, use func(ctx context.Context, dir string) error, opts ...Option) *Installer {
+	return newInstaller(newPackages(rel, root), root, use, opts)
+}
+
+func newInstaller(src source, root string, use func(ctx context.Context, dir string) error, opts []Option) *Installer {
 	ctx, cancel := context.WithCancel(context.Background())
-	i := &Installer{script: script, root: root, use: use, ctx: ctx, cancel: cancel}
+	i := &Installer{src: src, root: root, use: use, ctx: ctx, cancel: cancel}
 	for _, opt := range opts {
 		opt(i)
 	}
 	return i
+}
+
+// ForTorrServer reports whether TorrServer can use this GStreamer too.
+func (i *Installer) ForTorrServer() bool {
+	_, ok := i.src.(*script)
+	return ok
 }
 
 // Option configures an Installer.
@@ -92,54 +130,91 @@ func WithCheck(check func(ctx context.Context) bool, every, timeout time.Duratio
 	return func(i *Installer) { i.check, i.checkEvery, i.checkTimeout = check, every, timeout }
 }
 
-// Close stops an install in progress.
-func (i *Installer) Close() { i.cancel() }
+// WithRetry sets how long an installer from packages waits between attempts,
+// and after how long a silent download is tried again.
+func WithRetry(every, stall time.Duration) Option {
+	return func(i *Installer) {
+		if p, ok := i.src.(*packages); ok {
+			p.retryEvery, p.stall = every, stall
+		}
+	}
+}
+
+// Close stops an install in progress and waits a few seconds for it to
+// clean up.
+func (i *Installer) Close() {
+	i.cancel()
+	i.mu.Lock()
+	running := i.running
+	i.mu.Unlock()
+	if running == nil {
+		return
+	}
+	select {
+	case <-running:
+	case <-time.After(5 * time.Second):
+	}
+}
 
 // InstalledIn returns the GStreamer folder under root, newest version first.
 func InstalledIn(root string) (string, bool) {
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return "", false
+	for _, name := range versionsIn(root) {
+		dir := filepath.Join(root, name)
+		for _, library := range []string{filepath.Join("lib", "libgstreamer-1.0.0.dylib"), windowsLibrary} {
+			if _, err := os.Stat(filepath.Join(dir, library)); err == nil {
+				return dir, true
+			}
+		}
 	}
+	return "", false
+}
+
+// ErrNoEngine is what use returns when the torrent server was changed during
+// the install to one that takes no GStreamer. Nothing failed, and there is
+// nothing to announce: the download waits for a torrent server that uses it.
+var ErrNoEngine = errors.New("no torrent server to restart with GStreamer")
+
+// versionsIn lists the version folders in root, newest first.
+func versionsIn(root string) []string {
+	entries, _ := os.ReadDir(root)
 	var names []string
 	for _, e := range entries {
 		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
 			names = append(names, e.Name())
 		}
 	}
-	sort.Sort(sort.Reverse(sort.StringSlice(names)))
-	for _, name := range names {
-		dir := filepath.Join(root, name)
-		if _, err := os.Stat(filepath.Join(dir, "lib", "libgstreamer-1.0.0.dylib")); err == nil {
-			return dir, true
-		}
+	slices.SortFunc(names, func(a, b string) int { return slices.Compare(versionOf(b), versionOf(a)) })
+	return names
+}
+
+// IsWindows reports whether dir, an installed GStreamer, is one for Windows.
+func IsWindows(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, windowsLibrary))
+	return err == nil
+}
+
+// versionOf splits "1.28.10" into its numbers, which sort as versions do.
+func versionOf(name string) []int {
+	var v []int
+	for part := range strings.SplitSeq(name, ".") {
+		n, _ := strconv.Atoi(part)
+		v = append(v, n)
 	}
-	return "", false
+	return v
 }
 
 // Status reports the install and what is installed.
 func (i *Installer) Status() Status {
-	i.pinnedOnce.Do(i.readPinned)
+	i.pinnedOnce.Do(func() { i.pinned, i.size = i.src.pinned() })
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	st := Status{Phase: i.phase, Error: i.errMsg, Pinned: i.pinned, Total: i.size}
+	st.From, st.Disk = i.src.from()
 	if dir, ok := InstalledIn(i.root); ok {
 		st.Installed = filepath.Base(dir)
 	}
 	if st.Phase == Downloading {
-		info, err := os.Stat(filepath.Join(i.root, ".download", "gstreamer.pkg"))
-		_, unpacking := os.Stat(filepath.Join(i.root, ".download", "x"))
-		switch {
-		case unpacking == nil:
-			st.Phase = Installing
-		case err != nil && !i.seen:
-			// Not started writing yet.
-		case err != nil || (st.Total > 0 && info.Size() >= st.Total):
-			st.Phase = Installing // the script removes the download once unpacked
-		default:
-			i.seen = true
-			st.Downloaded = info.Size()
-		}
+		st.Phase, st.Downloaded = i.src.progress(st.Total)
 	}
 	return st
 }
@@ -148,11 +223,16 @@ func (i *Installer) Status() Status {
 func (i *Installer) Start() bool {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if (Status{Phase: i.phase}).Running() {
+	if (Status{Phase: i.phase}).Running() || i.ctx.Err() != nil {
 		return false
 	}
-	i.phase, i.errMsg, i.seen = Downloading, "", false
-	go i.run()
+	i.src.begin()
+	i.phase, i.errMsg = Downloading, ""
+	i.running = make(chan struct{})
+	go func(ended chan struct{}) {
+		defer close(ended)
+		i.run()
+	}(i.running)
 	return true
 }
 
@@ -167,11 +247,7 @@ func (i *Installer) Dismiss() {
 }
 
 func (i *Installer) run() {
-	cmd := exec.CommandContext(i.ctx, i.script, i.root) // #nosec G204 -- Moviestracker's own install script
-	stopsWithItsChildren(cmd)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err := i.src.install(i.ctx)
 	if err == nil {
 		dir, ok := InstalledIn(i.root)
 		switch {
@@ -185,17 +261,21 @@ func (i *Installer) run() {
 			if err == nil {
 				err = i.waitForEngine()
 			}
+			if err == nil || errors.Is(err, ErrNoEngine) {
+				i.src.tidy()
+			}
 		}
-	} else if msg := lastLine(stderr.String()); msg != "" {
-		err = errors.New(strings.TrimPrefix(msg, "install-gstreamer: "))
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrNoEngine):
+		i.phase = Idle
+	case err != nil:
 		i.phase, i.errMsg = Failed, err.Error()
-		return
+	default:
+		i.phase = Done
 	}
-	i.phase = Done
 }
 
 func (i *Installer) setPhase(p Phase) {
@@ -223,22 +303,4 @@ func (i *Installer) waitForEngine() error {
 		case <-tick.C:
 		}
 	}
-}
-
-// readPinned asks the script which version it installs and its size.
-func (i *Installer) readPinned() {
-	out := func(arg string) string {
-		b, err := exec.Command(i.script, arg).Output() // #nosec G204 -- Moviestracker's own install script
-		if err != nil {
-			return ""
-		}
-		return strings.TrimSpace(string(b))
-	}
-	i.pinned = out("--version")
-	i.size, _ = strconv.ParseInt(out("--size"), 10, 64)
-}
-
-func lastLine(s string) string {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	return strings.TrimSpace(lines[len(lines)-1])
 }

@@ -42,7 +42,8 @@ account, and keeps your TorrServer address and keys out of its pages.
 2. Create the administrator account on the setup page that opens.
 
 TorrServer is bundled. On macOS, install GStreamer from **Settings → Sources**
-to play MKV in the browser; the Windows build already includes it.
+to play MKV in the browser; the Windows build of TorrServer already includes it,
+and with seedpipe you install it from the same page.
 
 ### Docker
 
@@ -90,7 +91,8 @@ The self-hosted app has no analytics or telemetry. It contacts only these servic
 - **BitTorrent peers** connect to TorrServer while you play something.
 - **GitHub** is asked once a day for a newer release. Turn this off in
   **Settings → Updates**.
-- **GStreamer's download site** is used by the Mac app, only when you ask for it.
+- **GStreamer's download site** (the Mac app) or **PyPI** (the Windows app) is
+  used to download GStreamer, only when you ask for it.
 
 | App | Where your data is kept |
 | --- | --- |

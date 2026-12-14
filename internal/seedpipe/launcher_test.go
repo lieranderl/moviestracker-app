@@ -381,6 +381,37 @@ func TestTheEngineSpeaksTheRealSeedpipeAPI(t *testing.T) {
 	if code := statusCode(url, "wrong"); code != http.StatusUnauthorized {
 		t.Errorf("a wrong token got %d, want 401", code)
 	}
+	pid := l.Status().PID
+	set, err := eng.SaveSettings(ctx, map[string]any{"cache_mib": int64(128), "dht": false, "download_limit_kib": int64(2048)})
+	if err != nil || !set.Persisted || !set.RestartSupported || !set.RestartRequired {
+		t.Fatalf("save settings: %+v, %v", set, err)
+	}
+	// A magnet still looking for its files is not kept over a restart.
+	before, err := eng.List(ctx)
+	if err != nil || len(before) != 1 {
+		t.Fatalf("before the restart: %+v, %v", before, err)
+	}
+	if err := eng.Restart(ctx); err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+	set, err = eng.Settings(ctx)
+	if err != nil || set.RestartRequired || set.Values["cache_mib"] != int64(128) || set.Values["dht"] != false || set.Values["download_limit_kib"] != int64(2048) {
+		t.Errorf("settings after the restart: %+v, %v", set, err)
+	}
+	if size, err := eng.CacheSize(ctx); err != nil || size != 128<<20 {
+		t.Errorf("cache after the restart = %d, %v", size, err)
+	}
+	if list, err := eng.List(ctx); err != nil || (before[0].State != torrents.StateResolving && len(list) != 1) {
+		t.Errorf("after the restart seedpipe lists %d torrents, %v", len(list), err)
+	}
+	if m, err := eng.Metrics(ctx); err != nil || m.Uptime <= 0 || m.CacheLimit != 128<<20 || m.PeerPort != set.PeerPort || m.PeerPort == 0 || m.DHTEnabled {
+		t.Errorf("metrics after the restart: %+v, %v", m, err)
+	} else if runtime.GOOS != "windows" && (m.Memory <= 0 || m.CPUTime <= 0) {
+		t.Errorf("seedpipe's own memory and CPU time are missing: %+v", m)
+	}
+	if st := l.Status(); st.State != seedpipe.Running || st.PID != pid || st.Restarts != 0 {
+		t.Errorf("the launcher took the restart for a crash: %+v", st)
+	}
 	if err := l.Stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -576,11 +607,11 @@ func TestTheHLSWorkerIsFoundBesideSeedpipe(t *testing.T) {
 }
 
 func TestADownloadedGStreamerIsGivenToTheHLSWorker(t *testing.T) {
-	if got := seedpipe.GStreamerEnv(""); got != nil {
+	if got := seedpipe.GStreamerEnv("", os.Getenv); got != nil {
 		t.Errorf("no GStreamer folder, yet %q", got)
 	}
 	dir := t.TempDir()
-	if got := seedpipe.GStreamerEnv(dir); got != nil {
+	if got := seedpipe.GStreamerEnv(dir, os.Getenv); got != nil {
 		t.Errorf("a folder without GStreamer gave %q", got)
 	}
 	lib := filepath.Join(dir, "lib")
@@ -594,7 +625,7 @@ func TestADownloadedGStreamerIsGivenToTheHLSWorker(t *testing.T) {
 		"DYLD_FALLBACK_LIBRARY_PATH=" + lib,
 		"GST_PLUGIN_SYSTEM_PATH_1_0=" + filepath.Join(lib, "gstreamer-1.0"),
 	}
-	if got := seedpipe.GStreamerEnv(dir); !slices.Equal(got, want) {
+	if got := seedpipe.GStreamerEnv(dir, os.Getenv); !slices.Equal(got, want) {
 		t.Errorf("without a plugin scanner: %q, want %q", got, want)
 	}
 	scanner := filepath.Join(dir, "libexec", "gstreamer-1.0", "gst-plugin-scanner")
@@ -604,8 +635,31 @@ func TestADownloadedGStreamerIsGivenToTheHLSWorker(t *testing.T) {
 	if err := os.WriteFile(scanner, nil, 0o700); err != nil { // #nosec G306 -- a program
 		t.Fatal(err)
 	}
-	if got := seedpipe.GStreamerEnv(dir); !slices.Equal(got, append(want, "GST_PLUGIN_SCANNER_1_0="+scanner)) {
+	if got := seedpipe.GStreamerEnv(dir, os.Getenv); !slices.Equal(got, append(want, "GST_PLUGIN_SCANNER_1_0="+scanner)) {
 		t.Errorf("with a plugin scanner: %q", got)
+	}
+}
+
+func TestAGStreamerDownloadedOnWindowsIsTheOnlyOneTheHLSWorkerSees(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "gstreamer-1.0-0.dll"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(name string) string { return map[string]string{"PATH": "/usr/bin"}[name] }
+	want := []string{
+		"PATH=" + bin + string(filepath.ListSeparator) + "/usr/bin",
+		"GST_PLUGIN_SYSTEM_PATH_1_0=" + filepath.Join(dir, "lib", "gstreamer-1.0"),
+		"GST_PLUGIN_SCANNER_1_0=" + filepath.Join(dir, "libexec", "gstreamer-1.0", "gst-plugin-scanner.exe"),
+		// Another GStreamer on the computer has its own plugins and list of them.
+		"GST_PLUGIN_PATH_1_0=", "GST_PLUGIN_PATH=",
+		"GST_REGISTRY_1_0=" + filepath.Join(dir, "registry.bin"),
+	}
+	if got := seedpipe.GStreamerEnv(dir, getenv); !slices.Equal(got, want) {
+		t.Errorf("environment = %q, want %q", got, want)
 	}
 }
 

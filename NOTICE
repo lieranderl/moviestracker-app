@@ -32,9 +32,12 @@ Debian, unmodified, each under its own license (see /usr/share/doc/*/copyright
 in the image, and GSTREAMER.txt next to this file there for where to get their
 sources).
 
-The macOS app can download GStreamer (https://gstreamer.freedesktop.org), licensed
-under the GNU Lesser General Public License, from its official site at the user's
-request; it is not part of this source tree or of the release downloads.
+The macOS and Windows apps can download GStreamer
+(https://gstreamer.freedesktop.org), licensed under the GNU Lesser General Public
+License, with the libraries it uses, each under its own license, at the user's
+request: from its official site on macOS, and from the GStreamer project's
+packages on PyPI (https://pypi.org/project/gstreamer-bundle/) on Windows. It is not part of
+this source tree or of the release downloads.
 
 The agent skills in .agents/skills/golang-* are copied from samber/cc-skills-golang
 (https://github.com/samber/cc-skills-golang), Copyright (c) 2026 Samuel Berthe,

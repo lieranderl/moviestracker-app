@@ -67,7 +67,7 @@ type Server struct {
 	active             atomic.Pointer[activeEngine]      // the engine in use; one at a time
 	engine             *engine.Supervisor                // nil without a TorrServer program
 	spLauncher         *seedpipe.Launcher                // nil without a seedpipe program
-	gst                *gstinstall.Installer             // downloads GStreamer in the macOS app; nil elsewhere
+	gst                *gstinstall.Installer             // downloads GStreamer in the macOS and Windows apps; nil elsewhere
 	updates            *update.Checker                   // new releases; nil never tells
 	links              atomic.Pointer[streamlink.Signer] // signs the links external players open
 	playing            atomic.Int64                      // media responses streaming through the proxy
@@ -89,6 +89,7 @@ type Server struct {
 	startedAt          time.Time
 	version            string
 	hlsOutputs         hlsOutputCache         // what GStreamer serves, as seen by the stream proxy
+	hlsPlays           hlsPlays               // who plays each seedpipe conversion
 	setupCode          string                 // lets another device create the first admin
 	titles             *TitleMatcher          // looks up torrents' titles on TMDB
 	appsPort           *gateway.Port          // other apps' door to TorrServer; nil without one
@@ -349,6 +350,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/settings/https/certificate/regenerate", s.torrServerOnly(s.handleRegenerateCertificate))
 	s.mux.HandleFunc("GET /api/settings/https/certificate", s.torrServerOnly(s.handleDownloadCertificate))
 	s.mux.HandleFunc("POST /api/settings/engine/{section}", s.torrServerOnly(s.handleSaveEngineSettings))
+	s.mux.HandleFunc("POST /api/settings/seedpipe/{section}", s.handleSaveSeedpipeSettings)
 	s.mux.HandleFunc("POST /api/settings/gstreamer", s.torrServerOnly(s.handleSaveGStreamer))
 	s.mux.HandleFunc("POST /api/settings/gstreamer/reset", s.torrServerOnly(s.handleResetGStreamer))
 	s.mux.HandleFunc("POST /api/gstreamer/install", s.handleGStreamerInstall)

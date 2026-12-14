@@ -15,10 +15,10 @@ type settingsNavItem struct {
 
 var settingsNav = []settingsNavItem{
 	{"sources", "Sources", "plug", false},
-	{"engine", "Torrent engine", "cpu", true},
-	{"streaming", "Streaming", "monitor-play", true},
+	{"engine", "Torrent engine", "cpu", false},
+	{"streaming", "Streaming", "monitor-play", false},
 	{"storage", "Storage", "hard-drive", true},
-	{"network", "Network", "network", true},
+	{"network", "Network", "network", false},
 	{"sharing", "Other devices", "cast", true},
 	{"https", "HTTPS", "lock", true},
 	{"apps", "Other apps", "tv", true},
@@ -71,17 +71,19 @@ type SettingField struct {
 	ReadOnly string
 }
 
-// SettingsSection is a settings page backed by TorrServer.
+// SettingsSection is a settings page backed by the torrent engine.
 type SettingsSection struct {
 	ID, Title, Icon, Intro string
 	Fields                 []SettingField
 	// Values are the current values, keyed by field, as the form shows them.
 	Values map[string]any
-	// Cost explains what saving does to TorrServer.
+	// Cost explains what saving does to the engine.
 	Cost string
 	// Playing is how many streams saving would interrupt.
 	Playing int
-	// Unavailable, when set, replaces the form (TorrServer unreachable…).
+	// Notices are warnings about the current settings, already translated.
+	Notices []string
+	// Unavailable, when set, replaces the form (engine unreachable…).
 	Unavailable string
 	SaveURL     string
 	ResetURL    string
@@ -111,6 +113,9 @@ func settingsSignals(s SettingsSection) string {
 }
 
 func playingWarning(ctx context.Context, n int) string {
+	if !torrServerInUse(ctx) {
+		return trn(ctx, n, "%d stream is playing and will stop if seedpipe restarts.", "%d streams are playing and will stop if seedpipe restarts.")
+	}
 	return trn(ctx, n, "%d stream is playing and will pause while TorrServer reconnects.", "%d streams are playing and will pause while TorrServer reconnects.")
 }
 
@@ -134,7 +139,7 @@ templ settingInput(section string, f SettingField) {
 					<input id={ "setting-" + section + "-" + f.Key } type="checkbox" class="toggle toggle-primary mt-1.5" data-bind={ bind } disabled?={ f.ReadOnly != "" }/>
 				case "int":
 					<label class="input w-full max-w-xs">
-						<input id={ "setting-" + section + "-" + f.Key } type="number" class="grow font-mono" min={ fmt.Sprint(f.Min) } max={ fmt.Sprint(f.Max) } data-bind={ bind } disabled?={ f.ReadOnly != "" }/>
+						<input id={ "setting-" + section + "-" + f.Key } type="number" class="grow font-mono" required min={ fmt.Sprint(f.Min) } max={ fmt.Sprint(f.Max) } data-bind={ bind } disabled?={ f.ReadOnly != "" }/>
 						if f.Unit != "" {
 							<span class="text-xs text-base-content/70">{ tr(ctx, f.Unit) }</span>
 						}
@@ -256,6 +261,12 @@ templ settingsFormBody(s SettingsSection, transport settingsFormTransport) {
 			<span>{ tr(ctx, s.Unavailable) }</span>
 		</div>
 	} else {
+		for _, notice := range s.Notices {
+			<div role="status" class="alert alert-warning alert-soft text-sm py-2.5">
+				@Icon("circle-alert", "size-4")
+				<span>{ notice }</span>
+			</div>
+		}
 		<form
 			class="space-y-5"
 			{ transport.Attributes... }

@@ -132,8 +132,8 @@ begin
 end;
 
 // Uninstalling keeps accounts and settings (like the Mac app and Linux),
-// unless the person asks, or /PURGE is given; TorrServer's torrent list and
-// the GStreamer it unpacked always go.
+// unless the person asks, or /PURGE is given; TorrServer's torrent list, the
+// GStreamer it unpacked and the one Moviestracker downloaded always go.
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Data: String;
@@ -149,6 +149,7 @@ begin
       'Keep them to find everything as it was if you install Moviestracker again.',
       mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
   DelTree(Data + '\engine', True, True, True);
+  DelTree(Data + '\gstreamer', True, True, True);
   RemoveGStreamerCache();
   if Purge then
     DelTree(Data, True, True, True);
