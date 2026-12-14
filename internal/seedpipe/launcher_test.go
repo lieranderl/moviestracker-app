@@ -37,6 +37,9 @@ func runFake() {
 	_ = os.WriteFile("args", []byte(strings.Join(os.Args[1:], "\n")), 0o600) // #nosec G703 -- the stand-in's own working directory
 	listen := ""
 	for i, a := range os.Args {
+		if strings.HasPrefix(a, "--web-hls") && os.Getenv("GST_TEST") == "broken" {
+			os.Exit(2) // a seedpipe whose own check of the worker fails
+		}
 		if a == "--listen" && i+1 < len(os.Args) {
 			listen = os.Args[i+1]
 		}
@@ -447,6 +450,106 @@ func TestSeedpipeRunsWithoutHLSWithoutAWorker(t *testing.T) {
 		if strings.HasPrefix(a, "--web-hls") {
 			t.Errorf("seedpipe was given %s without a worker", a)
 		}
+	}
+}
+
+// slowWorker is a worker whose check takes until release is called, then
+// exits with code: a GStreamer scanning its plugins.
+func slowWorker(t *testing.T, code string) (worker string, release func()) {
+	t.Helper()
+	worker, _ = fakeWorker(t, code)
+	gate := filepath.Join(filepath.Dir(worker), "scanned")
+	script := "#!/bin/sh\nwhile [ ! -e '" + gate + "' ]; do sleep 0.02; done\nexit " + code + "\n"
+	if err := os.WriteFile(worker, []byte(script), 0o700); err != nil { // #nosec G306 -- a program
+		t.Fatal(err)
+	}
+	return worker, func() {
+		if err := os.WriteFile(gate, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// startWithSlowWorker starts a seedpipe that waits only a moment for its
+// worker's check, and returns its launcher and the flags it last ran with.
+func startWithSlowWorker(t *testing.T, worker string, env ...string) (*seedpipe.Launcher, func() string) {
+	t.Helper()
+	dir := t.TempDir()
+	l := seedpipe.NewLauncher(seedpipe.LaunchConfig{
+		Binary: os.Args[0], Dir: dir, Port: freePort(t), Env: append(env, fakeEnv+"=1"),
+		HLSWorker: worker, WorkerWait: 50 * time.Millisecond,
+		ReadyTimeout: 10 * time.Second, MinBackoff: 20 * time.Millisecond, MaxBackoff: 200 * time.Millisecond,
+	})
+	t.Cleanup(func() { _ = l.Stop() })
+	if err := l.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return l, func() string {
+		args, _ := os.ReadFile(filepath.Join(dir, "args")) // #nosec G304 -- the test's temporary directory
+		return string(args)
+	}
+}
+
+// GStreamer's first scan of its plugins can take minutes: seedpipe answers
+// without HLS meanwhile, and converts once the worker is ready.
+func TestSeedpipeGetsHLSOnceASlowWorkerCheckPasses(t *testing.T) {
+	worker, release := slowWorker(t, "0")
+	l, args := startWithSlowWorker(t, worker)
+	if strings.Contains(args(), "--web-hls") {
+		t.Fatal("seedpipe was given a worker still being checked")
+	}
+	release()
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(args(), "--web-hls="+worker) || l.Status().State != seedpipe.Running; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the check passed, yet seedpipe is %+v with %q", l.Status(), args())
+		}
+	}
+	if st := l.Status(); st.Restarts != 0 || st.LastError != "" {
+		t.Errorf("turning HLS on counts as a crash: %+v", st)
+	}
+}
+
+func TestSeedpipeRunsOnWhenASlowWorkerCheckFails(t *testing.T) {
+	worker, release := slowWorker(t, "1")
+	l, args := startWithSlowWorker(t, worker)
+	pid := l.Status().PID
+	release()
+	time.Sleep(300 * time.Millisecond)
+	if st := l.Status(); st.State != seedpipe.Running || st.PID != pid || strings.Contains(args(), "--web-hls") {
+		t.Errorf("a failed check disturbed seedpipe: %+v (pid was %d)", st, pid)
+	}
+}
+
+func TestSeedpipeRunsOnWithoutHLSWhenItRefusesTheWorker(t *testing.T) {
+	worker, release := slowWorker(t, "0")
+	l, args := startWithSlowWorker(t, worker, "GST_TEST=broken")
+	pid := l.Status().PID
+	release()
+	for deadline := time.Now().Add(10 * time.Second); l.Status().State != seedpipe.Running || l.Status().PID == pid; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("seedpipe did not come back: %+v", l.Status())
+		}
+	}
+	if strings.Contains(args(), "--web-hls") {
+		t.Error("seedpipe came back with the worker it refused")
+	}
+	if got := l.Status().LastError; !strings.Contains(got, "did not start with its HLS worker") {
+		t.Errorf("last error = %q, want it to name the HLS worker", got)
+	}
+}
+
+func TestStoppingSeedpipeEndsASlowWorkerCheck(t *testing.T) {
+	worker, _ := slowWorker(t, "0")
+	l, _ := startWithSlowWorker(t, worker)
+	began := time.Now()
+	if err := l.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("Stop took %s: it waited for the check", took)
+	}
+	if st := l.Status(); st.State != seedpipe.Stopped {
+		t.Errorf("state = %s, want stopped", st.State)
 	}
 }
 
