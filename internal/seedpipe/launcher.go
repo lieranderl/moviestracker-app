@@ -55,6 +55,10 @@ type LaunchConfig struct {
 	// HLSWorker is the seedpipe-hls-worker program ("" for none). seedpipe
 	// converts to HLS with it when its check passes at Start.
 	HLSWorker string
+	// WorkerWait bounds how long a start waits for the worker's check (15s
+	// when zero). A slower check goes on while seedpipe runs without HLS,
+	// and seedpipe restarts with the worker once it passes.
+	WorkerWait time.Duration
 	// ReadyTimeout bounds how long a start may take (30s when zero).
 	ReadyTimeout time.Duration
 	// MinBackoff and MaxBackoff bound the wait before a crashed seedpipe is
@@ -101,12 +105,16 @@ type run struct {
 	exited chan struct{}
 	stop   chan struct{}
 	done   chan struct{}
+	check  *workerCheck // a worker check that outlasted Start; nil when none
 }
 
 // NewLauncher returns a stopped launcher for cfg.
 func NewLauncher(cfg LaunchConfig) *Launcher {
 	if cfg.Port == 0 {
 		cfg.Port = DefaultPort
+	}
+	if cfg.WorkerWait == 0 {
+		cfg.WorkerWait = 15 * time.Second
 	}
 	if cfg.ReadyTimeout == 0 {
 		cfg.ReadyTimeout = 30 * time.Second
@@ -192,11 +200,25 @@ func (l *Launcher) Start(ctx context.Context) error {
 	if err := writeIfMissing(filepath.Join(l.cfg.Dir, "config.json"), "{}\n"); err != nil {
 		return fail(err)
 	}
-	webHLS := l.checkWorker(ctx, job.cancel)
+	check := l.checkWorker()
+	started := false
+	defer func() {
+		if !started {
+			check.end()
+		}
+	}()
+	webHLS := ""
+	wait := time.NewTimer(l.cfg.WorkerWait)
+	defer wait.Stop()
 	select {
+	case webHLS = <-check.flag:
+		check = nil
+	case <-wait.C:
+		slog.Info("seedpipe starts without HLS while its worker loads GStreamer")
+	case <-ctx.Done():
+		return fail(ctx.Err())
 	case <-job.cancel:
 		return fail(errStoppedStarting)
-	default:
 	}
 	l.mu.Lock()
 	l.token, l.webHLS = token, webHLS
@@ -225,6 +247,7 @@ func (l *Launcher) Start(ctx context.Context) error {
 		return fail(errStoppedStarting)
 	default:
 	}
+	r.check, started = check, true
 	l.run = r
 	l.mu.Unlock()
 	go l.watch(r) // #nosec G118 -- the watcher outlives Start's context: seedpipe runs until Stop
@@ -329,31 +352,56 @@ func (l *Launcher) env() []string {
 	return env
 }
 
-// workerCheckTimeout bounds the HLS worker's check.
-const workerCheckTimeout = 15 * time.Second
+// workerCheckTimeout bounds the HLS worker's check. GStreamer's first load
+// after an install or an upgrade scans every plugin, and macOS checks each
+// new library meanwhile; a scan that is killed saves nothing, so it must fit
+// in one check.
+const workerCheckTimeout = 3 * time.Minute
 
-// checkWorker runs the HLS worker's check and returns the flag that gives
-// seedpipe the worker, or "" when there is none or it fails its check:
-// seedpipe refuses to start with a worker that fails it. Stop ends the
-// check.
-func (l *Launcher) checkWorker(ctx context.Context, stop <-chan struct{}) string {
-	if l.cfg.HLSWorker == "" {
-		return ""
+// workerCheck is a check of the HLS worker under way.
+type workerCheck struct {
+	// flag receives, once, the flag that gives seedpipe the worker, or ""
+	// when there is none or it failed its check.
+	flag   chan string
+	cancel context.CancelFunc
+}
+
+// result is c's flag channel; a nil check never answers.
+func (c *workerCheck) result() <-chan string {
+	if c == nil {
+		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, workerCheckTimeout)
-	defer cancel()
+	return c.flag
+}
+
+// end stops c and waits until its program is gone.
+func (c *workerCheck) end() {
+	if c != nil {
+		c.cancel()
+		<-c.flag
+	}
+}
+
+// checkWorker starts the HLS worker's check: seedpipe refuses to start with
+// a worker that fails it.
+func (l *Launcher) checkWorker() *workerCheck {
+	ctx, cancel := context.WithTimeout(context.Background(), workerCheckTimeout)
+	c := &workerCheck{flag: make(chan string, 1), cancel: cancel}
 	go func() {
-		select {
-		case <-stop:
-			cancel()
-		case <-ctx.Done():
+		defer close(c.flag)
+		defer cancel()
+		if l.cfg.HLSWorker == "" {
+			return
 		}
+		if out, err := l.runWorkerCheck(ctx); err != nil {
+			if !errors.Is(ctx.Err(), context.Canceled) {
+				slog.Info("seedpipe HLS is off: its worker check failed", "error", err, "output", out)
+			}
+			return
+		}
+		c.flag <- "--web-hls=" + l.cfg.HLSWorker
 	}()
-	if out, err := l.runWorkerCheck(ctx); err != nil {
-		slog.Info("seedpipe HLS is off: its worker check failed", "error", err, "output", out)
-		return ""
-	}
-	return "--web-hls=" + l.cfg.HLSWorker
+	return c
 }
 
 // HasWorker reports whether seedpipe has an HLS worker beside it.
@@ -361,8 +409,8 @@ func (l *Launcher) HasWorker() bool { return l.cfg.HLSWorker != "" }
 
 // PrepareWorker runs the HLS worker's check once, waiting up to timeout. The
 // first load of a GStreamer just downloaded is slow (macOS checks each new
-// library, and GStreamer scans its plugins); afterwards the check at each
-// start passes in well under its own limit.
+// library, and GStreamer scans its plugins); afterwards the check at the
+// next start passes at once, and seedpipe starts with the worker.
 func (l *Launcher) PrepareWorker(ctx context.Context, timeout time.Duration) error {
 	if l.cfg.HLSWorker == "" {
 		return errors.New("seedpipe has no HLS worker")
@@ -434,15 +482,29 @@ func (l *Launcher) waitReady(ctx context.Context, port int, exited, stop <-chan 
 }
 
 func (l *Launcher) watch(r *run) {
+	defer close(r.done)
+	// Deferred last, so it runs first: no check outlives its seedpipe.
+	defer func() { r.check.end() }()
 	backoff := l.cfg.MinBackoff
 	stop := r.stop
 	for {
+		reason := ""
 		select {
 		case <-stop:
 			l.terminate(r)
-			close(r.done)
 			return
+		case flag := <-r.check.result():
+			r.check = nil
+			if flag == "" {
+				continue
+			}
+			err := l.restartWithHLS(r, flag)
+			if err == nil {
+				continue
+			}
+			reason = "seedpipe did not start with its HLS worker: " + err.Error()
 		case <-r.exited:
+			reason = "seedpipe exited unexpectedly: " + exitReason(r.cmd)
 		}
 		l.mu.Lock()
 		if time.Since(l.status.StartedAt) > time.Minute {
@@ -450,13 +512,12 @@ func (l *Launcher) watch(r *run) {
 		}
 		l.status.Restarts++
 		l.status.State, l.status.PID = Restarting, 0
-		l.status.LastError = "seedpipe exited unexpectedly: " + exitReason(r.cmd)
+		l.status.LastError = reason
 		l.mu.Unlock()
-		slog.Warn("seedpipe exited; restarting", "in", backoff, "reason", exitReason(r.cmd))
+		slog.Warn("restarting seedpipe", "in", backoff, "reason", reason)
 		for {
 			select {
 			case <-stop:
-				close(r.done)
 				return
 			case <-time.After(backoff):
 			}
@@ -471,6 +532,27 @@ func (l *Launcher) watch(r *run) {
 			l.mu.Unlock()
 		}
 	}
+}
+
+// restartWithHLS restarts the seedpipe of r with flag, now that its worker's
+// check has passed. When that fails seedpipe is to be restarted without it,
+// as after a crash.
+func (l *Launcher) restartWithHLS(r *run, flag string) error {
+	slog.Info("seedpipe's HLS worker is ready; restarting seedpipe with it")
+	l.mu.Lock()
+	l.webHLS = flag
+	l.status.State, l.status.PID = Restarting, 0
+	l.mu.Unlock()
+	l.terminate(r)
+	next, err := l.launch(context.Background(), r.stop)
+	if err != nil {
+		l.mu.Lock()
+		l.webHLS = ""
+		l.mu.Unlock()
+		return err
+	}
+	r.cmd, r.port, r.exited = next.cmd, next.port, next.exited
+	return nil
 }
 
 func (l *Launcher) terminate(r *run) {
