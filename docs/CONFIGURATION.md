@@ -11,7 +11,7 @@ for running it from source, on a server, or in a container.
 | `/setup` | first run only | Disclaimer and the administrator account; every other page redirects here until it exists |
 | `/login` | public | Disclaimer (accepted once per browser, versioned cookie), then sign-in with a local account |
 | `/settings/sources` | admin | TMDB key (releases work out of the box with a shared key; add your own any time, with a how-to guide), JacRed instance, TorrServer (managed or existing), IMDb ratings; each is checked before it is saved |
-| `/settings/{engine,streaming,storage,network,sharing,gstreamer,security}` | admin | TorrServer's settings grouped by topic, GStreamer settings, and cancelling shared links |
+| `/settings/{engine,streaming,storage,network,sharing,gstreamer,security}` | admin | TorrServer's settings grouped by topic, GStreamer settings, and cancelling shared links; with seedpipe, `engine`, `streaming` and `network` hold seedpipe's settings (peers and speed limits, memory cache and stall timeout, peer port and discovery) and the other TorrServer pages are gone. A seedpipe on another machine must run with `--lan-control` and a token |
 | `/settings/updates` | admin | This version, a newer release if GitHub has one (the DMG or installer to download, or the `docker pull` for the image), and the switch for the daily check |
 | `/settings/users` | admin | Accounts: add viewers or administrators, reset passwords (signs that person out), change roles, delete; the last administrator stays |
 | `/dashboard` | signed in | Live overview: what plays now, in Moviestracker and in other apps (and on which device), torrent totals with sparklines and each active torrent, engine, storage, system and source health |

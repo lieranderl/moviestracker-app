@@ -32,7 +32,9 @@ type Request struct {
 	Offset   int64 // direct: first byte requested
 	// Segment is the HLS segment requested; -1 for playlists and init data.
 	Segment int
-	Bytes   int64
+	// At is where in the file a converted segment begins, when known.
+	At    time.Duration
+	Bytes int64
 }
 
 // Session is one device playing one torrent.
@@ -42,13 +44,14 @@ type Session struct {
 	File, Audio          int
 	Kind                 Kind
 	Started, LastSeen    time.Time
-	Ended                time.Time // when it went quiet; zero while it plays
-	Offset               int64     // last byte range start (direct)
-	Segment              int       // last segment requested (HLS), -1 before the first
-	Bytes                int64     // sent to the device so far
-	Rate                 float64   // bytes per second over the last rateWindow; set by Active
-	open                 int       // responses still being sent
-	sent                 []mark    // recent byte counts, for Rate
+	Ended                time.Time     // when it went quiet; zero while it plays
+	Offset               int64         // last byte range start (direct)
+	Segment              int           // last segment requested (HLS), -1 before the first
+	At                   time.Duration // where that segment begins, when the engine tells
+	Bytes                int64         // sent to the device so far
+	Rate                 float64       // bytes per second over the last rateWindow; set by Active
+	open                 int           // responses still being sent
+	sent                 []mark        // recent byte counts, for Rate
 }
 
 // mark is the bytes sent by a moment.
@@ -211,7 +214,7 @@ func (t *Tracker) touch(r Request) *Session {
 	}
 	if r.Kind == HLS {
 		if r.Segment >= 0 {
-			s.Segment = r.Segment
+			s.Segment, s.At = r.Segment, r.At
 		}
 		if r.File > 0 {
 			s.Audio = r.Audio

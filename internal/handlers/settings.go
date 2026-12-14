@@ -48,7 +48,12 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	id := r.PathValue("section")
 	if id != "security" && id != "users" && !s.usingTorrServer() {
-		http.NotFound(w, r) // TorrServer's settings, GStreamer, HTTPS, other apps
+		sec, ok := seedpipeSectionByID(id)
+		if !ok {
+			http.NotFound(w, r) // GStreamer, HTTPS, other apps: TorrServer's
+			return
+		}
+		templ.Handler(views.SettingsPage(user, s.seedpipeSectionView(ctx, sec))).ServeHTTP(w, r)
 		return
 	}
 	switch id {
@@ -146,6 +151,9 @@ func sectionView(sec settingsSection, saveURL string) views.SettingsSection {
 	v := views.SettingsSection{ID: sec.ID, Title: sec.Title, Icon: sec.Icon, Intro: sec.Intro, SaveURL: saveURL, Values: map[string]any{}}
 	for _, f := range sec.Fields {
 		field := views.SettingField{Key: f.Key, Label: f.Label, Help: f.Help, Kind: string(f.Kind), Unit: f.Unit, Min: f.Min, Max: f.Max}
+		if f.OrZero {
+			field.Min = 0
+		}
 		for _, c := range f.Choices {
 			field.Choices = append(field.Choices, views.SettingChoice{Value: fmt.Sprint(c.Value), Label: c.Label})
 		}
@@ -174,9 +182,13 @@ func shownValue(sets torrserver.Fields, f settingField) any {
 type outOfRange struct {
 	min, max int64
 	unit     string
+	orZero   bool
 }
 
 func (e outOfRange) Error() string {
+	if e.orZero {
+		return strings.TrimSpace(fmt.Sprintf("must be 0 or between %d and %d %s", e.min, e.max, e.unit))
+	}
 	return strings.TrimSpace(fmt.Sprintf("must be between %d and %d %s", e.min, e.max, e.unit))
 }
 
@@ -184,7 +196,11 @@ func (e outOfRange) Error() string {
 func fieldProblem(ctx context.Context, f settingField, err error) views.SourceStatus {
 	reason := i18n.T(ctx, err.Error())
 	if r, ok := errors.AsType[outOfRange](err); ok {
-		reason = strings.TrimSpace(i18n.Tf(ctx, "must be between %d and %d %s", r.min, r.max, i18n.T(ctx, r.unit)))
+		format := "must be between %d and %d %s"
+		if r.orZero {
+			format = "must be 0 or between %d and %d %s"
+		}
+		reason = strings.TrimSpace(i18n.Tf(ctx, format, r.min, r.max, i18n.T(ctx, r.unit)))
 	}
 	return failed("%s %s.", i18n.T(ctx, f.Label), reason)
 }
@@ -212,8 +228,8 @@ func (f settingField) parse(posted any) (any, error) {
 		default:
 			return nil, errors.New("must be a whole number")
 		}
-		if n < f.Min || n > f.Max {
-			return nil, outOfRange{f.Min, f.Max, f.Unit}
+		if (n < f.Min || n > f.Max) && (n != 0 || !f.OrZero) {
+			return nil, outOfRange{f.Min, f.Max, f.Unit, f.OrZero}
 		}
 		return n * max(f.Scale, 1), nil
 	case kindSelect:

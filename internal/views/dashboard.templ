@@ -36,7 +36,8 @@ type DashPlayed struct {
 type DashSwarm struct {
 	Torrents, Active, Peers, Seeders int
 	Down, Up, Loaded                 string
-	Downloaded, Uploaded             string // since TorrServer connected them
+	Downloaded, Uploaded             string // since the engine connected them; empty when unknown
+	Since                            string // since when they count; "" for since the torrents started
 	DownSpark, UpSpark               []float64
 	Rows                             []DashTorrent // the active torrents, busiest first
 }
@@ -45,7 +46,7 @@ type DashSwarm struct {
 type DashTorrent struct {
 	Title, Status, StatusClass string
 	Size, Down, Up, Peers      string
-	Downloaded, Uploaded       string // since TorrServer connected it
+	Downloaded, Uploaded       string // since the engine connected it; empty when it does not say
 	Buffer                     int
 	Playing                    []DashTorrentPlay
 }
@@ -66,10 +67,16 @@ type DashDisk struct {
 type DashApp struct {
 	Procs                              []DashProc
 	Memory, CPU                        string // of the measured programs together
-	RAMCache, DiskCache, DiskCacheUsed string // TorrServer's caches
+	RAMCache, DiskCache, DiskCacheUsed string // the engine's caches
+	Engine                             []DashFact // seedpipe's own figures; they include its cache
 	// Inside Moviestracker: its Go runtime, and Datastar's live streams.
 	Go, Goroutines, Heap, GC string
 	LiveStreams, Patches     string
+}
+
+// DashFact is a figure with its label, both in the page's language.
+type DashFact struct {
+	Label, Value string
 }
 
 // DashSystem is the machine card: the whole computer, every program on it.
@@ -84,7 +91,7 @@ type DashSystem struct {
 	Disks                    []DashDisk
 }
 
-// DashProc is one program's row: Moviestracker, TorrServer, GStreamer.
+// DashProc is one program's row: Moviestracker, its torrent engine, GStreamer.
 type DashProc struct {
 	Name, Detail   string // "TorrServer", "MatriX.145 · run by Moviestracker"
 	Memory, CPU    string // empty when not measured here
@@ -331,7 +338,11 @@ templ DashSwarmCard(s DashSwarm) {
 			@swarmFigure(tr(ctx, "Download"), orDash(s.Down), "", s.DownSpark, "stroke-primary")
 			@swarmFigure(tr(ctx, "Upload"), orDash(s.Up), "", s.UpSpark, "stroke-secondary")
 			@swarmFigure(tr(ctx, "Active"), fmt.Sprintf("%d / %d", s.Active, s.Torrents), trf(ctx, "%d peers · %d seeders", s.Peers, s.Seeders), nil, "")
-			@swarmFigure(tr(ctx, "Since they started"), "↓ "+orDash(s.Downloaded), "↑ "+trf(ctx, "%s uploaded", orDash(s.Uploaded)), nil, "")
+			if s.Since != "" {
+				@swarmFigure(s.Since, "↓ "+orDash(s.Downloaded), "↑ "+trf(ctx, "%s uploaded", orDash(s.Uploaded)), nil, "")
+			} else {
+				@swarmFigure(tr(ctx, "Since they started"), "↓ "+orDash(s.Downloaded), "↑ "+trf(ctx, "%s uploaded", orDash(s.Uploaded)), nil, "")
+			}
 		</div>
 		if len(s.Rows) > 0 {
 			<ul class="divide-y divide-base-content/10 border-t border-base-content/10">
@@ -355,8 +366,10 @@ templ dashTorrentRow(t DashTorrent) {
 			@streamFact(tr(ctx, "Peers"), t.Peers)
 			@streamFact(tr(ctx, "Buffer"), fmt.Sprintf("%d%%", t.Buffer))
 			@streamFact(tr(ctx, "Size"), t.Size)
-			@streamFact(tr(ctx, "Downloaded"), "↓ "+t.Downloaded)
-			@streamFact(tr(ctx, "Uploaded"), "↑ "+t.Uploaded)
+			if t.Downloaded != "" {
+				@streamFact(tr(ctx, "Downloaded"), "↓ "+t.Downloaded)
+				@streamFact(tr(ctx, "Uploaded"), "↑ "+t.Uploaded)
+			}
 		</dl>
 		if len(t.Playing) > 0 {
 			<ul class="space-y-1">
@@ -389,7 +402,7 @@ templ swarmFigure(label, value, note string, spark []float64, stroke string) {
 }
 
 // DashAppCard shows Moviestracker and the programs it runs: what they use
-// of the machine, and TorrServer's caches.
+// of the machine, and the torrent engine's figures or caches.
 templ DashAppCard(a DashApp) {
 	@dashCard("dash-app", "clapperboard", "Moviestracker") {
 		<p class="text-xs text-base-content/70 -mt-2">{ tr(ctx, "The app and the programs it runs.") }</p>
@@ -423,6 +436,17 @@ templ DashAppCard(a DashApp) {
 				<span class="pt-2 border-t border-base-content/10 font-mono tabular-nums text-right w-10 font-medium">{ a.CPU }</span>
 			}
 		</div>
+		if len(a.Engine) > 0 {
+			<div class="space-y-1.5 pt-3 border-t border-base-content/10">
+				<h3 class="text-xs font-medium uppercase tracking-wide text-base-content/70">{ tr(ctx, "Inside seedpipe") }</h3>
+				for _, f := range a.Engine {
+					@dashRow(f.Label) {
+						{ f.Value }
+					}
+				}
+				<p class="text-xs text-base-content/70">{ tr(ctx, "Counted since seedpipe started. Changing its settings, except the speed limits, restarts it and the count.") }</p>
+			</div>
+		}
 		if a.Go != "" {
 			<div class="space-y-1.5 pt-3 border-t border-base-content/10">
 				<h3 class="text-xs font-medium uppercase tracking-wide text-base-content/70">{ tr(ctx, "Inside Moviestracker") }</h3>
@@ -447,16 +471,18 @@ templ DashAppCard(a DashApp) {
 				<p class="text-xs text-base-content/70">{ tr(ctx, "Live streams are the open pages Datastar keeps current over SSE. Patches: sent · skipped because nothing changed.") }</p>
 			</div>
 		}
-		<div class="space-y-1.5 pt-3 border-t border-base-content/10">
-			@dashRow(tr(ctx, "RAM cache")) {
-				{ orDash(a.RAMCache) }
-			}
-			if a.DiskCache != "" {
-				@dashRow(tr(ctx, "Disk cache")) {
-					{ a.DiskCacheUsed }
+		if len(a.Engine) == 0 {
+			<div class="space-y-1.5 pt-3 border-t border-base-content/10">
+				@dashRow(tr(ctx, "RAM cache")) {
+					{ orDash(a.RAMCache) }
 				}
-			}
-		</div>
+				if a.DiskCache != "" {
+					@dashRow(tr(ctx, "Disk cache")) {
+						{ a.DiskCacheUsed }
+					}
+				}
+			</div>
+		}
 	}
 }
 
