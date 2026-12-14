@@ -351,7 +351,11 @@ func unpack(ctx context.Context, file, name, out string) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		dir, base, ok := wanted(f.Name, name)
+		entry := f.Name
+		if strings.Contains(entry, "..") { // wanted refuses these too; nothing may leave out
+			continue
+		}
+		dir, base, ok := wanted(entry, name)
 		if !ok {
 			continue
 		}
