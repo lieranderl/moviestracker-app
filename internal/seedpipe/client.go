@@ -72,6 +72,8 @@ func (p *problem) Is(target error) bool {
 		return p.Status == http.StatusUnauthorized || p.Status == http.StatusForbidden
 	case torrents.ErrNotFound:
 		return p.Status == http.StatusNotFound && p.slug() != "not-convertible" && p.slug() != "hls-unavailable"
+	case torrents.ErrRefused:
+		return p.slug() == "invalid-torrent" || p.slug() == "piece-too-large" || p.Status == http.StatusRequestEntityTooLarge
 	case torrents.ErrNotConvertible:
 		return p.slug() == "not-convertible"
 	case torrents.ErrHLSUnavailable:

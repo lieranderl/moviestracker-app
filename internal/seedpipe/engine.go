@@ -380,6 +380,20 @@ func DescriptionURL(ref torrents.TitleRef) string {
 	return "https://www.themoviedb.org/" + ref.Kind + "/" + strconv.Itoa(ref.ID)
 }
 
+// details are seedpipe's fields for what Moviestracker knows of a torrent.
+func details(add torrents.Add) map[string]string {
+	out := map[string]string{}
+	for k, v := range map[string]string{
+		"title": add.Title, "poster_url": add.Poster,
+		"category": seedpipeCategory(add.Category), "description_url": DescriptionURL(add.TMDB),
+	} {
+		if v != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 // Add adds a magnet or a torrent URL with what Moviestracker knows of it. A
 // magnet seedpipe is still resolving is added: the list shows it resolving.
 func (e *Engine) Add(ctx context.Context, add torrents.Add) error {
@@ -387,15 +401,8 @@ func (e *Engine) Add(ctx context.Context, add torrents.Add) error {
 	if err != nil {
 		return err
 	}
-	body := map[string]string{"link": add.Link}
-	for k, v := range map[string]string{
-		"title": add.Title, "poster_url": add.Poster,
-		"category": seedpipeCategory(add.Category), "description_url": DescriptionURL(add.TMDB),
-	} {
-		if v != "" {
-			body[k] = v
-		}
-	}
+	body := details(add)
+	body["link"] = add.Link
 	header, err := c.sendJSON(ctx, http.MethodPost, "/api/v1/torrents", body)
 	// A 503 pointing at an add job is a magnet seedpipe keeps resolving, which
 	// the list shows; without one seedpipe was busy and added nothing.
@@ -408,6 +415,21 @@ func (e *Engine) Add(ctx context.Context, add torrents.Add) error {
 
 // Upload adds a .torrent file.
 func (e *Engine) Upload(ctx context.Context, filename string, data []byte, title string) error {
+	return e.upload(ctx, filename, data, details(torrents.Add{Title: title}))
+}
+
+// UploadFor adds a .torrent file with what Moviestracker knows of it (about's
+// link is not used), or alone when seedpipe refuses those details.
+func (e *Engine) UploadFor(ctx context.Context, filename string, data []byte, about torrents.Add) error {
+	err := e.upload(ctx, filename, data, details(about))
+	var p *problem
+	if errors.As(err, &p) && p.slug() == "invalid-torrent-details" {
+		return e.upload(ctx, filename, data, nil)
+	}
+	return err
+}
+
+func (e *Engine) upload(ctx context.Context, filename string, data []byte, fields map[string]string) error {
 	c, err := e.client()
 	if err != nil {
 		return err
@@ -421,8 +443,8 @@ func (e *Engine) Upload(ctx context.Context, filename string, data []byte, title
 	if _, err := part.Write(data); err != nil {
 		return err
 	}
-	if title != "" {
-		if err := w.WriteField("title", title); err != nil {
+	for k, v := range fields {
+		if err := w.WriteField(k, v); err != nil {
 			return err
 		}
 	}

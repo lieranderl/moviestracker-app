@@ -25,6 +25,9 @@ var ErrUnauthorized = errors.New("the torrent engine refused the login")
 // ErrNotFound is a torrent the engine does not hold.
 var ErrNotFound = errors.New("torrent not found")
 
+// ErrRefused is a torrent the engine cannot take, now or later.
+var ErrRefused = errors.New("the torrent engine cannot take this torrent")
+
 // Engine is a torrent engine as Moviestracker uses it. Listing and stats
 // must never wake a torrent the engine keeps idle: the live pollers call
 // them every few seconds. File numbers are Moviestracker's own, 1-based;
