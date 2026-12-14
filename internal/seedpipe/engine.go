@@ -385,22 +385,44 @@ func DescriptionURL(ref torrents.TitleRef) string {
 	return "https://www.themoviedb.org/" + ref.Kind + "/" + strconv.Itoa(ref.ID)
 }
 
-// Add adds a magnet or a torrent URL with what Moviestracker knows of it. A
-// magnet seedpipe is still resolving is added: the list shows it resolving.
-func (e *Engine) Add(ctx context.Context, add torrents.Add) error {
-	c, err := e.client()
-	if err != nil {
-		return err
-	}
-	body := map[string]string{"link": add.Link}
+// details are seedpipe's fields for what Moviestracker knows of a torrent.
+func details(add torrents.Add) map[string]string {
+	out := map[string]string{}
 	for k, v := range map[string]string{
 		"title": add.Title, "poster_url": add.Poster,
 		"category": seedpipeCategory(add.Category), "description_url": DescriptionURL(add.TMDB),
 	} {
 		if v != "" {
-			body[k] = v
+			out[k] = v
 		}
 	}
+	return out
+}
+
+// Add adds a magnet or a torrent URL with what Moviestracker knows of it, or
+// alone when seedpipe refuses those details. A magnet seedpipe is still
+// resolving is added: the list shows it resolving.
+func (e *Engine) Add(ctx context.Context, add torrents.Add) error {
+	err := e.add(ctx, add.Link, details(add))
+	if refusesDetails(err) {
+		return e.add(ctx, add.Link, map[string]string{})
+	}
+	return err
+}
+
+// refusesDetails says err is about a torrent's title, poster or other
+// details, not the torrent.
+func refusesDetails(err error) bool {
+	var p *problem
+	return errors.As(err, &p) && p.slug() == "invalid-torrent-details"
+}
+
+func (e *Engine) add(ctx context.Context, link string, body map[string]string) error {
+	c, err := e.client()
+	if err != nil {
+		return err
+	}
+	body["link"] = link
 	header, err := c.sendJSON(ctx, http.MethodPost, "/api/v1/torrents", body)
 	// A 503 pointing at an add job is a magnet seedpipe keeps resolving, which
 	// the list shows; without one seedpipe was busy and added nothing.
@@ -413,6 +435,20 @@ func (e *Engine) Add(ctx context.Context, add torrents.Add) error {
 
 // Upload adds a .torrent file.
 func (e *Engine) Upload(ctx context.Context, filename string, data []byte, title string) error {
+	return e.upload(ctx, filename, data, details(torrents.Add{Title: title}))
+}
+
+// UploadFor adds a .torrent file with what Moviestracker knows of it (about's
+// link is not used), or alone when seedpipe refuses those details.
+func (e *Engine) UploadFor(ctx context.Context, filename string, data []byte, about torrents.Add) error {
+	err := e.upload(ctx, filename, data, details(about))
+	if refusesDetails(err) {
+		return e.upload(ctx, filename, data, nil)
+	}
+	return err
+}
+
+func (e *Engine) upload(ctx context.Context, filename string, data []byte, fields map[string]string) error {
 	c, err := e.client()
 	if err != nil {
 		return err
@@ -426,8 +462,8 @@ func (e *Engine) Upload(ctx context.Context, filename string, data []byte, title
 	if _, err := part.Write(data); err != nil {
 		return err
 	}
-	if title != "" {
-		if err := w.WriteField("title", title); err != nil {
+	for k, v := range fields {
+		if err := w.WriteField(k, v); err != nil {
 			return err
 		}
 	}
