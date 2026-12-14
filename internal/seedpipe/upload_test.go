@@ -1,6 +1,7 @@
 package seedpipe_test
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"maps"
@@ -71,6 +72,30 @@ func TestATorrentFileIsAddedWithoutDetailsSeedpipeRefuses(t *testing.T) {
 	}
 	if n := len(*got); n != 2 || len((*got)[n-1]) != 1 || (*got)[n-1]["torrent"] != "d4:info" {
 		t.Errorf("seedpipe got %v, want the file alone the second time", *got)
+	}
+}
+
+func TestAMagnetIsAddedWithoutDetailsSeedpipeRefuses(t *testing.T) {
+	var got []map[string]string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := map[string]string{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		got = append(got, body)
+		if body["title"] != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"type":"urn:seedpipe:problem:invalid-torrent-details"}`)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(ts.Close)
+	add := throne
+	add.Link = "magnet:?xt=urn:btih:f7fc7856a1fedeeb2aaccbf675a794569738d3fe"
+	if err := seedpipe.NewEngine(ts.URL, token).Add(t.Context(), add); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || !maps.Equal(got[1], map[string]string{"link": add.Link}) {
+		t.Errorf("seedpipe got %v, want the link alone the second time", got)
 	}
 }
 

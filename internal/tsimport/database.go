@@ -1,6 +1,7 @@
 package tsimport
 
 import (
+	"cmp"
 	"crypto/sha1" // #nosec G505 -- BitTorrent v1 names torrents by SHA-1
 	"encoding/hex"
 	"encoding/json"
@@ -61,25 +62,32 @@ func read(path string, view func(*bbolt.Bucket) error) (err error) {
 	})
 }
 
-// listed is the hashes of the torrents in the database, oldest first.
+// listed is the hashes of the torrents in the database, oldest first. Those
+// kept without their info come last: the engine waits for peers for each.
 func listed(path string) ([]string, error) {
-	added := map[string]int64{}
+	type summary struct {
+		bare  bool
+		added int64
+	}
+	found := map[string]summary{}
 	err := read(path, func(b *bbolt.Bucket) error {
 		return b.ForEach(func(k, v []byte) error {
-			var e struct {
-				Timestamp int64 `json:"timestamp"`
-			}
+			var e entry
 			if v != nil && len(k) == 40 && json.Unmarshal(v, &e) == nil {
-				added[string(k)] = e.Timestamp
+				found[string(k)] = summary{bare: len(e.InfoBytes) == 0, added: e.Timestamp}
 			}
 			return nil
 		})
 	})
-	return slices.SortedFunc(maps.Keys(added), func(a, b string) int {
-		if added[a] != added[b] {
-			return int(min(max(added[a]-added[b], -1), 1))
+	return slices.SortedFunc(maps.Keys(found), func(a, b string) int {
+		x, y := found[a], found[b]
+		if x.bare != y.bare {
+			if y.bare {
+				return -1
+			}
+			return 1
 		}
-		return strings.Compare(a, b)
+		return cmp.Or(cmp.Compare(x.added, y.added), strings.Compare(a, b))
 	}), err
 }
 

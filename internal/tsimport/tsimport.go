@@ -44,6 +44,7 @@ type Importer struct {
 	db, record string
 	pause      time.Duration
 	tries      int
+	spacing    time.Duration
 	library    atomic.Pointer[Library]
 	wake       chan struct{}
 }
@@ -57,10 +58,19 @@ func WithRetries(n int, pause time.Duration) Option {
 	return func(i *Importer) { i.tries, i.pause = n, pause }
 }
 
+// WithSpacing puts d between the latest torrents, for the engine to keep them
+// in order.
+func WithSpacing(d time.Duration) Option {
+	return func(i *Importer) { i.spacing = d }
+}
+
+// latest is how many torrents the home page shows as added last.
+const latest = 10
+
 // New returns the importer of the TorrServer database at db, which keeps the
 // torrents it brought over in the file record.
 func New(db, record string, opts ...Option) *Importer {
-	i := &Importer{db: db, record: record, tries: 30, pause: 2 * time.Second, wake: make(chan struct{}, 1)}
+	i := &Importer{db: db, record: record, tries: 30, pause: 2 * time.Second, spacing: 1100 * time.Millisecond, wake: make(chan struct{}, 1)}
 	for _, opt := range opts {
 		opt(i)
 	}
@@ -89,20 +99,18 @@ func (i *Importer) Run(ctx context.Context, renumber Renumber) {
 	}
 }
 
-// bringOver tries until every torrent that can be brought over is.
+// bringOver tries until every torrent that can be brought over is, and what
+// is kept about each one's files has its number.
 func (i *Importer) bringOver(ctx context.Context, renumber Renumber) {
 	total := 0
+	checked := map[string]bool{}
 	var err error
 	for try := range i.tries {
-		if try > 0 {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(i.pause):
-			}
+		if try > 0 && !wait(ctx, i.pause) {
+			return
 		}
 		var n int
-		n, err = i.once(ctx, renumber)
+		n, err = i.once(ctx, renumber, checked)
 		total += n
 		if err == nil || ctx.Err() != nil || errors.Is(err, errUnreadable) {
 			break
@@ -116,6 +124,16 @@ func (i *Importer) bringOver(ctx context.Context, renumber Renumber) {
 	}
 }
 
+// wait waits for d; false when ctx ended first.
+func wait(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
 // errUnreadable is a TorrServer database or record that trying again does
 // not help with.
 var errUnreadable = errors.New("cannot read")
@@ -125,8 +143,11 @@ var errUnreadable = errors.New("cannot read")
 const failuresInARow = 3
 
 // once brings over the torrents not brought over yet, oldest first so the
-// newest stay on top, and returns how many. Its error is why some are left.
-func (i *Importer) once(ctx context.Context, renumber Renumber) (int, error) {
+// newest stay on top, and returns how many. Those brought over before only
+// have what is kept about their files renumbered again, once each (checked):
+// the user may have watched them in TorrServer since. Its error is why some
+// are left.
+func (i *Importer) once(ctx context.Context, renumber Renumber, checked map[string]bool) (int, error) {
 	if _, err := os.Stat(i.db); errors.Is(err, fs.ErrNotExist) {
 		return 0, nil // there was no TorrServer here
 	}
@@ -138,19 +159,34 @@ func (i *Importer) once(ctx context.Context, renumber Renumber) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	count, row := 0, 0
 	var left error
+	count, row := 0, 0
+	// failed notes why a torrent is left; true when the engine seems gone.
+	failed := func(err error) bool {
+		left = err
+		row++
+		return row == failuresInARow
+	}
 	for _, hash := range hashes {
-		if done[hash] {
+		if !done[hash] || checked[hash] {
 			continue
 		}
-		if ctx.Err() != nil {
+		if _, err := i.renumber(ctx, hash, renumber); err != nil {
+			if failed(err) {
+				return count, left
+			}
+			continue
+		}
+		row, checked[hash] = 0, true
+	}
+	hashes = slices.DeleteFunc(hashes, func(hash string) bool { return done[hash] })
+	for n, hash := range hashes {
+		if n > 0 && n > len(hashes)-latest && !wait(ctx, i.spacing) {
 			return count, ctx.Err()
 		}
 		finished, err := i.bring(ctx, hash, renumber)
 		if err != nil && !errors.Is(err, torrents.ErrRefused) {
-			left = err
-			if row++; row == failuresInARow {
+			if failed(err) {
 				return count, left
 			}
 			continue
@@ -162,7 +198,7 @@ func (i *Importer) once(ctx context.Context, renumber Renumber) (int, error) {
 			count++
 		}
 		if finished || err != nil {
-			done[hash] = true
+			done[hash], checked[hash] = true, true
 			if err := writeRecord(i.record, done); err != nil {
 				return count, err
 			}
@@ -189,34 +225,38 @@ func (i *Importer) bring(ctx context.Context, hash string, renumber Renumber) (b
 	if err != nil {
 		return false, err
 	}
-	t, err := library.Torrent(ctx, hash)
+	return i.renumber(ctx, hash, renumber)
+}
+
+// renumber gives what is kept about a torrent's files the engine's numbers;
+// false when the engine does not hold the torrent or know its files.
+func (i *Importer) renumber(ctx context.Context, hash string, renumber Renumber) (bool, error) {
+	t, err := (*i.library.Load()).Torrent(ctx, hash)
 	if errors.Is(err, torrents.ErrNotFound) || (err == nil && len(t.Files) == 0) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if err := renumber(hash, locate(t.Files)); err != nil {
-		return false, err
-	}
-	return true, nil
+	return true, renumber(hash, locate(t.Files))
 }
 
 // locate finds files by path: TorrServer numbers a torrent's files in order
 // of their paths, which start with the torrent's name; other engines number
-// them in the torrent's own order, without that name.
+// them in the torrent's own order, without that name (which may itself hold
+// a slash).
 func locate(files []torrents.File) store.Locate {
 	numbers := make(map[string]int, len(files))
 	for _, f := range files {
 		numbers[f.Path] = f.Number
 	}
 	return func(file string) (int, string, bool) {
-		if n, ok := numbers[file]; ok {
-			return n, file, true
+		for path, more := file, true; more; _, path, more = strings.Cut(path, "/") {
+			if n, ok := numbers[path]; ok {
+				return n, path, true
+			}
 		}
-		_, rest, _ := strings.Cut(file, "/")
-		n, ok := numbers[rest]
-		return n, rest, ok
+		return 0, "", false
 	}
 }
 

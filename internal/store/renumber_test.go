@@ -141,3 +141,30 @@ func TestConfirmedEpisodesFollowTheirFileWhenNumbersChange(t *testing.T) {
 		}
 	}
 }
+
+func TestAnEpisodeConfirmedAgainInTheOtherEngineWins(t *testing.T) {
+	// Several accounts, as the order records are looked through in varies.
+	f, err := store.OpenEpisodeMappingFile(filepath.Join(t.TempDir(), "episode-mappings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
+	for _, uid := range accounts {
+		for _, m := range []store.EpisodeMapping{
+			{Hash: renumbered, Index: 2, File: "E1.mkv", TMDBID: 1399, Season: 1, First: 1, Last: 1},
+			{Hash: renumbered, Index: 1, File: "My Show/E1.mkv", TMDBID: 1399, Season: 1, First: 5, Last: 5},
+		} {
+			if err := f.SaveEpisodeMapping(t.Context(), uid, m); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := f.Renumber(renumbered, asInSeedpipe); err != nil {
+		t.Fatal(err)
+	}
+	for _, uid := range accounts {
+		if m, _, _ := f.EpisodeMapping(t.Context(), uid, renumbered, 2); m.First != 5 {
+			t.Errorf("%s: episode %d, want the one confirmed since, 5", uid, m.First)
+		}
+	}
+}

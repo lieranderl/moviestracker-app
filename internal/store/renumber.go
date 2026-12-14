@@ -74,10 +74,11 @@ func (f *EpisodeMappingFile) Renumber(hash string, locate Locate) error {
 			m.Index, m.File = index, path
 			return m
 		},
-		// The one confirmed in the new engine is the later one.
+		// Numbers are moved each time the new engine starts, so the one not
+		// moved yet was confirmed since, in the other engine.
 		func(a, _ EpisodeMapping) bool {
 			index, path, _ := locate(a.File)
-			return a.Index == index && a.File == path
+			return a.Index != index || a.File != path
 		})
 	if !changed {
 		return nil

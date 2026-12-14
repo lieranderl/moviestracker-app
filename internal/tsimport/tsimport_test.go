@@ -3,7 +3,7 @@ package tsimport_test
 import (
 	"bytes"
 	"context"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- BitTorrent v1 names torrents by SHA-1
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -47,7 +47,7 @@ type kept struct {
 
 func torrent(name string, added int64) kept {
 	info := fmt.Appendf(nil, "d6:lengthi5e4:name%d:%s12:piece lengthi65536e6:pieces20:aaaaaaaaaaaaaaaaaaaae", len(name), name)
-	sum := sha1.Sum(info)
+	sum := sha1.Sum(info) // #nosec G401 -- BitTorrent v1 names torrents by SHA-1
 	return kept{
 		InfoBytes: info, InfoHash: hex.EncodeToString(sum[:]), DisplayName: name, Title: name, Timestamp: added,
 		Trackers: [][]string{{"http://tracker.example/announce"}, {"", "udp://other.example:80"}, {}},
@@ -88,10 +88,11 @@ func add(t *testing.T, dir string, list ...kept) {
 // fakeSeedpipe answers as seedpipe does and keeps what it was given.
 type fakeSeedpipe struct {
 	*httptest.Server
-	mu    sync.Mutex
-	added []map[string]string // each add's fields, in order
-	reply func(fields map[string]string) (status int, problem string)
-	files string // each torrent's files
+	mu      sync.Mutex
+	added   []map[string]string // each add's fields, in order
+	reply   func(fields map[string]string) (status int, problem string)
+	files   string // each torrent's files
+	missing string // a torrent it does not hold
 }
 
 func newSeedpipe(t *testing.T) *fakeSeedpipe {
@@ -124,9 +125,11 @@ func newSeedpipe(t *testing.T) *fakeSeedpipe {
 			_, _ = io.WriteString(w, f.files)
 		case strings.HasSuffix(r.URL.Path, "/status"):
 			_, _ = io.WriteString(w, `{}`)
+		case f.missing != "" && strings.HasSuffix(r.URL.Path, f.missing):
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"type":"urn:seedpipe:problem:torrent-not-found"}`)
 		default:
-			n := strings.Count(f.files, `"index"`)
-			_, _ = fmt.Fprintf(w, `{"info_hash":%q,"file_count":%d}`, filepath.Base(r.URL.Path), n)
+			_ = json.NewEncoder(w).Encode(map[string]any{"info_hash": filepath.Base(r.URL.Path), "file_count": strings.Count(f.files, `"index"`)})
 		}
 	}))
 	t.Cleanup(f.Close)
@@ -143,6 +146,8 @@ func (f *fakeSeedpipe) titles() []string {
 	return out
 }
 
+const spacing = 10 * time.Millisecond
+
 // importInto runs a start of the app: the import with f ready, until until
 // is true and it has gone quiet.
 func importInto(t *testing.T, dir string, f *fakeSeedpipe, renumber tsimport.Renumber, until func(log string) bool) string {
@@ -154,7 +159,7 @@ func importInto(t *testing.T, dir string, f *fakeSeedpipe, renumber tsimport.Ren
 	if renumber == nil {
 		renumber = func(string, store.Locate) error { return nil }
 	}
-	i := tsimport.New(dbPath(dir), filepath.Join(dir, "imported.json"), tsimport.WithRetries(5, 20*time.Millisecond))
+	i := tsimport.New(dbPath(dir), filepath.Join(dir, "imported.json"), tsimport.WithRetries(5, 20*time.Millisecond), tsimport.WithSpacing(spacing))
 	ctx, stop := context.WithCancel(t.Context())
 	ended := make(chan struct{})
 	go func() { defer close(ended); i.Run(ctx, renumber) }()
@@ -360,9 +365,78 @@ func TestSavedPositionsFollowTheirFiles(t *testing.T) {
 		"My Show/Season 1/Show.E2.mkv":  "2 Season 1/Show.E2.mkv true",
 		"My Show/Season 1/Show.E10.mkv": "1 Season 1/Show.E10.mkv true",
 		"Season 1/Show.E2.mkv":          "2 Season 1/Show.E2.mkv true",
-		"My Show/gone.mkv":              "0 gone.mkv false",
+		"My Show/gone.mkv":              "0  false",
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("files are at %v, want %v", got, want)
+	}
+}
+
+func TestPositionsSavedBackInTorrServerFollowTheirFilesTheNextTime(t *testing.T) {
+	gone, film := torrent("Gone", 100), torrent("Film", 200)
+	dir := torrServer(t, gone, film)
+	importInto(t, dir, newSeedpipe(t), nil, broughtOver(2))
+
+	// The user went back to TorrServer, watched, and chose seedpipe again,
+	// where one of the two has been deleted.
+	f := newSeedpipe(t)
+	f.missing = gone.InfoHash
+	var mu sync.Mutex
+	var moved []string
+	log := importInto(t, dir, f, func(hash string, locate store.Locate) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if n, _, ok := locate("Film/film.mkv"); n == 1 && ok {
+			moved = append(moved, hash)
+		}
+		return nil
+	}, quiet())
+	if !slices.Equal(moved, []string{film.InfoHash}) {
+		t.Errorf("renumbered %v, want the film's once", moved)
+	}
+	if got := f.titles(); len(got) != 0 || log != "" {
+		t.Errorf("added %v again; the log says %s", got, log)
+	}
+}
+
+func TestPositionsAreFoundWhenATorrentsNameHoldsASlash(t *testing.T) {
+	dir := torrServer(t, torrent("AC/DC - Live", 100))
+	f := newSeedpipe(t)
+	f.files = `[{"index":0,"path":["CD1","02.mkv"]},{"index":1,"path":["CD1","01.mkv"]}]`
+	importInto(t, dir, f, func(_ string, locate store.Locate) error {
+		if n, path, ok := locate("AC/DC - Live/CD1/01.mkv"); n != 2 || path != "CD1/01.mkv" || !ok {
+			t.Errorf("the file is at %d %s %v", n, path, ok)
+		}
+		return nil
+	}, broughtOver(1))
+}
+
+func TestTorrentsThatNeedPeersComeLast(t *testing.T) {
+	bare := torrent("Old magnet", 100)
+	bare.InfoBytes = nil
+	dir := torrServer(t, bare, torrent("B", 200), torrent("C", 300))
+	f := newSeedpipe(t)
+	importInto(t, dir, f, nil, broughtOver(3))
+	if got := f.titles(); !slices.Equal(got, []string{"B", "C", "Old magnet"}) {
+		t.Errorf("added in the order %v", got)
+	}
+}
+
+// seedpipe keeps when a torrent was added in whole seconds, and the home page
+// shows the latest ten.
+func TestTheLatestTorrentsStayInOrder(t *testing.T) {
+	var list []kept
+	for i := range 14 {
+		list = append(list, torrent(fmt.Sprintf("Film %02d", i), int64(i+1)))
+	}
+	dir := torrServer(t, list...)
+	f := newSeedpipe(t)
+	var at []time.Time
+	f.reply = func(map[string]string) (int, string) { at = append(at, time.Now()); return http.StatusCreated, "" }
+	importInto(t, dir, f, nil, broughtOver(14))
+	for i := 5; i < len(at); i++ {
+		if gap := at[i].Sub(at[i-1]); gap < spacing {
+			t.Errorf("torrent %d was added %v after the one before, want at least %v", i+1, gap, spacing)
+		}
 	}
 }

@@ -394,15 +394,30 @@ func details(add torrents.Add) map[string]string {
 	return out
 }
 
-// Add adds a magnet or a torrent URL with what Moviestracker knows of it. A
-// magnet seedpipe is still resolving is added: the list shows it resolving.
+// Add adds a magnet or a torrent URL with what Moviestracker knows of it, or
+// alone when seedpipe refuses those details. A magnet seedpipe is still
+// resolving is added: the list shows it resolving.
 func (e *Engine) Add(ctx context.Context, add torrents.Add) error {
+	err := e.add(ctx, add.Link, details(add))
+	if refusesDetails(err) {
+		return e.add(ctx, add.Link, map[string]string{})
+	}
+	return err
+}
+
+// refusesDetails says err is about a torrent's title, poster or other
+// details, not the torrent.
+func refusesDetails(err error) bool {
+	var p *problem
+	return errors.As(err, &p) && p.slug() == "invalid-torrent-details"
+}
+
+func (e *Engine) add(ctx context.Context, link string, body map[string]string) error {
 	c, err := e.client()
 	if err != nil {
 		return err
 	}
-	body := details(add)
-	body["link"] = add.Link
+	body["link"] = link
 	header, err := c.sendJSON(ctx, http.MethodPost, "/api/v1/torrents", body)
 	// A 503 pointing at an add job is a magnet seedpipe keeps resolving, which
 	// the list shows; without one seedpipe was busy and added nothing.
@@ -422,8 +437,7 @@ func (e *Engine) Upload(ctx context.Context, filename string, data []byte, title
 // link is not used), or alone when seedpipe refuses those details.
 func (e *Engine) UploadFor(ctx context.Context, filename string, data []byte, about torrents.Add) error {
 	err := e.upload(ctx, filename, data, details(about))
-	var p *problem
-	if errors.As(err, &p) && p.slug() == "invalid-torrent-details" {
+	if refusesDetails(err) {
 		return e.upload(ctx, filename, data, nil)
 	}
 	return err
