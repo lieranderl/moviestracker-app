@@ -440,3 +440,15 @@ func TestTheLatestTorrentsStayInOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestWhatSeedpipeAnswersStaysOnOneLogLine(t *testing.T) {
+	dir := torrServer(t, torrent("Film", 100))
+	f := newSeedpipe(t)
+	f.reply = func(map[string]string) (int, string) {
+		return http.StatusInternalServerError, `busy","detail":"broken\r\nlevel=ERROR msg=forged`
+	}
+	log := importInto(t, dir, f, nil, func(log string) bool { return strings.Contains(log, "not all torrents") })
+	if !strings.Contains(log, "broken%0D%0Alevel=ERROR") {
+		t.Errorf("the line break is not encoded; the log says %s", log)
+	}
+}

@@ -120,8 +120,14 @@ func (i *Importer) bringOver(ctx context.Context, renumber Renumber) {
 		slog.Info("torrents brought over from TorrServer", "torrents", total)
 	}
 	if err != nil && ctx.Err() == nil {
-		slog.Warn("not all torrents could be brought over from TorrServer; trying again at the next start", "error", err)
+		slog.Warn("not all torrents could be brought over from TorrServer; trying again at the next start", "error", logValue(err.Error()))
 	}
+}
+
+// logValue is text from TorrServer's database or seedpipe as logs show it:
+// line breaks encoded, so it cannot start a log line of its own.
+func logValue(v string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(v, "\r", "%0D"), "\n", "%0A")
 }
 
 // wait waits for d; false when ctx ended first.
@@ -193,7 +199,7 @@ func (i *Importer) once(ctx context.Context, renumber Renumber, checked map[stri
 		}
 		row = 0
 		if err != nil {
-			slog.Warn("a torrent could not be brought over from TorrServer", "torrent", hash, "error", err)
+			slog.Warn("a torrent could not be brought over from TorrServer", "torrent", logValue(hash), "error", logValue(err.Error()))
 		} else if finished {
 			count++
 		}
