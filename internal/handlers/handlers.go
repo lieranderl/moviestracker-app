@@ -77,6 +77,7 @@ type Server struct {
 	accountData        sync.RWMutex
 	localPresets       *store.DiscoveryPresetFile
 	localMappings      *store.EpisodeMappingFile
+	localProgress      *store.ProgressFile
 	customLists        *CustomLists        // the lists each account makes
 	reviews            *Reviews            // each account's ratings and notes
 	episodes           *Episodes           // each account's watched episodes
@@ -194,7 +195,7 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.localMappings = mappings
+	s.localMappings, s.localProgress = mappings, progress
 	s.episodes.UseFileMappings(mappings)
 	follows, err := store.OpenFollowFile(filepath.Join(cfg.Store.Dir(), "follows.json"))
 	if err != nil {

@@ -31,6 +31,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/sources"
 	"github.com/lieranderl/moviestracker-app/internal/streams"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/tsimport"
 	"github.com/lieranderl/moviestracker-app/internal/update"
 )
 
@@ -107,7 +108,9 @@ func main() {
 		slog.Error("cannot save the engine mode", "error", err)
 	}
 	spEngine := seedpipe.NewEngine(effective.Seedpipe.URL, effective.Seedpipe.Token)
-	spLauncher := newSeedpipe(dataDir, spEngine)
+	// Torrents a TorrServer kept here come over once seedpipe runs.
+	oldTorrents := tsimport.New(filepath.Join(dataDir, "engine", "config.db"), filepath.Join(dataDir, "torrserver-import.json"))
+	spLauncher := newSeedpipe(dataDir, spEngine, oldTorrents)
 	// One engine runs at a time: the one chosen in Sources (or MT_ENGINE).
 	switch kind := effective.EngineKind(); {
 	case kind == config.EngineSeedpipe && managedSeedpipe(env, store.State().Seedpipe, spLauncher):
@@ -203,6 +206,8 @@ func main() {
 		slog.Error("server configuration failed", "error", err)
 		os.Exit(1)
 	}
+
+	go oldTorrents.Run(releaseCtx, server.RenumberFiles)
 
 	// Stack middleware: Panic recovery (outermost) -> Security headers ->
 	// Request logging -> Host allowlist (DNS rebinding) -> Router
@@ -335,7 +340,7 @@ func newEngine(dataDir string, torrMgr *torrserver.Manager, startup config.Engin
 // seedpipe program is installed. Whenever seedpipe (re)starts, eng is pointed
 // at it. With the HLS worker beside it, seedpipe converts MKV for browsers
 // when the worker's check passes.
-func newSeedpipe(dataDir string, eng *seedpipe.Engine) *seedpipe.Launcher {
+func newSeedpipe(dataDir string, eng *seedpipe.Engine, oldTorrents *tsimport.Importer) *seedpipe.Launcher {
 	executable, _ := os.Executable()
 	binary := seedpipe.FindBinary(os.Getenv, executable, dataDir)
 	if binary == "" {
@@ -364,6 +369,9 @@ func newSeedpipe(dataDir string, eng *seedpipe.Engine) *seedpipe.Launcher {
 			if err := eng.SetEndpoint(url, token); err != nil {
 				slog.Error("cannot use the seedpipe address", "error", err)
 			}
+			// An engine of its own: eng may be pointed at another seedpipe
+			// meanwhile, which these torrents are not for.
+			oldTorrents.Ready(seedpipe.NewEngine(url, token))
 		},
 	})
 }
