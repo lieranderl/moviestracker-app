@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/config"
-	"github.com/lieranderl/moviestracker-app/internal/i18n"
 	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/views"
@@ -184,27 +183,4 @@ func (s *Server) handleRestartSeedpipe(w http.ResponseWriter, r *http.Request) {
 		_ = s.spEngine.SetEndpoint(s.spLauncher.Endpoint())
 	}
 	patchSource(w, r, views.EngineSource(s.sourcesView(), st), nil)
-}
-
-// seedpipePID is the managed seedpipe's process while it runs.
-func (s *Server) seedpipePID() (int, bool) {
-	if s.spLauncher == nil {
-		return 0, false
-	}
-	st := s.spLauncher.Status()
-	return st.PID, st.State == seedpipe.Running && st.PID > 0
-}
-
-// seedpipeNotes are the dashboard's notes about the managed seedpipe.
-func (s *Server) seedpipeNotes(ctx context.Context) []string {
-	if !s.seedpipeManaged() {
-		return nil
-	}
-	switch st := s.spLauncher.Status(); {
-	case st.State != seedpipe.Running && st.LastError != "":
-		return []string{i18n.Tf(ctx, "seedpipe is not running: %s", st.LastError)}
-	case st.Restarts > 0:
-		return []string{i18n.N(ctx, st.Restarts, "seedpipe restarted %d time since Moviestracker started.", "seedpipe restarted %d times since Moviestracker started.")}
-	}
-	return nil
 }

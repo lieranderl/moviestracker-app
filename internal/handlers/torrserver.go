@@ -271,7 +271,7 @@ func (s *Server) handleTorrServerAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, f := range files {
 		if err := engine.Upload(ctx, f.name, f.data, title); err != nil {
-			slog.Warn("TorrServer did not add a torrent file", "file", logValue(f.name), "error", logError(err))
+			slog.Warn("the engine did not add a torrent file", "file", logValue(f.name), "error", logError(err))
 			failed = append(failed, f.name)
 			continue
 		}
