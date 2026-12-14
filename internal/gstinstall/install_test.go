@@ -49,17 +49,6 @@ touch "$root/1.28.7/lib/libgstreamer-1.0.0.dylib"
 	return script, gate
 }
 
-func waitFor(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !ok() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
 func TestInstallingGStreamerShowsProgressThenUsesIt(t *testing.T) {
 	script, gate := fakeScript(t)
 	root := filepath.Join(t.TempDir(), "gstreamer")

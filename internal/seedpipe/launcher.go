@@ -404,6 +404,9 @@ func (l *Launcher) checkWorker() *workerCheck {
 	return c
 }
 
+// HasWorker reports whether seedpipe has an HLS worker beside it.
+func (l *Launcher) HasWorker() bool { return l.cfg.HLSWorker != "" }
+
 // PrepareWorker runs the HLS worker's check once, waiting up to timeout. The
 // first load of a GStreamer just downloaded is slow (macOS checks each new
 // library, and GStreamer scans its plugins); afterwards the check at the
@@ -722,12 +725,26 @@ func FindWorker(binary string) string {
 	return ""
 }
 
-// GStreamerEnv is the environment that lets the HLS worker load the macOS
+// windowsGStreamer is the file that tells a Windows GStreamer's bin folder.
+const windowsGStreamer = "gstreamer-1.0-0.dll"
+
+// GStreamerEnv is the environment that lets the HLS worker load the
 // GStreamer Moviestracker downloaded into dir: its libraries, plugins and
 // plugin scanner. It is nil for "" or a folder without GStreamer.
-func GStreamerEnv(dir string) []string {
+func GStreamerEnv(dir string, getenv func(string) string) []string {
 	if dir == "" {
 		return nil
+	}
+	if bin := filepath.Join(dir, "bin"); exists(filepath.Join(bin, windowsGStreamer)) {
+		return []string{
+			firstOnPath(bin, getenv),
+			"GST_PLUGIN_SYSTEM_PATH_1_0=" + filepath.Join(dir, "lib", "gstreamer-1.0"),
+			"GST_PLUGIN_SCANNER_1_0=" + filepath.Join(dir, "libexec", "gstreamer-1.0", "gst-plugin-scanner.exe"),
+			// Nothing of another GStreamer on the computer: not its
+			// plugins, nor the list of them it keeps for the user.
+			"GST_PLUGIN_PATH_1_0=", "GST_PLUGIN_PATH=",
+			"GST_REGISTRY_1_0=" + filepath.Join(dir, "registry.bin"),
+		}
 	}
 	lib := filepath.Join(dir, "lib")
 	if _, err := os.Stat(filepath.Join(lib, "libgstreamer-1.0.0.dylib")); err != nil {
@@ -755,19 +772,24 @@ func SystemGStreamerEnv(getenv func(string) string) []string {
 		}
 		// The installer names the runtime's folder; some guides name its bin.
 		bin := filepath.Join(root, "bin")
-		if !exists(filepath.Join(bin, "gstreamer-1.0-0.dll")) {
+		if !exists(filepath.Join(bin, windowsGStreamer)) {
 			bin = filepath.Clean(root)
-			if !exists(filepath.Join(bin, "gstreamer-1.0-0.dll")) {
+			if !exists(filepath.Join(bin, windowsGStreamer)) {
 				continue
 			}
 		}
-		path := bin
-		if old := getenv("PATH"); old != "" {
-			path += string(filepath.ListSeparator) + old
-		}
-		return []string{"PATH=" + path}
+		return []string{firstOnPath(bin, getenv)}
 	}
 	return nil
+}
+
+// firstOnPath is PATH with bin before the rest: Windows looks for the
+// libraries of a program there.
+func firstOnPath(bin string, getenv func(string) string) string {
+	if old := getenv("PATH"); old != "" {
+		bin += string(filepath.ListSeparator) + old
+	}
+	return "PATH=" + bin
 }
 
 func exists(path string) bool {

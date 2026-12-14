@@ -5,25 +5,30 @@
 #   scripts/torrserver.lock        TorrServer's version and the SHA-256 GitHub
 #                                  publishes for each file, and its licence's
 #   macos/install-gstreamer.sh     GStreamer's version, SHA-256 and size
+#   internal/gstinstall/windows.lock
+#                                  GStreamer's packages for Windows: their
+#                                  version, sizes, SHA-256 and addresses
 #
 # It prints one line per pin it moved ("TorrServer MatriX.145 → MatriX.146")
 # and nothing when all are current. .github/workflows/pins.yml opens a pull
 # request with the result; CI then builds and tests with the new versions.
 #
 # Needs curl and jq. GH_TOKEN, when set, is sent to GitHub's API.
-# Tests replace upstream with PINS_GITHUB_API, PINS_GITHUB_RAW and
-# PINS_GSTREAMER, the repository with PINS_ROOT, and the time with PINS_NOW.
+# Tests replace upstream with PINS_GITHUB_API, PINS_GITHUB_RAW,
+# PINS_GSTREAMER and PINS_PYPI, the repository with PINS_ROOT, and the time with PINS_NOW.
 set -euo pipefail
 
 root="${PINS_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 github_api="${PINS_GITHUB_API:-https://api.github.com}"
 github_raw="${PINS_GITHUB_RAW:-https://raw.githubusercontent.com}"
 gstreamer="${PINS_GSTREAMER:-https://gstreamer.freedesktop.org/data/pkg/osx}"
+pypi="${PINS_PYPI:-https://pypi.org/pypi}"
 now="${PINS_NOW:-$(date +%s)}"
 min_age=$((7 * 24 * 3600))
 
 lock="$root/scripts/torrserver.lock"
 gst_script="$root/macos/install-gstreamer.sh"
+gst_windows="$root/internal/gstinstall/windows.lock"
 
 fail() {
   echo "update-pins: $*" >&2
@@ -122,5 +127,37 @@ update_gstreamer() {
   echo "GStreamer $pinned → $latest"
 }
 
+# The Windows app unpacks GStreamer's own Python packages from PyPI. They are
+# uploaded one by one, the Mac's first, so the newest stable version is taken
+# that has a Windows file in every package, the youngest a week old.
+update_gstreamer_windows() {
+  local pinned latest lines packages=() name
+  pinned="$(awk '$1 == "version" {print $2}' "$gst_windows")"
+  while read -r name; do packages+=("$name"); done < <(awk 'NF == 4 && $1 != "#" {print $1}' "$gst_windows")
+  [ "${#packages[@]}" -gt 0 ] || fail "$gst_windows names no packages"
+  # One line per version and package: version, name, size, SHA-256, address.
+  lines="$(for name in "${packages[@]}"; do
+    fetch "$pypi/$name/json" | jq -r --arg name "$name" --argjson before "$((now - min_age))" '
+      .releases | to_entries[] | .key as $v
+      | select($v | test("^1\\.[0-9]*[02468]\\.[0-9]+$"))
+      | .value[] | select(.filename == "\($name)-\($v)-cp39-abi3-win_amd64.whl" and (.yanked | not))
+      | select((.upload_time_iso_8601 | sub("\\.[0-9]+"; "") | fromdateiso8601) <= $before)
+      | [$v, $name, .size, .digests.sha256, .url] | join(" ")'
+  done)"
+  latest="$(awk -v want="${#packages[@]}" '{n[$1]++} END {for (v in n) if (n[v] == want) print v}' <<<"$lines" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
+  [ -n "$latest" ] || fail "no GStreamer version has all its Windows packages at $pypi"
+  is_newer "$latest" "$pinned" || return 0
+  awk -v v="$latest" '$1 == v && ($3 !~ /^[0-9]+$/ || $4 !~ /^[0-9a-f]+$/ || length($4) != 64 || $5 !~ /^https:\/\/files\.pythonhosted\.org\//) {bad = 1} END {exit bad}' <<<"$lines" ||
+    fail "GStreamer $latest: PyPI gives no size, SHA-256 or address for a Windows package"
+  {
+    sed -n '/^#/p' "$gst_windows"
+    echo "version $latest"
+    awk -v v="$latest" '$1 == v {print $2, $3, $4, $5}' <<<"$lines"
+  } >"$gst_windows.next"
+  mv "$gst_windows.next" "$gst_windows"
+  echo "GStreamer for Windows $pinned → $latest"
+}
+
 update_torrserver
 update_gstreamer
+update_gstreamer_windows

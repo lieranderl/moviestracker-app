@@ -17,10 +17,11 @@ import (
 // topicGStreamer is the GStreamer download, while a page shows it.
 const topicGStreamer = "gstreamer"
 
-// gstCan reports whether Moviestracker can download GStreamer: in the macOS
-// app, for the TorrServer or seedpipe it runs itself.
+// gstCan reports whether Moviestracker can download GStreamer: for the
+// seedpipe it runs itself, and in the macOS app for its TorrServer (the
+// Windows one carries its own).
 func (s *Server) gstCan() bool {
-	return s.gst != nil && (s.managed() || s.seedpipeManaged())
+	return s.gst != nil && (s.seedpipeManaged() || s.managed() && s.gst.ForTorrServer())
 }
 
 // gstWorking reports whether the engine described by info converts with
@@ -43,9 +44,9 @@ func (s *Server) gstWorking(info torrents.Info, st gstinstall.Status) (bool, str
 func (s *Server) gstSetup(user *auth.User, st gstinstall.Status, info torrents.Info) views.GStreamerSetup {
 	working, version := s.gstWorking(info, st)
 	v := views.GStreamerSetup{
-		Can: s.gstCan(), Admin: user != nil && user.IsAdmin(),
+		Can: s.gstCan(), Follow: s.gst != nil, Admin: user != nil && user.IsAdmin(),
 		Phase: string(st.Phase), Error: st.Error, Installed: st.Installed, Pinned: st.Pinned,
-		Size: size(st.Total), Working: working, Version: version,
+		Size: size(st.Total), From: st.From, Disk: size(st.Disk), Working: working, Version: version,
 	}
 	if st.Phase == gstinstall.Downloading && st.Total > 0 {
 		v.Percent = int(st.Downloaded * 100 / st.Total)
@@ -65,7 +66,7 @@ func (s *Server) gstStatus() gstinstall.Status {
 // gstNow builds the card from a fresh engine check, for a page render.
 func (s *Server) gstNow(ctx context.Context, user *auth.User) views.GStreamerSetup {
 	if !s.gstCan() {
-		return views.GStreamerSetup{}
+		return views.GStreamerSetup{Follow: s.gst != nil}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

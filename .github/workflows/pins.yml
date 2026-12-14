@@ -1,7 +1,7 @@
 name: Pin updates
 
 # Every week, moves the TorrServer and GStreamer pins (scripts/torrserver.lock,
-# macos/install-gstreamer.sh) to their latest stable releases, once those are
+# macos/install-gstreamer.sh, internal/gstinstall/windows.lock) to their latest stable releases, once those are
 # a week old, and opens a pull request for a person to check: CI builds and
 # tests with the new versions, and playback wants a look on a Mac before it
 # merges (see docs/MAINTAINING.md). Apps get them with the next release.
@@ -98,7 +98,7 @@ jobs:
           body="$(printf '%s\n' \
             "Upstream released newer stable versions, at least a week old:" "" \
             "$(sed 's/^/- /' "$RUNNER_TEMP/moved.txt")" "" \
-            "Checksums are the ones upstream publishes (GitHub's asset digests for TorrServer, the \`.sha256sum\` beside GStreamer's installer). CI builds the apps and the image and tests them with these versions." "" \
+            "Checksums are the ones upstream publishes (GitHub's asset digests for TorrServer, the \`.sha256sum\` beside GStreamer's installer, PyPI's for its Windows packages). CI builds the apps and the image and tests them with these versions." "" \
             "Before merging: play an MKV (HLS) and an MP4 (Direct) in the Mac app, as docs/MAINTAINING.md asks." "" \
             "Opened by \`.github/workflows/pins.yml\`.")"
           if [ -n "$(gh pr list -R "$REPO" --head "$branch" --state open --json number --jq '.[].number')" ]; then

@@ -1015,7 +1015,7 @@ var ru = map[string]string{
 	"Download":                  "Загрузка",
 	"Downloading GStreamer %s…": "Загрузка GStreamer %s…",
 	"Everyone who uses Moviestracker signs in with their own account.":                                    "Каждый, кто пользуется Moviestracker, входит под своей учётной записью.",
-	"From gstreamer.freedesktop.org, about 350 MB on disk. No admin password.":                            "С gstreamer.freedesktop.org, около 350 МБ на диске. Пароль администратора не нужен.",
+	"From %s, about %s on disk. No admin password.":                                                       "С %s, около %s на диске. Пароль администратора не нужен.",
 	"GStreamer %s comes with this version of Moviestracker; the torrent server uses %s until you update.": "С этой версией Moviestracker поставляется GStreamer %s; до обновления торрент-сервер использует %s.",
 	"GStreamer %s is ready: the torrent server runs with it, so MKV files now play in the browser.":       "GStreamer %s готов: торрент-сервер работает с ним, и MKV-файлы теперь воспроизводятся в браузере.",
 	"GStreamer download":          "Загрузка GStreamer",

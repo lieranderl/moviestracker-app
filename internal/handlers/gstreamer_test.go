@@ -170,3 +170,99 @@ func TestTheGStreamerCardSaysSeedpipeConvertsOnceItsHLSIsOn(t *testing.T) {
 		t.Errorf("with seedpipe's HLS on, the card should say MKV files play, not offer the download:\n%s", page)
 	}
 }
+
+// withWindowsGStreamerDownload gives the server the Windows app's GStreamer
+// installer, whose download does not end before the test does.
+func withWindowsGStreamerDownload(t *testing.T) localOption {
+	t.Helper()
+	over := make(chan struct{})
+	pypi := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { <-over }))
+	inst := gstinstall.NewFromPackages(gstinstall.Release{
+		Version:  "1.28.9",
+		Packages: []gstinstall.Package{{Name: "gstreamer_libs", URL: pypi.URL, Size: 100 << 20}},
+	}, filepath.Join(t.TempDir(), "gstreamer"), nil)
+	t.Cleanup(func() {
+		inst.Close()
+		close(over)
+		pypi.Close()
+		for inst.Status().Running() {
+			time.Sleep(time.Millisecond)
+		}
+	})
+	return func(c *handlers.Config) { c.GStreamer = inst }
+}
+
+func TestTheAdminInstallsGStreamerForSeedpipeOnWindows(t *testing.T) {
+	prepare, spOpt := withAppsSeedpipe(t, false)
+	l := newLocal(t, prepare, spOpt, withWindowsGStreamerDownload(t))
+	admin := l.admin(t)
+
+	page := l.do(t, httptest.NewRequest(http.MethodGet, "/settings/sources", nil), admin).Body.String()
+	if !strings.Contains(page, "Install GStreamer (100 MB)") || !strings.Contains(page, "From pypi.org, about 150 MB on disk") {
+		t.Fatalf("Sources page does not offer GStreamer, its size and where it comes from:\n%s", page)
+	}
+	rr := l.action(t, "/api/gstreamer/install", `{}`, admin)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "Downloading GStreamer 1.28.9") {
+		t.Fatalf("starting the install = %d:\n%s", rr.Code, rr.Body.String())
+	}
+}
+
+// Windows' TorrServer carries a GStreamer of its own.
+func TestGStreamerIsNotOfferedForTorrServerOnWindows(t *testing.T) {
+	engineOpt, _ := withEngine(t)
+	l := newLocal(t, withAdmin(t), engineOpt, withWindowsGStreamerDownload(t))
+	admin := l.admin(t)
+	l.action(t, "/api/settings/sources/torrserver", `{"torrserverMode":"managed"}`, admin)
+	page := l.do(t, httptest.NewRequest(http.MethodGet, "/settings/sources", nil), admin).Body.String()
+	if strings.Contains(page, "Install GStreamer") {
+		t.Error("GStreamer is offered for a TorrServer that has it")
+	}
+	if rr := l.action(t, "/api/gstreamer/install", `{}`, admin); rr.Code != http.StatusNotFound {
+		t.Errorf("installing it for TorrServer = %d, want 404", rr.Code)
+	}
+}
+
+func TestChoosingSeedpipeBringsUpTheGStreamerOfferOnTheOpenPage(t *testing.T) {
+	prepare, spOpt := withAppsSeedpipe(t, false)
+	l := newLocal(t, func(st *config.Store) {
+		prepare(st)
+		if err := st.Update(func(s *config.State) error { s.Engine = config.EngineTorrServer; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}, spOpt, withWindowsGStreamerDownload(t))
+	admin := l.admin(t)
+
+	for _, path := range []string{"/settings/sources", "/torrents"} {
+		page := l.do(t, httptest.NewRequest(http.MethodGet, path, nil), admin).Body.String()
+		if strings.Contains(page, "Install GStreamer (") {
+			t.Errorf("%s offers GStreamer before seedpipe is chosen", path)
+		}
+		if !strings.Contains(page, `id="gst-setup"`) || !strings.Contains(page, `/api/gstreamer`) {
+			t.Errorf("%s has no place for the offer, nor follows it", path)
+		}
+	}
+}
+
+func TestTheOpenGStreamerCardFollowsAChangeOfEngine(t *testing.T) {
+	ts := newFakeEngine(t, false)
+	prepare, spOpt := withAppsSeedpipe(t, false)
+	l := newLocal(t, prepare, spOpt, withWindowsGStreamerDownload(t), fastLive)
+	admin := l.admin(t)
+	time.AfterFunc(500*time.Millisecond, func() {
+		l.action(t, "/api/settings/sources/torrserver", `{"torrserverMode":"external","torrserverUrl":"`+ts.URL+`"}`, admin)
+	})
+	body := openStreams(t, l, admin, 2*time.Second, "/api/gstreamer")[0]
+	offer, gone := strings.Index(body, "Install GStreamer (100 MB)"), strings.LastIndex(body, `<div id="gst-setup"></div>`)
+	if offer < 0 || gone < offer {
+		t.Errorf("the open card does not follow the engine (offer at %d, gone at %d):\n%s", offer, gone, body)
+	}
+}
+
+func TestTheStreamingPageOffersGStreamerForSeedpipe(t *testing.T) {
+	prepare, spOpt := withAppsSeedpipe(t, false)
+	l := newLocal(t, prepare, spOpt, withWindowsGStreamerDownload(t))
+	page := l.do(t, httptest.NewRequest(http.MethodGet, "/torrents", nil), l.admin(t)).Body.String()
+	if !strings.Contains(page, "Install GStreamer (100 MB)") {
+		t.Error("the Streaming page does not offer GStreamer, though MKV files do not play there")
+	}
+}

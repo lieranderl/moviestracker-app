@@ -67,7 +67,7 @@ type Server struct {
 	active             atomic.Pointer[activeEngine]      // the engine in use; one at a time
 	engine             *engine.Supervisor                // nil without a TorrServer program
 	spLauncher         *seedpipe.Launcher                // nil without a seedpipe program
-	gst                *gstinstall.Installer             // downloads GStreamer in the macOS app; nil elsewhere
+	gst                *gstinstall.Installer             // downloads GStreamer in the macOS and Windows apps; nil elsewhere
 	updates            *update.Checker                   // new releases; nil never tells
 	links              atomic.Pointer[streamlink.Signer] // signs the links external players open
 	playing            atomic.Int64                      // media responses streaming through the proxy

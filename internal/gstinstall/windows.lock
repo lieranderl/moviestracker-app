@@ -1,0 +1,9 @@
+# GStreamer for Windows Moviestracker is tested with: the GStreamer project's own
+# packages on PyPI (plain zip files), with the SHA-256 PyPI publishes for each.
+# scripts/update-pins.sh moves all lines together.
+version 1.28.9
+gstreamer_libs 33063469 624c342cea158a877832fc238adc3223327aaf0f36582f4e3007229de4308157 https://files.pythonhosted.org/packages/02/59/e1e66a76286e538cb250a7a0bd57656933f5844d8ee77519b67102dcabcf/gstreamer_libs-1.28.9-cp39-abi3-win_amd64.whl
+gstreamer_plugins 49742001 b2f66ed28b6b45f5390cbe026474dfd7bf152c81218d038e59cff34e95ec5897 https://files.pythonhosted.org/packages/12/c5/06069d55e4a1c7382db21976485e818e741d8003579f7b806f6eb193796b/gstreamer_plugins-1.28.9-cp39-abi3-win_amd64.whl
+gstreamer_plugins_libs 21171303 28d92c207de093461d1711ea2c5f2ca1f66bd62b79017e335f7d751fa1965629 https://files.pythonhosted.org/packages/51/ce/6e7b0fac572ac563bc99bbd0345c69f470ea6c43ff9ff0bc512e977e048e/gstreamer_plugins_libs-1.28.9-cp39-abi3-win_amd64.whl
+gstreamer_plugins_restricted 1515341 3d9a213fa62360b7a349d5810c3d4d7d032bd82a78ad1eb82c9c46f7b583902c https://files.pythonhosted.org/packages/28/d9/8088074ef54d0cae8581fb1bf982ec47b5d838e2157164ea2733b76ece22/gstreamer_plugins_restricted-1.28.9-cp39-abi3-win_amd64.whl
+gstreamer_ext_runtime 1004084 dd9994cd35777c02a740a09063094021772ac0d2386998d722e65c09e8e0aafd https://files.pythonhosted.org/packages/25/e9/1b3d79c7205788cd064c99762f4649ffb57c413c5eb0d48163c1b765ce7a/gstreamer_ext_runtime-1.28.9-cp39-abi3-win_amd64.whl

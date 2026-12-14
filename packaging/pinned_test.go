@@ -15,11 +15,13 @@ import (
 	"testing"
 )
 
-// pins is what scripts/torrserver.lock and macos/install-gstreamer.sh pin.
+// pins is what scripts/torrserver.lock, macos/install-gstreamer.sh and
+// internal/gstinstall/windows.lock pin.
 type pins struct {
 	torrServer string // "MatriX.150"
 	gstVersion string // "1.28.9"
 	gstSize    string // the runtime installer's size in bytes
+	gstWindows string // "1.28.9", of the Windows packages
 }
 
 func pinned(t *testing.T) pins {
@@ -30,6 +32,7 @@ func pinned(t *testing.T) pins {
 		torrServer: match(t, lock, `(?m)^version (MatriX\.\d+)$`),
 		gstVersion: match(t, script, `(?m)^gst_version="([0-9.]+)"$`),
 		gstSize:    match(t, script, `(?m)^gst_size=(\d+)$`),
+		gstWindows: match(t, readRepo(t, "internal/gstinstall/windows.lock"), `(?m)^version ([0-9.]+)$`),
 	}
 }
 

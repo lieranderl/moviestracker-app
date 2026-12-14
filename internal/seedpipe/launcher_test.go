@@ -607,11 +607,11 @@ func TestTheHLSWorkerIsFoundBesideSeedpipe(t *testing.T) {
 }
 
 func TestADownloadedGStreamerIsGivenToTheHLSWorker(t *testing.T) {
-	if got := seedpipe.GStreamerEnv(""); got != nil {
+	if got := seedpipe.GStreamerEnv("", os.Getenv); got != nil {
 		t.Errorf("no GStreamer folder, yet %q", got)
 	}
 	dir := t.TempDir()
-	if got := seedpipe.GStreamerEnv(dir); got != nil {
+	if got := seedpipe.GStreamerEnv(dir, os.Getenv); got != nil {
 		t.Errorf("a folder without GStreamer gave %q", got)
 	}
 	lib := filepath.Join(dir, "lib")
@@ -625,7 +625,7 @@ func TestADownloadedGStreamerIsGivenToTheHLSWorker(t *testing.T) {
 		"DYLD_FALLBACK_LIBRARY_PATH=" + lib,
 		"GST_PLUGIN_SYSTEM_PATH_1_0=" + filepath.Join(lib, "gstreamer-1.0"),
 	}
-	if got := seedpipe.GStreamerEnv(dir); !slices.Equal(got, want) {
+	if got := seedpipe.GStreamerEnv(dir, os.Getenv); !slices.Equal(got, want) {
 		t.Errorf("without a plugin scanner: %q, want %q", got, want)
 	}
 	scanner := filepath.Join(dir, "libexec", "gstreamer-1.0", "gst-plugin-scanner")
@@ -635,8 +635,31 @@ func TestADownloadedGStreamerIsGivenToTheHLSWorker(t *testing.T) {
 	if err := os.WriteFile(scanner, nil, 0o700); err != nil { // #nosec G306 -- a program
 		t.Fatal(err)
 	}
-	if got := seedpipe.GStreamerEnv(dir); !slices.Equal(got, append(want, "GST_PLUGIN_SCANNER_1_0="+scanner)) {
+	if got := seedpipe.GStreamerEnv(dir, os.Getenv); !slices.Equal(got, append(want, "GST_PLUGIN_SCANNER_1_0="+scanner)) {
 		t.Errorf("with a plugin scanner: %q", got)
+	}
+}
+
+func TestAGStreamerDownloadedOnWindowsIsTheOnlyOneTheHLSWorkerSees(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "gstreamer-1.0-0.dll"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(name string) string { return map[string]string{"PATH": "/usr/bin"}[name] }
+	want := []string{
+		"PATH=" + bin + string(filepath.ListSeparator) + "/usr/bin",
+		"GST_PLUGIN_SYSTEM_PATH_1_0=" + filepath.Join(dir, "lib", "gstreamer-1.0"),
+		"GST_PLUGIN_SCANNER_1_0=" + filepath.Join(dir, "libexec", "gstreamer-1.0", "gst-plugin-scanner.exe"),
+		// Another GStreamer on the computer has its own plugins and list of them.
+		"GST_PLUGIN_PATH_1_0=", "GST_PLUGIN_PATH=",
+		"GST_REGISTRY_1_0=" + filepath.Join(dir, "registry.bin"),
+	}
+	if got := seedpipe.GStreamerEnv(dir, getenv); !slices.Equal(got, want) {
+		t.Errorf("environment = %q, want %q", got, want)
 	}
 }
 
