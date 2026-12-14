@@ -12,8 +12,8 @@
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",
     "daisyui": "5.8.3",
-    "lucide": "1.85.0",
-    "simple-icons": "16.39.0",
+    "lucide": "1.88.0",
+    "simple-icons": "16.40.0",
     "tailwindcss": "4.3.5"
   },
   "dependencies": {
