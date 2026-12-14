@@ -1,0 +1,265 @@
+// Package tsimport brings the torrents of the TorrServer that Moviestracker
+// ran into the seedpipe it runs now. It reads TorrServer's own database, so
+// it needs no TorrServer program and no peers, and never changes that file:
+// it stays as a backup. Each torrent is brought over once, so one deleted
+// afterwards does not come back.
+package tsimport
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/lieranderl/moviestracker-app/internal/store"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
+)
+
+// Library is the engine the torrents go to.
+type Library interface {
+	// UploadFor adds a .torrent file with what is known of it; its error is
+	// torrents.ErrRefused when the engine can never take the torrent.
+	UploadFor(ctx context.Context, filename string, data []byte, about torrents.Add) error
+	// Add adds a torrent by magnet.
+	Add(ctx context.Context, add torrents.Add) error
+	// Torrent returns a torrent with its files.
+	Torrent(ctx context.Context, hash string) (torrents.Torrent, error)
+}
+
+// Renumber moves what accounts keep about a torrent's files (where they
+// stopped, confirmed episodes) to the numbers and paths locate gives.
+type Renumber func(hash string, locate store.Locate) error
+
+// Importer brings torrents over when the engine is ready.
+type Importer struct {
+	db, record string
+	pause      time.Duration
+	tries      int
+	library    atomic.Pointer[Library]
+	wake       chan struct{}
+}
+
+// Option changes how an Importer works.
+type Option func(*Importer)
+
+// WithRetries makes it try up to n times, pause apart, while TorrServer
+// still has its database open or the engine does not answer.
+func WithRetries(n int, pause time.Duration) Option {
+	return func(i *Importer) { i.tries, i.pause = n, pause }
+}
+
+// New returns the importer of the TorrServer database at db, which keeps the
+// torrents it brought over in the file record.
+func New(db, record string, opts ...Option) *Importer {
+	i := &Importer{db: db, record: record, tries: 30, pause: 2 * time.Second, wake: make(chan struct{}, 1)}
+	for _, opt := range opts {
+		opt(i)
+	}
+	return i
+}
+
+// Ready says library answers now and takes the torrents, from here on in
+// place of an earlier one (a restarted engine). It does not wait for them.
+func (i *Importer) Ready(library Library) {
+	i.library.Store(&library)
+	select {
+	case i.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Run brings torrents over each time the engine is ready, until ctx ends.
+func (i *Importer) Run(ctx context.Context, renumber Renumber) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-i.wake:
+		}
+		i.bringOver(ctx, renumber)
+	}
+}
+
+// bringOver tries until every torrent that can be brought over is.
+func (i *Importer) bringOver(ctx context.Context, renumber Renumber) {
+	total := 0
+	var err error
+	for try := range i.tries {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(i.pause):
+			}
+		}
+		var n int
+		n, err = i.once(ctx, renumber)
+		total += n
+		if err == nil || ctx.Err() != nil || errors.Is(err, errUnreadable) {
+			break
+		}
+	}
+	if total > 0 {
+		slog.Info("torrents brought over from TorrServer", "torrents", total)
+	}
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("not all torrents could be brought over from TorrServer; trying again at the next start", "error", err)
+	}
+}
+
+// errUnreadable is a TorrServer database or record that trying again does
+// not help with.
+var errUnreadable = errors.New("cannot read")
+
+// failuresInARow is how many torrents may fail one after another before the
+// engine is taken to be gone.
+const failuresInARow = 3
+
+// once brings over the torrents not brought over yet, oldest first so the
+// newest stay on top, and returns how many. Its error is why some are left.
+func (i *Importer) once(ctx context.Context, renumber Renumber) (int, error) {
+	if _, err := os.Stat(i.db); errors.Is(err, fs.ErrNotExist) {
+		return 0, nil // there was no TorrServer here
+	}
+	done, err := readRecord(i.record)
+	if err != nil {
+		return 0, fmt.Errorf("%w the record of what was brought over: %w", errUnreadable, err)
+	}
+	hashes, err := listed(i.db)
+	if err != nil {
+		return 0, err
+	}
+	count, row := 0, 0
+	var left error
+	for _, hash := range hashes {
+		if done[hash] {
+			continue
+		}
+		if ctx.Err() != nil {
+			return count, ctx.Err()
+		}
+		finished, err := i.bring(ctx, hash, renumber)
+		if err != nil && !errors.Is(err, torrents.ErrRefused) {
+			left = err
+			if row++; row == failuresInARow {
+				return count, left
+			}
+			continue
+		}
+		row = 0
+		if err != nil {
+			slog.Warn("a torrent could not be brought over from TorrServer", "torrent", hash, "error", err)
+		} else if finished {
+			count++
+		}
+		if finished || err != nil {
+			done[hash] = true
+			if err := writeRecord(i.record, done); err != nil {
+				return count, err
+			}
+		}
+	}
+	return count, left
+}
+
+// bring brings one torrent over. It is false without an error for one whose
+// files the engine still has to ask peers for; the next start looks again.
+func (i *Importer) bring(ctx context.Context, hash string, renumber Renumber) (bool, error) {
+	saved, err := load(i.db, hash)
+	if err != nil {
+		return false, err
+	}
+	library := *i.library.Load()
+	if file, ok := saved.torrentFile(); ok {
+		err = library.UploadFor(ctx, hash+".torrent", file, saved.about())
+	} else {
+		add := saved.about()
+		add.Link = saved.magnet(hash)
+		err = library.Add(ctx, add)
+	}
+	if err != nil {
+		return false, err
+	}
+	t, err := library.Torrent(ctx, hash)
+	if errors.Is(err, torrents.ErrNotFound) || (err == nil && len(t.Files) == 0) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := renumber(hash, locate(t.Files)); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// locate finds files by path: TorrServer numbers a torrent's files in order
+// of their paths, which start with the torrent's name; other engines number
+// them in the torrent's own order, without that name.
+func locate(files []torrents.File) store.Locate {
+	numbers := make(map[string]int, len(files))
+	for _, f := range files {
+		numbers[f.Path] = f.Number
+	}
+	return func(file string) (int, string, bool) {
+		if n, ok := numbers[file]; ok {
+			return n, file, true
+		}
+		_, rest, _ := strings.Cut(file, "/")
+		n, ok := numbers[rest]
+		return n, rest, ok
+	}
+}
+
+// record is the file that keeps which torrents were brought over.
+type record struct {
+	Torrents []string `json:"torrents"`
+}
+
+func readRecord(path string) (map[string]bool, error) {
+	done := map[string]bool{}
+	data, err := os.ReadFile(filepath.Clean(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return done, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var r record
+	if err := json.Unmarshal(data, &r); err != nil {
+		return nil, err
+	}
+	for _, hash := range r.Torrents {
+		done[hash] = true
+	}
+	return done, nil
+}
+
+func writeRecord(path string, done map[string]bool) error {
+	data, err := json.Marshal(record{Torrents: slices.Sorted(maps.Keys(done))})
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}

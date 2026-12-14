@@ -8,6 +8,7 @@ require (
 	github.com/a-h/templ v0.3.1118
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/starfederation/datastar-go v1.2.2
+	go.etcd.io/bbolt v1.5.1
 	golang.org/x/crypto v0.60.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
