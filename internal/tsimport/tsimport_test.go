@@ -505,3 +505,60 @@ func recorded(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, "imported.json"))
 	return err == nil
 }
+
+// Enough torrents for a tree of pages, some larger than a page.
+func TestEveryTorrentOfALargeDatabaseComesOver(t *testing.T) {
+	var list []kept
+	for i := range 300 {
+		k := torrent(fmt.Sprintf("Film %03d", i), int64(i+1))
+		if i%50 == 0 {
+			k.Data = strings.Repeat("x", 3*os.Getpagesize())
+		}
+		list = append(list, k)
+	}
+	f := newSeedpipe(t)
+	importInto(t, torrServer(t, list...), f, nil, broughtOver(300))
+	got := f.titles()
+	if len(got) != 300 {
+		t.Fatalf("%d torrents came over", len(got))
+	}
+	for i, title := range got {
+		if title != list[i].Title {
+			t.Fatalf("torrent %d is %q, want %q", i, title, list[i].Title)
+		}
+	}
+}
+
+// Every place a page says where something is, pointing nowhere in turn.
+func TestADatabaseDamagedAnywhereIsNotFatal(t *testing.T) {
+	var list []kept
+	for i := range 6 { // two to a page
+		k := torrent(fmt.Sprintf("Film %d", i), int64(i+1))
+		k.Data = strings.Repeat("x", os.Getpagesize()/3)
+		list = append(list, k)
+	}
+	dir := torrServer(t, list...)
+	whole, err := os.ReadFile(dbPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := os.Getpagesize()
+	for page := 2 * size; page < len(whole); page += size {
+		for _, at := range []int{0, 8, 12, 20, 24, 28} {
+			for _, word := range []string{"\xff\xff\xff\xff", "\xff\xff\x00\x00", "\x02\x00\x00\x00"} {
+				data := bytes.Clone(whole)
+				copy(data[page+at:], word)
+				if err := os.WriteFile(dbPath(dir), data, 0o600); err != nil { // #nosec G703 -- a file in the test's own folder
+					t.Fatal(err)
+				}
+				_ = os.Remove(filepath.Join(dir, "imported.json"))
+				// It ends with a warning or with what could still be read;
+				// what matters is that it ends.
+				end := time.Now().Add(80 * time.Millisecond)
+				importInto(t, dir, newSeedpipe(t), nil, func(log string) bool {
+					return strings.Contains(log, "TorrServer") || time.Now().After(end)
+				})
+			}
+		}
+	}
+}
