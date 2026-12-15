@@ -90,6 +90,7 @@ Type: filesandordirs; Name: "{app}"
 procedure StopMoviestracker(Tray: String);
 var
   Code: Integer;
+  Old: String;
 begin
   if not FileExists(Tray) then
     exit;
@@ -102,10 +103,15 @@ begin
   // A TorrServer an earlier release ran from this folder, even one a crash
   // left running, so it can be removed and its database read; a TorrServer
   // run from anywhere else is not ours to stop.
-  if FileExists(ExtractFileDir(Tray) + '\torrserver.exe') then
+  Old := ExtractFileDir(Tray) + '\torrserver.exe';
+  if FileExists(Old) then
+  begin
+    // Quoted for PowerShell: a ' in the folder's name is doubled.
+    StringChangeEx(Old, '''', '''''', True);
     Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -NonInteractive -Command "Get-Process torrserver -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq ''' + ExtractFileDir(Tray) + '\torrserver.exe'' } | Stop-Process -Force"',
+      '-NoProfile -NonInteractive -Command "Get-Process torrserver -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq ''' + Old + ''' } | Stop-Process -Force"',
       '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

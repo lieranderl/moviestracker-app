@@ -107,10 +107,24 @@ Step "Upgrade in place keeps the accounts and removes an earlier release's TorrS
 # Leave behind what an earlier release installed: TorrServer, its licences,
 # and the GStreamer it unpacked.
 foreach ($file in $torrServerFiles) { Set-Content -Path (Join-Path $app $file) -Value 'from an earlier release' }
+# A TorrServer a crash of that release left running (a program that just
+# waits, named like it), and one the person runs from elsewhere, which is
+# not Moviestracker's to stop.
+$oldTorrServer = Join-Path $app 'torrserver.exe'
+$ownTorrServer = Join-Path ([IO.Path]::GetTempPath()) 'own-torrserver\torrserver.exe'
+New-Item -ItemType Directory -Force -Path (Split-Path $ownTorrServer) | Out-Null
+foreach ($exe in $oldTorrServer, $ownTorrServer) { Copy-Item (Join-Path $env:SystemRoot 'System32\PING.EXE') $exe -Force }
+$leftover = Start-Process -FilePath $oldTorrServer -ArgumentList '-n', '600', '127.0.0.1' -WindowStyle Hidden -PassThru
+$own = Start-Process -FilePath $ownTorrServer -ArgumentList '-n', '600', '127.0.0.1' -WindowStyle Hidden -PassThru
 $oldGStreamer = Join-Path $env:LOCALAPPDATA 'TorrServer\gst-lib-e2e'
 New-Item -ItemType Directory -Force -Path $oldGStreamer | Out-Null
 Set-Content -Path (Join-Path $oldGStreamer 'libgstreamer-1.0-0.dll') -Value 'from an earlier release'
 Install
+if (-not $leftover.HasExited) { Fail "the upgrade left the earlier release's TorrServer running" }
+if ($own.HasExited) { Fail 'the upgrade stopped a TorrServer run from another folder' }
+Stop-Process -Id $own.Id -Force
+$own.WaitForExit(10000) | Out-Null
+Remove-Item -Recurse -Force (Split-Path $ownTorrServer)
 if ((Location '/setup') -ne "$base/login") { Fail 'the upgrade lost the administrator' }
 foreach ($file in $torrServerFiles) {
   if (Test-Path (Join-Path $app $file)) { Fail "the upgrade left $file behind" }
