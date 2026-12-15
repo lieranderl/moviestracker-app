@@ -180,7 +180,7 @@ func (f *settingsSeedpipe) server(t *testing.T, set ...func(*Config)) *Server {
 		}
 	}))
 	t.Cleanup(ts.Close)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL, set...)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL, set...)
 	return server
 }
 

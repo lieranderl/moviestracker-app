@@ -449,19 +449,9 @@ func TestRequestsForForeignHostnamesAreRefused(t *testing.T) {
 }
 
 func TestTheStreamProxyReachesAnEngineThatRequiresCredentials(t *testing.T) {
-	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if user, pass, ok := r.BasicAuth(); !ok || user != "moviestracker" || pass != "engine-secret" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		_, _ = w.Write([]byte("video bytes"))
-	}))
-	defer engine.Close()
-	mgr := torrserver.NewManager(engine.URL)
-	if err := mgr.SetEndpoint(engine.URL, "moviestracker", "engine-secret"); err != nil {
-		t.Fatalf("SetEndpoint(): %v", err)
-	}
-	l := newLocal(t, withAdmin(t), func(c *handlers.Config) { c.TorrServer = mgr })
+	// The seedpipe double answers only requests carrying its token.
+	engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe())
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL))
 
 	rr := l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/stream/stream/movie.mkv?link="+duneHash+"&index=1&play", nil), l.admin(t))
 	if rr.Code != http.StatusOK || rr.Body.String() != "video bytes" {

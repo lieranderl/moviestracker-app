@@ -77,13 +77,13 @@ func withEngineAt(url string) localOption {
 
 var shareLink = regexp.MustCompile(`/s/[0-9a-f]{40}\.\d+\.\d+\.[A-Za-z0-9_-]+/[^"'\s<]*`)
 
-func TestTheTorrServerPageGivesSignedLinksAndNeverTheEngineAddress(t *testing.T) {
-	engine := newFakeEngine(t, false)
-	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL))
+func TestTheTorrentsPageGivesSignedLinksAndNeverTheEngineAddress(t *testing.T) {
+	engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe())
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL))
 
 	page := l.do(t, httptest.NewRequest(http.MethodGet, "/torrents", nil), l.admin(t)).Body.String()
 	if strings.Contains(page, engine.URL) || strings.Contains(page, strings.TrimPrefix(engine.URL, "http://")) {
-		t.Fatalf("the TorrServer page contains the engine address %s", engine.URL)
+		t.Fatalf("the torrents page contains the engine address %s", engine.URL)
 	}
 	link := shareLink.FindString(page)
 	if link == "" {
@@ -95,15 +95,14 @@ func TestTheTorrServerPageGivesSignedLinksAndNeverTheEngineAddress(t *testing.T)
 	if rr.Code != http.StatusOK || rr.Body.String() != "video bytes" {
 		t.Fatalf("GET %s = %d %q, want the stream", link, rr.Code, rr.Body.String())
 	}
-	asked := engine.asked("/stream")
-	if len(asked) != 1 || !strings.Contains(asked[0], "link="+duneHash) || !strings.Contains(asked[0], "index=1") || !strings.Contains(asked[0], "play") {
-		t.Errorf("engine was asked %q, want a play request for file 1 of %s", asked, duneHash)
+	if asked := engine.Asked(http.MethodGet, "/stream/"); len(asked) != 1 || asked[0] != "/stream/"+duneHash+"/0" {
+		t.Errorf("engine was asked %q, want the stream of file 1 of %s", asked, duneHash)
 	}
 }
 
 func TestAChangedLinkReachesNothing(t *testing.T) {
-	engine := newFakeEngine(t, false)
-	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL))
+	engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe())
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL))
 	link := shareLink.FindString(l.do(t, httptest.NewRequest(http.MethodGet, "/torrents", nil), l.admin(t)).Body.String())
 	if link == "" {
 		t.Fatal("no signed link on the page")
@@ -121,10 +120,10 @@ func TestAChangedLinkReachesNothing(t *testing.T) {
 			t.Errorf("%s: GET %s = 200, want refused", name, bad)
 		}
 	}
-	if asked := engine.asked("/stream"); len(asked) != 0 {
+	if asked := engine.Asked("", "/stream"); len(asked) != 0 {
 		t.Errorf("changed links reached the engine: %q", asked)
 	}
-	if asked := engine.asked("/settings"); len(asked) != 0 {
+	if asked := engine.Asked("", "/api/v1/settings"); len(asked) != 0 {
 		t.Errorf("a link reached the engine's settings: %q", asked)
 	}
 }
@@ -163,6 +162,32 @@ func TestPlaylistsListOnlySignedLinksOfTheChosenKind(t *testing.T) {
 		}
 		if len(entries) != 1 || !strings.HasPrefix(entries[0], "http://192.168.1.20:8095/s/") || !strings.HasSuffix(entries[0], tc.want) {
 			t.Errorf("gst=%t kind=%q: entries %q, want one signed link ending in %s", tc.gst, tc.kind, entries, tc.want)
+		}
+	}
+}
+
+func TestAPlaylistListsTheSignedLinkOfEachFileToPlayDirect(t *testing.T) {
+	for _, kind := range []string{"", "direct"} {
+		engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe())
+		l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL))
+		req := httptest.NewRequest(http.MethodGet, "/api/torrents/playlist?hash="+duneHash+"&kind="+kind, nil)
+		req.Host = "192.168.1.20:8095"
+		rr := l.do(t, req, l.admin(t))
+		body := rr.Body.String()
+		if !strings.Contains(rr.Header().Get("Content-Disposition"), `attachment; filename="Dune.m3u8"`) {
+			t.Errorf("kind=%q: playlist is not a Dune.m3u8 download: %q", kind, rr.Header().Get("Content-Disposition"))
+		}
+		if strings.Contains(body, engine.URL) {
+			t.Errorf("kind=%q: playlist contains the engine address:\n%s", kind, body)
+		}
+		var entries []string
+		for line := range strings.Lines(body) {
+			if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+				entries = append(entries, line)
+			}
+		}
+		if len(entries) != 1 || !strings.HasPrefix(entries[0], "http://192.168.1.20:8095/s/") || !strings.HasSuffix(entries[0], "/Dune.2021.mkv") {
+			t.Errorf("kind=%q: entries %q, want one signed link ending in /Dune.2021.mkv", kind, entries)
 		}
 	}
 }
@@ -230,13 +255,13 @@ func TestAnHLSLinkOnlyEverReachesTheFileItGrants(t *testing.T) {
 }
 
 func TestAPlayerThatHangsUpIsNotReportedAsAnEngineFailure(t *testing.T) {
-	engine := newFakeEngine(t, false)
-	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL))
+	engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe())
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL))
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // the player closed before the proxy reached TorrServer
+	cancel() // the player closed before the proxy reached the engine
 	rr := l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/stream/stream/x.mkv?link="+duneHash+"&index=1&play", nil).WithContext(ctx), l.admin(t))
 	if rr.Code == http.StatusBadGateway {
-		t.Errorf("a cancelled request was answered 502 %q, as if TorrServer had failed", rr.Body.String())
+		t.Errorf("a cancelled request was answered 502 %q, as if the engine had failed", rr.Body.String())
 	}
 }
 
@@ -246,8 +271,8 @@ func withLAN(ip string) localOption {
 }
 
 func TestLinksCopiedOnThisMachineUseItsNetworkAddressNotLocalhost(t *testing.T) {
-	engine := newFakeEngine(t, false)
-	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), withLAN("192.168.0.170"))
+	engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe())
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL), withLAN("192.168.0.170"))
 	cookie := l.admin(t)
 	for host, want := range map[string]string{
 		"localhost:8095":     "http://192.168.0.170:8095/s/",
@@ -271,13 +296,13 @@ func TestLinksCopiedOnThisMachineUseItsNetworkAddressNotLocalhost(t *testing.T) 
 	req := httptest.NewRequest(http.MethodGet, "/torrents", nil)
 	req.Host = "localhost:8095"
 	if page := html.UnescapeString(l.do(t, req, cookie).Body.String()); !strings.Contains(page, `linkOrigin: "http://192.168.0.170:8095"`) {
-		t.Error("the TorrServer page does not give copy buttons and players the network address")
+		t.Error("the torrents page does not give copy buttons and players the network address")
 	}
 }
 
 func TestWithoutANetworkLinksKeepTheAddressInUse(t *testing.T) {
-	engine := newFakeEngine(t, false)
-	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), withLAN(""))
+	engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe())
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL), withLAN(""))
 	req := httptest.NewRequest(http.MethodGet, "/api/torrents/playlist?hash="+duneHash, nil)
 	req.Host = "localhost:8095"
 	if body := l.do(t, req, l.admin(t)).Body.String(); !strings.Contains(body, "http://localhost:8095/s/") {

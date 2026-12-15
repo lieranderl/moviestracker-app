@@ -1,54 +1,17 @@
 package handlers
 
 import (
-	"encoding/json"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/lieranderl/moviestracker-app/internal/config"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
 )
 
-const seedpipeTestToken = "sp-token"
-
-// fakeSeedpipe records the torrents added to it and lists none.
-func fakeSeedpipe(t *testing.T) (*httptest.Server, *[]map[string]string) {
-	t.Helper()
-	var mu sync.Mutex
-	var adds []map[string]string
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+seedpipeTestToken {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		switch {
-		case r.URL.Path == "/api/v1/status":
-			_, _ = w.Write([]byte(`{"version":"0.2.0","cache":{"configured_bytes":67108864}}`))
-		case r.URL.Path == "/api/v1/torrents" && r.Method == http.MethodPost:
-			var body map[string]string
-			raw, _ := io.ReadAll(r.Body)
-			_ = json.Unmarshal(raw, &body)
-			mu.Lock()
-			adds = append(adds, body)
-			mu.Unlock()
-			w.WriteHeader(http.StatusCreated)
-		case r.URL.Path == "/api/v1/torrents", r.URL.Path == "/api/v1/adds":
-			_, _ = w.Write([]byte(`[]`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(ts.Close)
-	return ts, &adds
-}
-
-// newSeedpipeServer is a server whose saved engine is the seedpipe at url;
-// its TorrServer records any add, which must never come.
-func newSeedpipeServer(t *testing.T, details *fakeTMDBDetails, url string, set ...func(*Config)) (*Server, *[]map[string]any) {
+// newSeedpipeServerBesideTorrServer is a server whose saved engine is the
+// seedpipe at url; its TorrServer records any add, which must never come.
+func newSeedpipeServerBesideTorrServer(t *testing.T, details *fakeTMDBDetails, url string) (*Server, *[]map[string]any) {
 	t.Helper()
 	ts, torrServerAdds := fakeTorrServer(t)
 	cfg := validTestConfig(t)
@@ -63,15 +26,12 @@ func newSeedpipeServer(t *testing.T, details *fakeTMDBDetails, url string, set .
 		t.Fatal(err)
 	}
 	cfg.TorrServer = nil
-	for _, f := range set {
-		f(&cfg)
-	}
 	return newTestServerWithConfig(t, cfg), torrServerAdds
 }
 
 func TestATitleAddedWhileSeedpipeIsTheEngineGoesToSeedpipe(t *testing.T) {
 	sp, adds := fakeSeedpipe(t)
-	server, torrServerAdds := newSeedpipeServer(t, &fakeTMDBDetails{movies: map[int]*tmdb.MovieDetails{27205: inception}}, sp.URL)
+	server, torrServerAdds := newSeedpipeServerBesideTorrServer(t, &fakeTMDBDetails{movies: map[int]*tmdb.MovieDetails{27205: inception}}, sp.URL)
 
 	magnet := "magnet:?xt=urn:btih:911F37B11FDC42B79A0C77AEF2F9289E9D73ECD9&dn=x"
 	rec := postSignals(t, server, "/api/torrents/add?type=movie&id=27205", `{"torrMagnet":"`+magnet+`"}`)

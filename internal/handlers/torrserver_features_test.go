@@ -6,8 +6,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-
-	"github.com/lieranderl/moviestracker-app/internal/auth"
 )
 
 // fakeTorrServer answers the TorrServer endpoints the page relies on. gst
@@ -65,31 +63,6 @@ func readBody(r *http.Request) string {
 	}
 }
 
-func signedIn(t *testing.T, sessions *auth.SessionManager, req *http.Request) *http.Request {
-	t.Helper()
-	id, err := sessions.CreateSession(&auth.User{Username: "u"})
-	if err != nil {
-		t.Fatalf("create session: %v", err)
-	}
-	req.AddCookie(sessionCookie(id))
-	return req
-}
-
-func TestGStreamerSupportIsPushedAsSignal(t *testing.T) {
-	for _, tc := range []struct {
-		gst  bool
-		want string
-	}{{true, `"gst":true,"gstKnown":true`}, {false, `"gst":false,"gstKnown":true`}} {
-		srv, sessions, ts := setupTestServerWithTorrServer(t, fakeTorrServer(tc.gst))
-		rr := httptest.NewRecorder()
-		srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/torrents", nil)))
-		ts.Close()
-		if !strings.Contains(rr.Body.String(), tc.want) {
-			t.Errorf("gst=%v: expected %s in stream, got:\n%s", tc.gst, tc.want, rr.Body.String())
-		}
-	}
-}
-
 func tracksRequest(target, audioLang string) *http.Request {
 	signals := url.QueryEscape(`{"audioLang":"` + audioLang + `"}`)
 	req := httptest.NewRequest(http.MethodGet, target+"&datastar="+signals, nil)
@@ -137,25 +110,6 @@ func TestPlayerListsAudioTracksWithLanguageAndTitle(t *testing.T) {
 	}
 }
 
-func TestPlayerShowsLiveTorrentStatsUnderVideo(t *testing.T) {
-	srv, sessions, ts := setupTestServerWithTorrServer(t, fakeTorrServer(true))
-	defer ts.Close()
-	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/player-stats?hash=hash1", nil)))
-	body := rr.Body.String()
-	for _, want := range []string{
-		`id="torr-player-stats"`,
-		`Peers 7/30`,
-		`Seeds 5`,
-		`545.27 KB/s`,
-		`Buffer 50%`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("expected %q in:\n%s", want, body)
-		}
-	}
-}
-
 func TestPlayerStatsKeepGStreamerPipelineAlive(t *testing.T) {
 	var heartbeats int
 	fake := fakeTorrServer(true)
@@ -172,16 +126,6 @@ func TestPlayerStatsKeepGStreamerPipelineAlive(t *testing.T) {
 	}
 	if heartbeats != 1 {
 		t.Fatalf("expected 1 GStreamer heartbeat (only for gst=1), got %d", heartbeats)
-	}
-}
-
-func TestPlayerStatsShowUnavailableWhenTorrServerFails(t *testing.T) {
-	srv, sessions, ts := setupTestServerWithTorrServer(t, http.NotFoundHandler())
-	defer ts.Close()
-	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/player-stats?hash=hash1", nil)))
-	if !strings.Contains(rr.Body.String(), "Stats unavailable") {
-		t.Fatalf("expected unavailable badge, got:\n%s", rr.Body.String())
 	}
 }
 

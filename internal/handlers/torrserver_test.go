@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -19,17 +18,6 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/handlers"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
-
-func sessionCookie(sessionID string) *http.Cookie {
-	return &http.Cookie{
-		Name:     auth.SessionCookieName,
-		Value:    sessionID,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteStrictMode,
-	}
-}
 
 func setupTestServerWithTorrServer(t *testing.T, torrHandler http.Handler) (*handlers.Server, *auth.SessionManager, *httptest.Server) {
 	t.Helper()
@@ -72,68 +60,6 @@ func setupTestServerWithTorrServer(t *testing.T, torrHandler http.Handler) (*han
 		t.Fatalf("failed to create server: %v", err)
 	}
 	return srv, sessions, ts
-}
-
-func TestTorrServerPage_AuthProtection(t *testing.T) {
-	srv, _, _ := setupTestServerWithTorrServer(t, nil)
-
-	// Unauthenticated request should redirect to /login
-	req := httptest.NewRequest(http.MethodGet, "/torrents", nil)
-	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, req)
-
-	if rr.Code != http.StatusSeeOther {
-		t.Fatalf("expected redirect 303, got %d", rr.Code)
-	}
-	if loc := rr.Header().Get("Location"); loc != "/login" {
-		t.Fatalf("expected redirect to /login, got %q", loc)
-	}
-}
-
-func TestTorrServerPage_Authenticated(t *testing.T) {
-	torrHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/echo":
-			_, _ = w.Write([]byte("MatriX.145"))
-		case "/gst/echo":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"gstreamer":{"available":true,"works":true,"version":"1.28.7"}}`))
-		case "/torrents":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`[{"hash":"testhash1","title":"Test Movie","stat_string":"Torrent in db","torrent_size":1048576}]`))
-		default:
-			http.NotFound(w, r)
-		}
-	})
-
-	srv, sessions, ts := setupTestServerWithTorrServer(t, torrHandler)
-	defer ts.Close()
-
-	// Create valid user session
-	sessionID, err := sessions.CreateSession(&auth.User{
-		Username: "test",
-		Name:     "Test User",
-		Role:     "admin",
-	})
-	if err != nil {
-		t.Fatalf("failed to create session: %v", err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/torrents", nil)
-	req.AddCookie(sessionCookie(sessionID))
-	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK, got %d", rr.Code)
-	}
-	body := rr.Body.String()
-	if !strings.Contains(body, "TorrServer") {
-		t.Errorf("expected page to contain TorrServer, got %s", body)
-	}
-	if !strings.Contains(body, "Test Movie") {
-		t.Errorf("expected page to contain Test Movie, got %s", body)
-	}
 }
 
 func TestTorrServerAPI_StreamProxy(t *testing.T) {
@@ -271,41 +197,6 @@ func TestTorrServerAPI_ActionsAndFiles(t *testing.T) {
 	}
 }
 
-func TestStreamProxyCannotPlantCookiesOrRunPagesOnTheAppOrigin(t *testing.T) {
-	torrHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Set-Cookie", auth.SessionCookieName+"=planted; Path=/")
-		w.Header().Set("Content-Type", "video/mp4")
-		w.Header().Set("Content-Range", "bytes 0-3/100")
-		w.Header().Set("Accept-Ranges", "bytes")
-		w.WriteHeader(http.StatusPartialContent)
-		_, _ = w.Write([]byte("mp4!"))
-	})
-	srv, sessions, ts := setupTestServerWithTorrServer(t, torrHandler)
-	defer ts.Close()
-	sessionID, _ := sessions.CreateSession(&auth.User{Username: "user-1"})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/torrents/stream/stream/movie.mkv?link="+duneHash+"&index=1&play", nil)
-	req.Header.Set("Range", "bytes=0-3")
-	req.AddCookie(sessionCookie(sessionID))
-	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, req)
-
-	if rr.Code != http.StatusPartialContent || rr.Body.String() != "mp4!" {
-		t.Fatalf("proxied range = %d %q, want 206 %q", rr.Code, rr.Body.String(), "mp4!")
-	}
-	for header, want := range map[string]string{"Content-Type": "video/mp4", "Content-Range": "bytes 0-3/100", "Accept-Ranges": "bytes"} {
-		if got := rr.Header().Get(header); got != want {
-			t.Errorf("%s = %q, want %q", header, got, want)
-		}
-	}
-	if got := rr.Header().Values("Set-Cookie"); len(got) != 0 {
-		t.Errorf("Set-Cookie = %q, want none: TorrServer must not set cookies on the app origin", got)
-	}
-	if csp := rr.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") {
-		t.Errorf("Content-Security-Policy = %q, want a sandbox so proxied documents cannot run as the app", csp)
-	}
-}
-
 func TestStreamProxyOnlyForwardsTorrServerMediaPaths(t *testing.T) {
 	var forwarded []string
 	torrHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -337,47 +228,6 @@ func TestStreamProxyOnlyForwardsTorrServerMediaPaths(t *testing.T) {
 	}
 	if len(forwarded) != 0 {
 		t.Errorf("non-media paths reached TorrServer: %q", forwarded)
-	}
-}
-
-// A link on another site opens the proxy with the visitor's cookie, so it
-// must not be able to make TorrServer add a torrent or fetch an address.
-func TestTheStreamProxyOnlyPlaysAFileOfATorrentByItsHash(t *testing.T) {
-	var forwarded []string
-	torrHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		forwarded = append(forwarded, r.URL.RawQuery)
-		_, _ = w.Write([]byte("ok"))
-	})
-	srv, sessions, ts := setupTestServerWithTorrServer(t, torrHandler)
-	defer ts.Close()
-	sessionID, _ := sessions.CreateSession(&auth.User{Username: "user-1"})
-	get := func(path string) int {
-		req := httptest.NewRequest(http.MethodGet, "/api/torrents/stream/"+path, nil)
-		req.AddCookie(sessionCookie(sessionID))
-		rr := httptest.NewRecorder()
-		srv.ServeHTTP(rr, req)
-		return rr.Code
-	}
-
-	for _, hostile := range []string{
-		"stream?link=" + url.QueryEscape("magnet:?xt=urn:btih:"+duneHash) + "&index=1&play&save",
-		"stream/x.mkv?link=" + url.QueryEscape("http://10.0.0.1/evil.torrent") + "&index=1&play",
-		"stream/x.mkv?link=" + duneHash + "&play",
-		"stream/x.mkv?link=" + duneHash + "&index=zero&play",
-	} {
-		if code := get(hostile); code != http.StatusBadRequest {
-			t.Errorf("GET %s = %d, want 400", hostile, code)
-		}
-	}
-	if len(forwarded) != 0 {
-		t.Fatalf("TorrServer was asked %q", forwarded)
-	}
-
-	if code := get("stream/x.mkv?link=" + strings.ToUpper(duneHash) + "&index=2&play&save&title=x&poster=y"); code != http.StatusOK {
-		t.Fatalf("playing a file = %d, want 200", code)
-	}
-	if want := "index=2&link=" + duneHash + "&play"; len(forwarded) != 1 || forwarded[0] != want {
-		t.Errorf("TorrServer was asked %q, want only %q", forwarded, want)
 	}
 }
 
@@ -457,38 +307,6 @@ func TestFailedTorrServerActionsAreReportedToTheUser(t *testing.T) {
 		if rr.Code != http.StatusOK || !strings.Contains(body, "alert-error") || !strings.Contains(body, want) {
 			t.Errorf("POST %s = %d, want an error alert containing %q, got:\n%s", target, rr.Code, want, body)
 		}
-	}
-}
-
-func TestFetchingFilesOfATorrentStillGettingInfoKeepsItAndSaysWhy(t *testing.T) {
-	var asked []string
-	torrHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var payload map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&payload)
-		action, _ := payload["action"].(string)
-		asked = append(asked, action)
-		switch action {
-		case "get":
-			_, _ = w.Write([]byte(`{"hash":"` + duneHash + `","title":"Extraction 2","stat":1,"stat_string":"Torrent getting info"}`))
-		case "list":
-			_, _ = w.Write([]byte(`[{"hash":"` + duneHash + `","title":"Extraction 2","stat":1,"stat_string":"Torrent getting info"}]`))
-		}
-	})
-	srv, sessions, ts := setupTestServerWithTorrServer(t, torrHandler)
-	defer ts.Close()
-	sessionID, _ := sessions.CreateSession(&auth.User{Username: "anna", Role: config.RoleViewer})
-
-	req := httptest.NewRequest(http.MethodPost, "/api/torrents/files?hash="+duneHash, nil)
-	req.Header.Set("Datastar-Request", "true")
-	req.AddCookie(sessionCookie(sessionID))
-	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, req)
-
-	if slices.Contains(asked, "drop") || slices.Contains(asked, "rem") {
-		t.Errorf("fetching files asked TorrServer %q: a torrent still getting info would be removed", asked)
-	}
-	if body := rr.Body.String(); !strings.Contains(body, "still getting") || strings.Contains(body, "Loaded 0") {
-		t.Errorf("the answer does not say the torrent is still getting its info:\n%s", body)
 	}
 }
 

@@ -1,11 +1,9 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -13,37 +11,16 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
 )
 
-// listingTorrServer lists torrents and accepts added ones into its list.
-func listingTorrServer(t *testing.T, torrents ...map[string]any) string {
+// listingSeedpipe is a seedpipe that holds torrents and lists the ones
+// added to it.
+func listingSeedpipe(t *testing.T, torrents ...SeedpipeTorrent) string {
 	t.Helper()
-	var mu sync.Mutex
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		switch r.URL.Path {
-		case "/echo":
-			_, _ = w.Write([]byte("MatriX.145"))
-		case "/torrents":
-			var body map[string]any
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			switch body["action"] {
-			case "add":
-				link, _ := body["link"].(string)
-				hash := strings.ToLower(strings.TrimPrefix(strings.Split(link, "&")[0], "magnet:?xt=urn:btih:"))
-				torrents = append(torrents, map[string]any{"hash": hash, "title": body["title"], "category": body["category"], "stat": 1})
-				_, _ = w.Write([]byte(`{}`))
-			case "list":
-				_ = json.NewEncoder(w).Encode(torrents)
-			}
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(ts.Close)
-	return ts.URL
+	sp := NewSeedpipeDouble(t, torrents...)
+	sp.ListAdds()
+	return sp.URL
 }
 
-// titleLinks waits for the TorrServer page to link to want (or to settle).
+// titleLinks waits for the torrents page to link to want (or to settle).
 func titleLinks(t *testing.T, server *Server, want ...string) string {
 	t.Helper()
 	var page string
@@ -66,7 +43,7 @@ func titleLinks(t *testing.T, server *Server, want ...string) string {
 }
 
 func TestAReleaseSentFromATitlePageLinksBackToIt(t *testing.T) {
-	server := newMediaServer(t, &fakeTMDBDetails{movies: map[int]*tmdb.MovieDetails{27205: inception}}, &fakeJacRed{}, listingTorrServer(t))
+	server := newMediaServer(t, &fakeTMDBDetails{movies: map[int]*tmdb.MovieDetails{27205: inception}}, &fakeJacRed{}, listingSeedpipe(t))
 
 	postSignals(t, server, "/api/torrents/add?type=movie&id=27205", `{"torrMagnet":"magnet:?xt=urn:btih:911F37B11FDC42B79A0C77AEF2F9289E9D73ECD9&dn=x"}`)
 
@@ -88,23 +65,26 @@ func TestEarlierTorrentsAreMatchedToTheirTitleByNameAndYear(t *testing.T) {
 		"Lanterns":     {Series: []tmdb.MediaItem{{ID: 94997, Title: "Lanterns", ReleaseDate: "2026-08-16"}}},
 		"Heat":         {Movies: []tmdb.MediaItem{{ID: 949, Title: "Heat", ReleaseDate: "1995-12-15"}}},
 	}}
-	engine := listingTorrServer(t,
-		map[string]any{"hash": strings.Repeat("a", 40), "title": "Dune (2021)", "category": "movie", "stat": 5},
-		map[string]any{"hash": strings.Repeat("h", 40), "title": "Heat (1995)", "stat": 5},
-		map[string]any{"hash": strings.Repeat("b", 40), "title": "Extraction 2 (2023)", "category": "movie", "stat": 5},
-		map[string]any{"hash": strings.Repeat("c", 40), "title": "Lanterns (2026)", "category": "tv", "stat": 5},
+	asleep := func(hash, title, category string) SeedpipeTorrent {
+		return SeedpipeTorrent{Hash: hash, Title: title, Category: category, Asleep: true, Files: []SeedpipeFile{{Path: title + ".mkv"}}}
+	}
+	engine := listingSeedpipe(t,
+		asleep(strings.Repeat("a", 40), "Dune (2021)", "movie"),
+		asleep(strings.Repeat("h", 40), "Heat (1995)", ""),
+		asleep(strings.Repeat("b", 40), "Extraction 2 (2023)", "movie"),
+		asleep(strings.Repeat("c", 40), "Lanterns (2026)", "series"),
 	)
 	server := newMediaServer(t, details, &fakeJacRed{}, engine)
 
 	page := titleLinks(t, server, `href="/movie/697843"`, `href="/tv/94997"`)
 	for _, want := range []string{`href="/movie/697843"`, `href="/tv/94997"`, `aria-label="Open the TV page"`} {
 		if !strings.Contains(page, want) {
-			t.Errorf("TorrServer page lacks %s", want)
+			t.Errorf("torrents page lacks %s", want)
 		}
 	}
 	for _, wrong := range []string{`href="/movie/841"`, `href="/movie/1"`, `href="/movie/949"`} {
 		if strings.Contains(page, wrong) {
-			t.Errorf("TorrServer page links %s: a different year, a different title, or a torrent without a category", wrong)
+			t.Errorf("torrents page links %s: a different year, a different title, or a torrent without a category", wrong)
 		}
 	}
 }
@@ -120,7 +100,7 @@ func TestTorrentsNamedInRussianAreMatchedToTheirTitle(t *testing.T) {
 			"Дюна": {Movies: []tmdb.MediaItem{{ID: 438631, Title: "Дюна", ReleaseDate: "2021-09-15"}}},
 		}},
 	}
-	engine := listingTorrServer(t, map[string]any{"hash": strings.Repeat("d", 40), "title": "Дюна (2021)", "category": "movie", "stat": 5})
+	engine := listingSeedpipe(t, SeedpipeTorrent{Hash: strings.Repeat("d", 40), Title: "Дюна (2021)", Category: "movie", Asleep: true, Files: []SeedpipeFile{{Path: "Dune.mkv"}}})
 	server := newMediaServer(t, details, &fakeJacRed{}, engine)
 
 	if page := titleLinks(t, server, `href="/movie/438631"`); !strings.Contains(page, `href="/movie/438631"`) {

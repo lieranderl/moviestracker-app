@@ -149,7 +149,7 @@ func hlsCall(t *testing.T, server *Server, method, path, body string) *httptest.
 
 func TestTheAppPlayerStartsASeedpipeConversionWhereAskedWithTheChosenAudio(t *testing.T) {
 	sp, f := fakeHLSSeedpipe(t)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
 
 	rec := hlsCall(t, server, http.MethodPost, "/api/torrents/hls?hash="+strings.ToUpper(hlsTestHash)+"&index=2", `{"start_ms":90000,"audio":5}`)
 	if rec.Code != http.StatusAccepted {
@@ -166,7 +166,7 @@ func TestTheAppPlayerStartsASeedpipeConversionWhereAskedWithTheChosenAudio(t *te
 
 func TestTheAppPlayerFollowsAConversionThroughTheAppsOwnAddress(t *testing.T) {
 	sp, _ := fakeHLSSeedpipe(t)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
 
 	rec := hlsCall(t, server, http.MethodGet, "/api/torrents/hls/"+hlsTestID, "")
 	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
@@ -190,7 +190,7 @@ func TestTheAppPlayerFollowsAConversionThroughTheAppsOwnAddress(t *testing.T) {
 
 func TestTheAppPlayerPlaysAConversionsSignedMediaThroughTheApp(t *testing.T) {
 	sp, f := fakeHLSSeedpipe(t)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
 	signed := "/api/torrents/stream/hls/" + hlsTestID + "/1900000000/" + hlsTestSig + "/"
 
 	manifest := hlsCall(t, server, http.MethodGet, signed+"index.m3u8", "")
@@ -218,7 +218,7 @@ func TestTheAppPlayerPlaysAConversionsSignedMediaThroughTheApp(t *testing.T) {
 
 func TestTheConversionProxyReachesNothingButASessionsSignedMedia(t *testing.T) {
 	sp, _ := fakeHLSSeedpipe(t)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
 	signed := "/api/torrents/stream/hls/" + hlsTestID + "/1900000000/" + hlsTestSig + "/"
 	for _, path := range []string{
 		signed + "timing.json",
@@ -239,7 +239,7 @@ func TestTheConversionProxyReachesNothingButASessionsSignedMedia(t *testing.T) {
 
 func TestTheAppPlayerClosesAConversionAndKeepsItsPaceAtTheViewersRate(t *testing.T) {
 	sp, f := fakeHLSSeedpipe(t)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
 
 	if rec := hlsCall(t, server, http.MethodPost, "/api/torrents/hls/"+hlsTestID+"/rate", `{"percent":150}`); rec.Code != http.StatusNoContent {
 		t.Errorf("rate = %d %s", rec.Code, rec.Body)
@@ -254,7 +254,7 @@ func TestTheAppPlayerClosesAConversionAndKeepsItsPaceAtTheViewersRate(t *testing
 
 func TestTheAppPlayerIsToldWhyAConversionCannotRun(t *testing.T) {
 	sp, f := fakeHLSSeedpipe(t)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
 	f.busy = true
 	other := strings.Repeat("c", 64)
 
@@ -289,7 +289,7 @@ func TestConversionsAreOnlyForEnginesThatRunThem(t *testing.T) {
 
 func TestTheSeedpipePlayerOffersTheAudioAndSubtitlesItCanConvert(t *testing.T) {
 	sp, _ := fakeHLSSeedpipe(t)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/torrserver/tracks?hash="+hlsTestHash+"&index=1&datastar="+url.QueryEscape(`{"audioLang":"eng"}`), nil)
 	req.Header.Set("Datastar-Request", "true")
@@ -316,7 +316,7 @@ func TestTheSeedpipePlayerOffersTheAudioAndSubtitlesItCanConvert(t *testing.T) {
 // started (Continue watching, the playlist, Next), with no tracks to ask for.
 func TestASeedpipeFileThatIsNotMKVPlaysDirect(t *testing.T) {
 	sp, f := fakeHLSSeedpipe(t)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/torrserver/tracks?hash="+hlsTestHash+"&index=2", nil)
 	req.Header.Set("Datastar-Request", "true")
@@ -338,7 +338,7 @@ func TestASeedpipeFileThatIsNotMKVPlaysDirect(t *testing.T) {
 // are asked for, and the engine says whether it converts.
 func TestASeedpipeFileWhoseNameIsUnknownIsStillOfferedForConversion(t *testing.T) {
 	sp, _ := fakeHLSSeedpipe(t)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/torrserver/tracks?hash="+hlsTestHash+"&index=7", nil)
 	req.Header.Set("Datastar-Request", "true")
@@ -365,7 +365,7 @@ func hlsPlayer(t *testing.T, server *Server) string {
 
 func TestAConvertedFileCountsAsPlaying(t *testing.T) {
 	ts, f := fakeHLSSeedpipe(t)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL)
 	media := hlsPlayer(t, server)
 	if plays := server.plays.Active(); len(plays) != 0 {
 		t.Fatalf("a conversion nobody reads plays: %+v", plays)
@@ -438,7 +438,7 @@ func requestAs(t *testing.T, server *Server) *http.Request {
 
 func TestAClosedConversionIsForgotten(t *testing.T) {
 	ts, _ := fakeHLSSeedpipe(t)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL)
 	media := hlsPlayer(t, server)
 	if rec := hlsCall(t, server, http.MethodDelete, "/api/torrents/hls/"+hlsTestID, ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("close = %d", rec.Code)
@@ -453,12 +453,47 @@ func TestAClosedConversionIsForgotten(t *testing.T) {
 // only the browser understands (a proxy in front of seedpipe may do that).
 func TestAConversionsManifestIsAskedForInAFormTheAppCanRead(t *testing.T) {
 	ts, f := fakeHLSSeedpipe(t)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL)
 	req := httptest.NewRequest(http.MethodGet, hlsPlayer(t, server)+"index.m3u8", nil)
 	req.AddCookie(signedIn(t, server))
 	req.Header.Set("Accept-Encoding", "gzip, deflate, br, zstd")
 	server.ServeHTTP(httptest.NewRecorder(), req)
 	if f.manifestAs != "gzip" {
 		t.Errorf("the manifest was asked for as %q, want gzip only", f.manifestAs)
+	}
+}
+
+func TestThePlayerPicksTheAudioTrackInTheRememberedLanguage(t *testing.T) {
+	sp, _ := fakeHLSSeedpipe(t)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
+	for _, tc := range []struct {
+		name, hash, lang, want string
+	}{
+		{"preferred language present", hlsTestHash, "eng", `"audioTrack":5`},
+		{"no preference falls back to the first track", hlsTestHash, "", `"audioTrack":2`},
+		{"unknown language falls back to the first track", hlsTestHash, "deu", `"audioTrack":2`},
+		{"unreadable tracks still start playback", strings.Repeat("c", 40), "eng", `"audioTrack":0`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/torrserver/tracks?hash="+tc.hash+"&index=1&datastar="+url.QueryEscape(`{"audioLang":"`+tc.lang+`"}`), nil)
+			req.Header.Set("Datastar-Request", "true")
+			req.AddCookie(signedIn(t, server))
+			rec := httptest.NewRecorder()
+			server.ServeHTTP(rec, req)
+			if !strings.Contains(rec.Body.String(), tc.want) {
+				t.Errorf("want %s in:\n%s", tc.want, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestAnEngineThatConvertsNothingStartsNoConversion(t *testing.T) {
+	sp := NewSeedpipeDouble(t, SeedpipeTorrent{Hash: hlsTestHash, Title: "Movie", Files: []SeedpipeFile{{Path: "Movie/Movie.mkv", Bytes: 1000}}})
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
+	rec := hlsCall(t, server, http.MethodPost, "/api/torrents/hls?hash="+hlsTestHash+"&index=1", `{}`)
+	var answer struct{ Problem string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &answer)
+	if rec.Code != http.StatusConflict || answer.Problem != "unavailable" {
+		t.Errorf("start with conversion off = %d %s", rec.Code, rec.Body)
 	}
 }

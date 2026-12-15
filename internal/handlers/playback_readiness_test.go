@@ -129,3 +129,44 @@ func TestAReadinessReplyFromAReplacedServerCannotOverwriteTheCurrentConnection(t
 		t.Errorf("replaced server patched readiness: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestReadinessAsksTheEngineOnlyWhatItCanDo(t *testing.T) {
+	sp := handlers.NewSeedpipeDouble(t)
+	sp.SetHLS(true)
+	srv, sessions := setupTestServerWithSeedpipe(t, sp.URL)
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/readiness", nil)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"gst":true,"gstKnown":true,"hlsSession":true,"torrConnected":true`) {
+		t.Errorf("ready refresh = %d: %s", w.Code, w.Body.String())
+	}
+	if asked := sp.Asked("", "/"); !slices.Equal(asked, []string{"/api/v1/status"}) {
+		t.Errorf("refresh requests = %v; want the engine's status only", asked)
+	}
+	if got := getSignedOutReadiness(srv); got.Code != http.StatusUnauthorized {
+		t.Errorf("signed-out readiness = %d", got.Code)
+	}
+}
+
+func TestReadinessTellsADisconnectedEngineFromOneThatConvertsNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		down, hls bool
+		want      string
+	}{
+		{"disconnected", true, true, `"gst":false,"gstKnown":false,"hlsSession":false,"torrConnected":false`},
+		{"conversion off", false, false, `"gst":false,"gstKnown":true,"hlsSession":true,"torrConnected":true`},
+		{"conversion on", false, true, `"gst":true,"gstKnown":true,"hlsSession":true,"torrConnected":true`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sp := handlers.NewSeedpipeDouble(t)
+			sp.SetDown(tc.down)
+			sp.SetHLS(tc.hls)
+			srv, sessions := setupTestServerWithSeedpipe(t, sp.URL)
+			w := httptest.NewRecorder()
+			srv.ServeHTTP(w, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/readiness", nil)))
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.want) || w.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("readiness = %d: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}

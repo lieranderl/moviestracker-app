@@ -55,6 +55,35 @@ func playingEngine(t *testing.T) (*httptest.Server, chan struct{}) {
 	return engine, release
 }
 
+// playingSeedpipe is a seedpipe with Dune downloading, whose streams hold
+// until the test lets them go.
+func playingSeedpipe(t *testing.T) (*handlers.SeedpipeDouble, chan struct{}) {
+	t.Helper()
+	release := make(chan struct{})
+	engine := handlers.NewSeedpipeDouble(t,
+		handlers.SeedpipeTorrent{Hash: duneHash, Title: "Dune", Size: 10000000000, Download: 5242880, Upload: 1048576,
+			Seeders: 7, Peers: 21, Resident: 1, Pieces: 9536, Files: []handlers.SeedpipeFile{{Path: "Dune (2021)/Dune.2021.mkv", Bytes: 10000000000}}},
+		handlers.SeedpipeTorrent{Hash: strings.Repeat("b", 40), Title: "Heat", Asleep: true, Files: []handlers.SeedpipeFile{{Path: "Heat.mkv"}}},
+	)
+	engine.SetStream(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("video"))
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	})
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	return engine, release
+}
+
 func quickDashboard(c *handlers.Config) {
 	fastLive(c)
 	c.StreamIdle = 150 * time.Millisecond
@@ -126,8 +155,8 @@ func dashboardWhen(t *testing.T, l *local, cookie *http.Cookie, done func(body s
 }
 
 func TestTheDashboardShowsWhatIsPlayingAndWhereFrom(t *testing.T) {
-	engine, release := playingEngine(t)
-	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), quickDashboard)
+	engine, release := playingSeedpipe(t)
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL), quickDashboard)
 	admin := l.admin(t)
 
 	// Alex plays in the browser; a TV plays a shared link.
@@ -144,13 +173,15 @@ func TestTheDashboardShowsWhatIsPlayingAndWhereFrom(t *testing.T) {
 	body := dashboardUntil(t, l, admin,
 		`id="dash-streams"`, "Dune", "Dune.2021.mkv", "admin", "Shared link", "192.168.1.31", "25%", // the TV reads a quarter in
 		`id="dash-swarm"`, "5.00 MB/s", "1.00 MB/s", "21", // totals of the list
-		"↓ 1.00 GB", "↑ 100 MB uploaded", // since TorrServer connected them
 		`id="dash-pulse"`, "1 in the app · 1 shared link",
 		"To the player", "Torrent download", // each stream's delivery against its torrent
-		`id="dash-app"`, "MatriX.145",
+		`id="dash-app"`, "0.2.0",
 	)
 	if strings.Contains(body, engine.URL) || strings.Contains(body, strings.TrimPrefix(engine.URL, "http://")) {
-		t.Error("the dashboard contains the TorrServer address")
+		t.Error("the dashboard contains the engine address")
+	}
+	if strings.Contains(latestCard(body, "dash-swarm"), "Heat") {
+		t.Error("the torrents card lists Heat, which is asleep")
 	}
 
 	close(release)
@@ -218,8 +249,8 @@ func TestTheDashboardShowsWhatOtherAppsPlayAndEachActiveTorrent(t *testing.T) {
 }
 
 func TestTheDashboardNeedsSigningIn(t *testing.T) {
-	engine, _ := playingEngine(t)
-	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL))
+	engine, _ := playingSeedpipe(t)
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL))
 	if rr := l.do(t, httptest.NewRequest(http.MethodGet, "/dashboard", nil), nil); rr.Code != http.StatusSeeOther {
 		t.Errorf("signed-out dashboard page: %d, want a redirect to sign in", rr.Code)
 	}
@@ -270,14 +301,14 @@ func section(t *testing.T, body, id string) string {
 }
 
 func TestTheDashboardKeepsTheAppApartFromTheMachine(t *testing.T) {
-	engine := newFakeEngine(t, true) // an external TorrServer on this machine
-	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), quickDashboard)
+	engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe()) // an external seedpipe on this machine
+	engine.SetMetrics("seedpipe_engine_uptime_seconds 60\nseedpipe_bt_port 51820\nprocess_resident_memory_bytes 43260117\nprocess_cpu_seconds_total 12.5\n")
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL), quickDashboard)
 	body := dashboardUntil(t, l, l.admin(t), "Goroutines", "Together", " cores", "free of")
 
 	app := section(t, body, "dash-app")
 	for _, want := range []string{
-		"Moviestracker", "TorrServer", " MB", // found by its port, measured like a managed one
-		"GStreamer", "part of TorrServer",
+		"Moviestracker", "seedpipe", " MB",
 		"Together", "RAM cache",
 		"Goroutines", "Heap", "go1.", // the Go runtime
 		"Live streams", "Patches", // Datastar over SSE: this dashboard is one
@@ -296,7 +327,7 @@ func TestTheDashboardKeepsTheAppApartFromTheMachine(t *testing.T) {
 			t.Errorf("machine card lacks %q", want)
 		}
 	}
-	for _, app := range []string{"TorrServer", "Moviestracker", "RAM cache"} {
+	for _, app := range []string{"seedpipe", "Moviestracker", "RAM cache"} {
 		if strings.Contains(machine, app) {
 			t.Errorf("machine card mixes in %q", app)
 		}
@@ -314,12 +345,20 @@ func TestATorrServerOnAnotherMachineIsNamedNotMeasured(t *testing.T) {
 	}
 }
 
+func TestAnEngineOnAnotherMachineIsNamedNotMeasured(t *testing.T) {
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, "http://192.0.2.10:8095"), quickDashboard)
+	body := dashboardUntil(t, l, l.admin(t), "runs on another machine")
+	if !strings.Contains(section(t, body, "dash-app"), "runs on another machine") {
+		t.Error("the app card does not say where a remote seedpipe runs")
+	}
+}
+
 func TestThePeopleCardShowsWhoIsOnlineAndOnWhichDevice(t *testing.T) {
-	engine := newFakeEngine(t, false)
+	engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe())
 	l := newLocal(t, func(st *config.Store) {
 		addAccount(t, st, "admin", config.RoleAdmin)
 		addAccount(t, st, "anna", config.RoleViewer)
-	}, withEngineAt(engine.URL), quickDashboard)
+	}, withSeedpipeAt(t, engine.URL), quickDashboard)
 	phone := httptest.NewRequest(http.MethodGet, "/search", nil)
 	phone.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1")
 	phone.RemoteAddr = "192.168.1.44:50000"
@@ -335,17 +374,17 @@ func TestThePeopleCardShowsWhoIsOnlineAndOnWhichDevice(t *testing.T) {
 }
 
 func TestTheProblemsCardShowsRecentWarningsAndErrors(t *testing.T) {
-	engine := newFakeEngine(t, false)
+	engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe())
 	rec := events.NewRecorder(slog.NewTextHandler(io.Discard, nil), 10)
-	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), quickDashboard, func(c *handlers.Config) { c.Events = rec })
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL), quickDashboard, func(c *handlers.Config) { c.Events = rec })
 	quiet := openStreams(t, l, l.admin(t), 300*time.Millisecond, "/api/dashboard?stream=true")[0]
 	if !strings.Contains(quiet, "No problems since Moviestracker started") {
 		t.Error("with nothing logged, the Problems card is not calm")
 	}
-	slog.New(rec).Error("TorrServer did not start", "error", errors.New("port 18090 in use"))
+	slog.New(rec).Error("seedpipe did not start", "error", errors.New("port 18090 in use"))
 	body := openStreams(t, l, l.admin(t), 300*time.Millisecond, "/api/dashboard?stream=true")[0]
 	card := body[strings.Index(body, `id="dash-problems"`):]
-	for _, want := range []string{"TorrServer did not start", "port 18090 in use"} {
+	for _, want := range []string{"seedpipe did not start", "port 18090 in use"} {
 		if !strings.Contains(card, want) {
 			t.Errorf("Problems card lacks %q", want)
 		}
