@@ -44,6 +44,18 @@ func uploads(t *testing.T, reply func(form map[string]string) (int, string)) (*s
 	return seedpipe.NewEngine(ts.URL, token), &got
 }
 
+func TestAnUploadedTorrentReachesSeedpipeIntact(t *testing.T) {
+	const file = "d4:infod4:name1:a6:lengthi1e12:piece lengthi16384e6:pieces20:\x00\r\n--\xff\x01aaaaaaaaaaaaaee"
+	e, got := uploads(t, func(map[string]string) (int, string) { return http.StatusCreated, "" })
+	if err := e.Upload(t.Context(), "show.torrent", []byte(file), "Show (2026)"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"torrent": file, "title": "Show (2026)"}
+	if len(*got) != 1 || !maps.Equal((*got)[0], want) {
+		t.Errorf("seedpipe got %q, want %q", *got, want)
+	}
+}
+
 var throne = torrents.Add{Title: "Game of Thrones", Poster: "https://image.tmdb.org/t/p/w300/x.jpg", Category: "tv", TMDB: torrents.TitleRef{Kind: "tv", ID: 1399}}
 
 func TestATorrentFileKeepsItsTitleAndPoster(t *testing.T) {
