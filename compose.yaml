@@ -4,7 +4,7 @@
 #   docker compose logs moviestracker     the setup code for the first account
 #
 # Then open http://<this machine>:8095. Moviestracker runs its bundled
-# TorrServer (with GStreamer, so MKV plays in the browser) inside the
+# seedpipe (with GStreamer, so MKV plays in the browser) inside the
 # container; only port 8095 is published.
 services:
   moviestracker:
@@ -14,7 +14,7 @@ services:
     ports:
       - "8095:8095"
     volumes:
-      # Accounts, settings, TorrServer's database and settings. A folder of
+      # Accounts, settings and seedpipe's torrents. A folder of
       # your own works too (./moviestracker:/data): it must belong to uid 1000,
       # or set `user:` below to its owner.
       - moviestracker-data:/data

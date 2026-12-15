@@ -6,8 +6,9 @@
 #
 # Environment:
 #   DIST             output folder (default: dist)
-#   TORRSERVER_FROM  folder with TorrServer-gst-darwin-{arm64,amd64} and LICENSE
-#                    already fetched (skips the download; used by tests)
+#   SEEDPIPE_FROM    folder with seedpipe, seedpipe-hls-worker (universal) and
+#                    their LICENSE, NOTICE and THIRD-PARTY-LICENSES.txt already
+#                    fetched (skips the download; used by tests)
 #   MT_SHARED_TMDB_KEY  the shared TMDB key built in, used when a user has no key
 #                    of their own (default: the git-ignored .tmdb-shared-key file)
 #   MT_SHARED_JACRED_KEY  Moviestracker's jacred.su project key, used for jacred.su
@@ -20,7 +21,6 @@ set -euo pipefail
 version="${1:?usage: macapp.sh <version>}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dist="${DIST:-$root/dist}"
-ts_version="$(awk '$1 == "version" {print $2}' "$root/scripts/torrserver.lock")"
 sp_version="$(awk '$1 == "version" {print $2}' "$root/scripts/seedpipe.lock")"
 # shellcheck source=scripts/shared-keys.sh
 . "$root/scripts/shared-keys.sh"
@@ -32,24 +32,12 @@ app="$work/dmg/Moviestracker.app"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources/licenses"
 
-torrserver_file() { # <asset name> <dest> [target]
-  if [ -n "${TORRSERVER_FROM:-}" ]; then
-    install -m "$([ "$1" = LICENSE ] && echo 0644 || echo 0755)" "$TORRSERVER_FROM/$1" "$2"
-  elif [ "$1" = LICENSE ]; then
-    "$root/scripts/fetch-torrserver.sh" --license "$2"
-  else
-    TS_TARGET="$3" "$root/scripts/fetch-torrserver.sh" "$2"
-  fi
-}
-
 echo "Building Moviestracker.app $version"
 for arch in arm64 amd64; do
   CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -C "$root" -trimpath \
     -ldflags "-s -w -X main.version=$version -X main.sharedTMDBKey=$shared_tmdb_key -X main.sharedJacRedKey=$shared_jacred_key" -o "$work/moviestracker-$arch" ./cmd/server
-  torrserver_file "TorrServer-gst-darwin-$arch" "$work/torrserver-$arch" "darwin/$arch"
 done
 lipo -create -output "$contents/MacOS/moviestracker-server" "$work/moviestracker-arm64" "$work/moviestracker-amd64"
-lipo -create -output "$contents/MacOS/torrserver" "$work/torrserver-arm64" "$work/torrserver-amd64"
 # seedpipe's HLS build: two universal programs side by side (seedpipe finds
 # seedpipe-hls-worker beside itself), with their licences.
 if [ -n "${SEEDPIPE_FROM:-}" ]; then
@@ -105,25 +93,15 @@ cat > "$contents/Info.plist" <<PLIST
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.entertainment</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>AGPL-3.0. Includes TorrServer $ts_version (GPL-3.0) and seedpipe $sp_version (Apache-2.0).</string>
+	<string>AGPL-3.0. Includes seedpipe $sp_version (Apache-2.0).</string>
 </dict>
 </plist>
 PLIST
 
 install -m 0644 "$root/LICENSE" "$root/NOTICE" "$contents/Resources/"
-torrserver_file LICENSE "$contents/Resources/licenses/TorrServer-LICENSE"
-cat > "$contents/Resources/licenses/TorrServer-SOURCE.txt" <<SOURCE
-The torrserver program in this app is TorrServer $ts_version by YouROK,
-unmodified, licensed under the GNU General Public License v3 (see
-TorrServer-LICENSE). Its complete source code is available at:
-
-  https://github.com/YouROK/TorrServer/tree/$ts_version
-
-Moviestracker runs it as a separate program and talks to it over HTTP.
-SOURCE
 
 # Ad hoc signatures: required on Apple Silicon, and they keep the bundle sealed.
-codesign --force --sign - "$contents/MacOS/moviestracker-server" "$contents/MacOS/torrserver" \
+codesign --force --sign - "$contents/MacOS/moviestracker-server" \
   "$contents/MacOS/seedpipe" "$contents/MacOS/seedpipe-hls-worker"
 codesign --force --sign - "$app"
 

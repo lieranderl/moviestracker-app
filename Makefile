@@ -12,7 +12,7 @@ CONTAINER_TOOL ?= $(shell command -v docker 2>/dev/null || command -v container 
 CONTAINER_NAME ?= moviestracker-app
 CONTAINER_PORT ?= 8095
 
-.PHONY: all help torrserver seedpipe dmg winapp assets templ templ-check assets-check lint lint-linux lint-windows test test-only security coverage ci build binary run dev web web-dev firestore test-store clean \
+.PHONY: all help seedpipe dmg winapp assets templ templ-check assets-check lint lint-linux lint-windows test test-only security coverage ci build binary run dev web web-dev firestore test-store clean \
 	docker-build docker-smoke container-run container-stop
 
 all: ci
@@ -28,7 +28,6 @@ help:
 	@echo "  make coverage        Write Go coverage data to coverage.out"
 	@echo "  make ci              Run the complete CI quality gate"
 	@echo "  make build           Build the self-contained binary at bin/server"
-	@echo "  make torrserver      Download the pinned TorrServer to bin/torrserver"
 	@echo "  make seedpipe        Download the pinned seedpipe to bin/seedpipe, its HLS worker beside it"
 	@echo "  make dmg VERSION=v0.1.0      Build only Moviestracker.app and its DMG (macOS)"
 	@echo "  make winapp VERSION=v0.1.0   Build the Windows installer (Windows, Inno Setup 7)"
@@ -131,9 +130,7 @@ container-stop:
 DEV_DATA_DIR ?= .devdata
 DEV_ENV = MT_DATA_DIR=$(DEV_DATA_DIR) MT_SEEDPIPE_BIN=$(CURDIR)/bin/seedpipe
 
-torrserver: bin/torrserver
 seedpipe: bin/seedpipe bin/seedpipe-hls-worker
-
 
 # Only the Mac app and its DMG:  make dmg VERSION=v0.1.0
 dmg:
@@ -144,9 +141,6 @@ dmg:
 winapp:
 	@test -n "$(VERSION)" || (echo "usage: make winapp VERSION=v0.1.0" && exit 1)
 	scripts/winapp.sh $(VERSION)
-
-bin/torrserver: scripts/torrserver.lock
-	scripts/fetch-torrserver.sh $@
 
 # One download yields both: seedpipe, and seedpipe-hls-worker beside it.
 bin/seedpipe: scripts/seedpipe.lock

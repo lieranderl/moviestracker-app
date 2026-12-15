@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the Windows installer: dist/Moviestracker-Setup-<version>-x64.exe,
-# with the tray app, the server and the pinned TorrServer that carries its
-# own GStreamer.
+# with the tray app, the server and the pinned seedpipe with its HLS worker.
+# GStreamer is not inside: the app downloads it when the person asks
+# (internal/gstinstall).
 #
 #   scripts/winapp.sh v0.1.0
 #
@@ -12,8 +13,9 @@
 # Environment:
 #   DIST             output folder (default: dist)
 #   ISCC             Inno Setup's compiler (default: found on PATH or in Program Files)
-#   TORRSERVER_FROM  folder with TorrServer-gst-windows-amd64.exe and LICENSE
-#                    already fetched (skips the download)
+#   SEEDPIPE_FROM    folder with seedpipe.exe, seedpipe-hls-worker.exe and their
+#                    LICENSE, NOTICE and THIRD-PARTY-LICENSES.txt already
+#                    fetched (skips the download)
 #   MT_SHARED_TMDB_KEY  the shared TMDB key built in, used when a user has no key
 #                    of their own (default: the git-ignored .tmdb-shared-key file)
 #   MT_SHARED_JACRED_KEY  Moviestracker's jacred.su project key, used for jacred.su
@@ -26,7 +28,6 @@ set -euo pipefail
 version="${1:?usage: winapp.sh <version>}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dist="${DIST:-$root/dist}"
-ts_version="$(awk '$1 == "version" {print $2}' "$root/scripts/torrserver.lock")"
 # shellcheck source=scripts/shared-keys.sh
 . "$root/scripts/shared-keys.sh"
 # Windows wants a numeric version: v1.2.3-rc.1 → 1.2.3.
@@ -54,13 +55,6 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -C "$root" -trimpath \
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -C "$root" -trimpath \
   -ldflags "-s -w -H windowsgui -X main.version=$version" -o "$stage/Moviestracker.exe" ./cmd/tray
 
-if [ -n "${TORRSERVER_FROM:-}" ]; then
-  install -m 0755 "$TORRSERVER_FROM/TorrServer-gst-windows-amd64.exe" "$stage/torrserver.exe"
-  install -m 0644 "$TORRSERVER_FROM/LICENSE" "$stage/licenses/TorrServer-LICENSE.txt"
-else
-  TS_TARGET=windows/amd64 "$root/scripts/fetch-torrserver.sh" "$stage/torrserver.exe"
-  "$root/scripts/fetch-torrserver.sh" --license "$stage/licenses/TorrServer-LICENSE.txt"
-fi
 if [ -n "${SEEDPIPE_FROM:-}" ]; then
   install -m 0755 "$SEEDPIPE_FROM/seedpipe.exe" "$stage/seedpipe.exe"
   install -m 0755 "$SEEDPIPE_FROM/seedpipe-hls-worker.exe" "$stage/seedpipe-hls-worker.exe"
@@ -73,16 +67,6 @@ else
 fi
 install -m 0644 "$root/LICENSE" "$stage/LICENSE.txt"
 install -m 0644 "$root/NOTICE" "$stage/NOTICE.txt"
-cat > "$stage/licenses/TorrServer-SOURCE.txt" <<SOURCE
-torrserver.exe is TorrServer $ts_version by YouROK, unmodified, licensed
-under the GNU General Public License v3 (see TorrServer-LICENSE.txt). It
-includes GStreamer (LGPL), which it unpacks on first use. Its complete
-source code is available at:
-
-  https://github.com/YouROK/TorrServer/tree/$ts_version
-
-Moviestracker runs it as a separate program and talks to it over HTTP.
-SOURCE
 
 iscc="${ISCC:-}"
 if [ -z "$iscc" ]; then

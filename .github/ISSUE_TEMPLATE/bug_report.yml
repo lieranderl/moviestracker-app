@@ -19,7 +19,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Open TorrServer
+        1. Open a movie
         2. …
   - type: input
     id: version

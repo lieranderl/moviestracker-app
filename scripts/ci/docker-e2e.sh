@@ -4,10 +4,11 @@
 
 # Builds the image and runs it with compose.yaml as a Linux server or NAS
 # would, then checks it end to end: health, the bundled seedpipe on loopback
-# and no TorrServer running, working GStreamer, non-root processes, only port
-# 8095 published, first-run setup with the code from the log, persistence
-# across a restart, graceful shutdown, TorrServer's old variables ignored,
-# and the licences.
+# and no TorrServer in the image, working GStreamer, non-root processes, only
+# port 8095 published, first-run setup with the code from the log,
+# persistence across a restart, graceful shutdown, TorrServer's old variables
+# ignored, the torrents of an earlier release's TorrServer brought into
+# seedpipe on the first start after the upgrade, and the licences.
 #
 #   scripts/ci/docker-e2e.sh           (make docker-smoke)
 #
@@ -32,7 +33,8 @@ services:
 EOF
 cleanup() {
   "${compose[@]}" down --volumes >/dev/null 2>&1 || true
-  docker rm -f "$project-external" >/dev/null 2>&1 || true
+  docker rm -f "$project-external" "$project-upgrade" >/dev/null 2>&1 || true
+  docker volume rm "$project-upgrade" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -88,14 +90,16 @@ if [ -z "${IMAGE:-}" ]; then
   docker history --no-trunc "$image" | grep "$key" >/dev/null && fail "the image history holds the shared TMDB key"
 fi
 
-step "The image carries the pinned seedpipe"
+step "The image carries the pinned seedpipe, and no TorrServer"
+docker run --rm --entrypoint test "$image" ! -e /usr/local/bin/torrserver ||
+  fail "the image still carries /usr/local/bin/torrserver"
 [ "$(docker run --rm --entrypoint /usr/local/bin/seedpipe "$image" --version | awk '{print $2}')" = "$(awk '$1 == "version" {print $2}' "$root/scripts/seedpipe.lock")" ] ||
   fail "/usr/local/bin/seedpipe is not the pinned seedpipe"
 docker run --rm --entrypoint /usr/local/bin/seedpipe-hls-worker "$image" --check >/dev/null ||
   fail "seedpipe's HLS worker cannot run with the image's GStreamer"
 
 step "Licences travel with the image"
-for f in LICENSE NOTICE TorrServer-LICENSE TorrServer-SOURCE.txt GSTREAMER.txt seedpipe-LICENSE seedpipe-NOTICE seedpipe-THIRD-PARTY-LICENSES.txt; do
+for f in LICENSE NOTICE GSTREAMER.txt seedpipe-LICENSE seedpipe-NOTICE seedpipe-THIRD-PARTY-LICENSES.txt; do
   docker run --rm --entrypoint test "$image" -s "/usr/share/doc/moviestracker/$f" || fail "no /usr/share/doc/moviestracker/$f"
 done
 for pkg in libgstreamer1.0-0 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav; do
@@ -103,6 +107,9 @@ for pkg in libgstreamer1.0-0 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad 
 done
 docker run --rm --entrypoint grep "$image" -q "GNU AFFERO GENERAL PUBLIC LICENSE" /usr/share/doc/moviestracker/LICENSE ||
   fail "the image's LICENSE is not the AGPL"
+for f in TorrServer-LICENSE TorrServer-SOURCE.txt; do
+  docker run --rm --entrypoint test "$image" ! -e "/usr/share/doc/moviestracker/$f" || fail "the image still carries $f"
+done
 
 step "Start with compose.yaml"
 "${compose[@]}" up -d
@@ -191,10 +198,38 @@ wait_seedpipe "$project-external"
 no_torrserver "$project-external"
 docker rm -f "$project-external" >/dev/null
 
+step "The first start after an upgrade brings the earlier TorrServer's torrents into seedpipe"
+# A /data as an earlier release left it: TorrServer's database, with one
+# torrent, in /data/engine. The Go toolchain the Dockerfile builds with writes
+# it (scripts/ci/torrserver-db), as this user so the work folder stays ours.
+golang="$(sed -n 's/^FROM --platform=\$BUILDPLATFORM \(golang:[^ ]*\) AS build$/\1/p' "$root/Dockerfile")"
+[ -n "$golang" ] || fail "cannot find the Go image in the Dockerfile"
+mkdir -p "$work/fixture"
+hash="$(docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/go-build -e GOMODCACHE=/tmp/go-mod -e GOFLAGS=-buildvcs=false \
+  -v "$root:/src:ro" -v "$work/fixture:/out" -w /src "$golang" go run ./scripts/ci/torrserver-db /out/config.db)"
+[[ "$hash" =~ ^[0-9a-f]{40}$ ]] || fail "the TorrServer database was not written: $hash"
+docker volume create "$project-upgrade" >/dev/null
+docker run --rm -u 0 -v "$project-upgrade:/data" -v "$work/fixture:/fixture:ro" --entrypoint bash "$image" -c \
+  'install -d -o 1000 -g 1000 -m 0700 /data/engine && install -o 1000 -g 1000 -m 0600 /fixture/config.db /data/engine/config.db'
+docker run -d --name "$project-upgrade" -v "$project-upgrade:/data" "$image" >/dev/null
+for _ in $(seq 1 90); do
+  docker logs "$project-upgrade" 2>&1 | grep "torrents brought over from TorrServer" >/dev/null && break
+  sleep 1
+done
+if ! docker logs "$project-upgrade" 2>&1 | grep "torrents brought over from TorrServer" >/dev/null ||
+  ! docker exec "$project-upgrade" grep -q "$hash" /data/torrserver-import.json; then
+  docker logs --tail 60 "$project-upgrade" >&2 2>&1 || true
+  fail "the earlier TorrServer's torrent was not brought into seedpipe"
+fi
+wait_seedpipe "$project-upgrade"
+no_torrserver "$project-upgrade"
+docker rm -f "$project-upgrade" >/dev/null
+docker volume rm "$project-upgrade" >/dev/null
+
 step "A data folder it cannot write is explained"
 if docker run --rm --tmpfs /data:uid=0,mode=0755 "$image" >"$work/denied.log" 2>&1; then
   fail "it started with a data folder it cannot write"
 fi
 grep -q "chown -R 1000:1000 /data" "$work/denied.log" || { cat "$work/denied.log"; fail "the error does not say how to fix the folder"; }
 
-printf '\nThe Docker image works: health, seedpipe with GStreamer, setup, persistence, shutdown, licences.\n'
+printf '\nThe Docker image works: health, seedpipe with GStreamer, setup, persistence, shutdown, the upgrade from TorrServer, licences.\n'

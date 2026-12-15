@@ -1,8 +1,9 @@
 # Installs the Windows installer on this machine as a user would, then checks
-# the whole life cycle: install, the tray app starting the server and
-# seedpipe (and never TorrServer), first-run setup, upgrade in place,
-# quitting, seedpipe with the GStreamer Moviestracker downloads for it,
-# uninstall (keeping settings), reinstall, and uninstall /PURGE.
+# the whole life cycle: install (without TorrServer), the tray app starting
+# the server and seedpipe, first-run setup, upgrade in place (removing what
+# earlier releases installed for TorrServer), quitting, seedpipe with the
+# GStreamer Moviestracker downloads for it, uninstall (keeping settings),
+# reinstall, and uninstall /PURGE.
 #
 #   pwsh scripts/ci/windows-install-e2e.ps1 dist\Moviestracker-Setup-<version>-x64.exe
 #
@@ -17,7 +18,8 @@ $base = 'http://127.0.0.1:8095'
 $app = Join-Path $env:LOCALAPPDATA 'Programs\Moviestracker'
 $data = Join-Path $env:LOCALAPPDATA 'Moviestracker'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-# seedpipe is the only torrent engine: TorrServer, still installed, must never run.
+# seedpipe is the only torrent engine: TorrServer is not installed and must
+# never run.
 $programs = 'Moviestracker', 'moviestracker-server', 'seedpipe'
 $everyProgram = $programs + 'torrserver'
 
@@ -70,8 +72,13 @@ function Uninstall([string[]] $extra) {
 
 Step 'Install'
 Install
-foreach ($file in 'Moviestracker.exe', 'moviestracker-server.exe', 'torrserver.exe', 'seedpipe.exe', 'seedpipe-hls-worker.exe', 'unins000.exe', 'LICENSE.txt', 'licenses\TorrServer-LICENSE.txt', 'licenses\seedpipe-LICENSE') {
+foreach ($file in 'Moviestracker.exe', 'moviestracker-server.exe', 'seedpipe.exe', 'seedpipe-hls-worker.exe', 'unins000.exe', 'LICENSE.txt', 'NOTICE.txt', 'licenses\seedpipe-LICENSE') {
   if (-not (Test-Path (Join-Path $app $file))) { Fail "$file is not installed" }
+}
+# What earlier releases installed for TorrServer.
+$torrServerFiles = 'torrserver.exe', 'licenses\TorrServer-LICENSE.txt', 'licenses\TorrServer-SOURCE.txt'
+foreach ($file in $torrServerFiles) {
+  if (Test-Path (Join-Path $app $file)) { Fail "$file is installed, but TorrServer no longer ships" }
 }
 if (-not (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Moviestracker.lnk'))) { Fail 'no Start menu shortcut' }
 $run = (Get-ItemProperty $runKey -Name Moviestracker -ErrorAction SilentlyContinue).Moviestracker
@@ -96,9 +103,20 @@ $jar = Join-Path ([IO.Path]::GetTempPath()) 'moviestracker-e2e-cookies.txt'
 $body | & curl.exe -fsS -c $jar -X POST "$base/api/setup" -H 'Content-Type: application/json' -H 'Datastar-Request: true' --data-binary '@-' | Out-Null
 if ((Location '/setup') -ne "$base/login") { Fail 'setup did not create the administrator' }
 
-Step 'Upgrade in place keeps the accounts'
+Step "Upgrade in place keeps the accounts and removes an earlier release's TorrServer"
+# Leave behind what an earlier release installed: TorrServer, its licences,
+# and the GStreamer it unpacked.
+foreach ($file in $torrServerFiles) { Set-Content -Path (Join-Path $app $file) -Value 'from an earlier release' }
+$oldGStreamer = Join-Path $env:LOCALAPPDATA 'TorrServer\gst-lib-e2e'
+New-Item -ItemType Directory -Force -Path $oldGStreamer | Out-Null
+Set-Content -Path (Join-Path $oldGStreamer 'libgstreamer-1.0-0.dll') -Value 'from an earlier release'
 Install
 if ((Location '/setup') -ne "$base/login") { Fail 'the upgrade lost the administrator' }
+foreach ($file in $torrServerFiles) {
+  if (Test-Path (Join-Path $app $file)) { Fail "the upgrade left $file behind" }
+}
+if (Test-Path $oldGStreamer) { Fail "the upgrade left TorrServer's GStreamer behind" }
+if (Running 'torrserver') { Fail 'TorrServer runs after the upgrade' }
 
 Step 'Quit stops Moviestracker, its server and seedpipe'
 $p = Start-Process -FilePath (Join-Path $app 'Moviestracker.exe') -ArgumentList '--quit' -PassThru
@@ -139,11 +157,12 @@ Pop-Location
 Write-Host $out
 if ($code -ne 0 -or -not $out.Contains('--- PASS: TestTheRealHLSWorker')) { Fail 'the HLS worker does not convert an MKV with the downloaded GStreamer' }
 
-Step 'Uninstall keeps settings, removes the programs, TorrServer and the GStreamers'
+Step "Uninstall keeps settings, removes the programs, seedpipe's torrents and the GStreamers"
 Uninstall @()
 foreach ($name in $everyProgram) { if (Running $name) { Fail "$name still runs" } }
 if (Get-ItemProperty $runKey -Name Moviestracker -ErrorAction SilentlyContinue) { Fail 'start at sign-in is left behind' }
 if (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Moviestracker.lnk')) { Fail 'the Start menu shortcut is left behind' }
+if (Test-Path (Join-Path $data 'seedpipe')) { Fail "seedpipe's data is left behind" }
 if (Test-Path (Join-Path $data 'engine')) { Fail "TorrServer's data is left behind" }
 if (Get-ChildItem (Join-Path $env:LOCALAPPDATA 'TorrServer') -Filter 'gst-lib-*' -ErrorAction SilentlyContinue) { Fail "TorrServer's GStreamer is left behind" }
 if (Test-Path (Join-Path $data 'gstreamer')) { Fail 'the downloaded GStreamer is left behind' }

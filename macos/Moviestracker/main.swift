@@ -1,5 +1,5 @@
 // Moviestracker.app: a menu bar app that runs the Moviestracker server (which
-// runs TorrServer) while the user is logged in, and offers the few things a
+// runs seedpipe) while the user is logged in, and offers the few things a
 // person needs around it: open it, see its address for TVs and phones, start
 // at login, logs, GStreamer, uninstall.
 import AppKit
@@ -250,7 +250,7 @@ func appGStreamer() -> (version: String, dir: URL)? {
     return nil
 }
 
-/// gstreamerVersion is the version of the GStreamer TorrServer will use:
+/// gstreamerVersion is the version of the GStreamer seedpipe's HLS worker will use:
 /// the app's own download, else one installed with Homebrew or GStreamer's
 /// installer. nil when there is none.
 func gstreamerVersion() -> String? {
@@ -558,7 +558,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func uninstall() {
         let a = NSAlert()
         a.messageText = "Uninstall Moviestracker?"
-        a.informativeText = "Moviestracker and TorrServer stop and are removed: the app moves to the Trash, and TorrServer's torrent list and settings and the GStreamer Moviestracker downloaded are deleted."
+        a.informativeText = "Moviestracker and its torrent server stop and are removed: the app moves to the Trash, and the torrent server's torrent list and settings and the GStreamer Moviestracker downloaded are deleted."
         a.showsSuppressionButton = true
         a.suppressionButton?.title = "Also delete Moviestracker's accounts and settings"
         a.suppressionButton?.state = .off
@@ -570,7 +570,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let purge = a.suppressionButton?.state == .on
         server.stop {
             try? SMAppService.mainApp.unregister()
-            self.removeTorrServerAndGStreamer()
+            self.removeEngineAndGStreamer()
             if purge {
                 try? FileManager.default.removeItem(at: dataDir)
             }
@@ -589,10 +589,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// removeTorrServerAndGStreamer deletes what goes with the app: TorrServer
-    /// (a copy still running too) with its data, and the GStreamer the server
-    /// downloaded with its plugin cache.
-    func removeTorrServerAndGStreamer() {
+    /// removeEngineAndGStreamer deletes what goes with the app: seedpipe's
+    /// torrents and settings, what the TorrServer of earlier releases left
+    /// (a copy still running too), and the GStreamer the server downloaded
+    /// with its plugin cache.
+    func removeEngineAndGStreamer() {
+        try? FileManager.default.removeItem(at: dataDir.appendingPathComponent("seedpipe"))
         let engine = dataDir.appendingPathComponent("engine")
         run("/usr/bin/pkill", "-f", "--", "--path \(engine.path)")
         try? FileManager.default.removeItem(at: engine)
