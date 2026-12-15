@@ -191,6 +191,11 @@ func Open(dir string) (*Store, error) {
 	if err := json.Unmarshal(raw, &old); err == nil {
 		s.legacy = old.legacy()
 	}
+	// The TorrServer Moviestracker ran was in use: so is the seedpipe it runs
+	// now, whatever seedpipe was tried before, so its torrents come over.
+	if s.legacy.TorrServer && !s.legacy.ExternalTorrServer {
+		s.state.Seedpipe = Seedpipe{}
+	}
 	return s, nil
 }
 

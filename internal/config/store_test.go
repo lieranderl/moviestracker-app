@@ -304,3 +304,44 @@ func TestSeedpipeEnvironmentVariablesOverrideTheSavedSeedpipe(t *testing.T) {
 		t.Error("SEEDPIPE_URL is not an override the Sources page can show")
 	}
 }
+
+// An admin who tried their own seedpipe and went back to the TorrServer
+// Moviestracker ran left that seedpipe saved: after the upgrade the app runs
+// its own seedpipe, so that TorrServer's torrents can come over.
+func TestASeedpipeTriedBeforeGoingBackToTorrServerIsNotUsed(t *testing.T) {
+	dir := legacyFile(t, "torrserver", "managed")
+	path := filepath.Join(dir, "moviestracker.json")
+	raw, err := os.ReadFile(path) // #nosec G304 -- the test's own file
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = []byte(strings.Replace(string(raw), `"linkSecret"`, `"seedpipe": {"mode": "external", "url": "http://nas.lan:7373", "token": "old"},
+  "linkSecret"`, 1))
+	if err := os.WriteFile(path, raw, 0o600); err != nil { // #nosec G703 -- the test's own file
+		t.Fatal(err)
+	}
+	store, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := store.State().Seedpipe; got != (config.Seedpipe{}) {
+		t.Errorf("seedpipe = %+v, want the one Moviestracker runs", got)
+	}
+
+	// The admin's own TorrServer had no torrents here: their seedpipe stays.
+	dir = legacyFile(t, "torrserver", "external")
+	path = filepath.Join(dir, "moviestracker.json")
+	raw, _ = os.ReadFile(path) // #nosec G304 -- the test's own file
+	raw = []byte(strings.Replace(string(raw), `"linkSecret"`, `"seedpipe": {"mode": "external", "url": "http://nas.lan:7373", "token": "old"},
+  "linkSecret"`, 1))
+	if err := os.WriteFile(path, raw, 0o600); err != nil { // #nosec G703 -- the test's own file
+		t.Fatal(err)
+	}
+	store, err = config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := store.State().Seedpipe; got.Mode != config.EngineExternal || got.URL != "http://nas.lan:7373" {
+		t.Errorf("seedpipe = %+v, want the admin's own kept", got)
+	}
+}
