@@ -9,8 +9,9 @@
 
 A self-hosted movie and TV catalog with built-in streaming. Find something to
 watch, pick a source, and play it in the browser or on a TV. Moviestracker runs
-[TorrServer](https://github.com/YouROK/TorrServer) for you, needs no cloud
-account, and keeps your TorrServer address and keys out of its pages.
+its torrent engine, [seedpipe](https://github.com/lieranderl/seedpipe), for
+you, needs no cloud account, and keeps the engine's address and keys out of its
+pages.
 
 - **Discover:** trending titles, search, trailers, cast, seasons and IMDb ratings.
 - **Find sources:** filter by quality and HDR, then by tracker and voice.
@@ -18,8 +19,6 @@ account, and keeps your TorrServer address and keys out of its pages.
   and DTS play in any browser. Playlists and share links work with VLC and smart TVs.
 - **Share it at home:** local accounts for administrators and viewers, and a
   live dashboard of what is playing.
-- **Use your TorrServer apps:** an authenticated gateway lets TorrServe, Lampa
-  and similar apps share the same TorrServer.
 - **English and Russian:** the interface and TMDB metadata in either language.
 
 > Moviestracker does not host, upload, seed or distribute any media. Use it
@@ -41,9 +40,8 @@ account, and keeps your TorrServer address and keys out of its pages.
    system asks you to confirm once.
 2. Create the administrator account on the setup page that opens.
 
-TorrServer is bundled. On macOS, install GStreamer from **Settings → Sources**
-to play MKV in the browser; the Windows build of TorrServer already includes it,
-and with seedpipe you install it from the same page.
+seedpipe is bundled. To play MKV in the browser, download GStreamer from
+**Settings → Sources** (Mac and Windows); the Docker image already has it.
 
 ### Docker
 
@@ -61,6 +59,25 @@ lives in the `/data` volume. To update:
 docker compose pull && docker compose up -d
 ```
 
+### Upgrading from a version with TorrServer
+
+Earlier versions streamed with TorrServer; now seedpipe is the only torrent
+engine in the app and the image. On the first start after the upgrade:
+
+- the torrents of the TorrServer Moviestracker ran come over to seedpipe once,
+  with where each account stopped watching;
+- if you used a TorrServer of your own (a saved address or `TORRSERVER_URL`),
+  Moviestracker runs its own seedpipe instead and the dashboard warns that
+  that TorrServer's torrents were not brought over: add them again;
+- `MT_ENGINE`, `TORRSERVER_URL`, `TORRSERVER_USER`, `TORRSERVER_PASSWORD`,
+  `MT_TORRSERVER_BIN`, `MT_TORRSERVER_LISTEN` and `MT_TORRSERVER_TLS_LISTEN`
+  are ignored, with a warning;
+- **Other apps** (ports 8090 and 8091 for TorrServe, Lampa and similar apps)
+  is gone; Lampa connects to seedpipe with seedpipe's own plugin;
+- stream links shared before stop working once: share them again;
+- on Windows, where TorrServer carried its own GStreamer, MKV files play
+  Direct only until you download GStreamer from **Settings → Sources**.
+
 ### Other devices at home
 
 Open the address shown in the app menu (for example `http://192.168.1.20:8095`)
@@ -69,9 +86,10 @@ and sign in with an account.
 ### Web version
 
 Sign in with Google at [moviestracker.net](https://moviestracker.net). Favourites
-and settings are kept in your account. The web version runs no TorrServer: your
-browser talks to your own TorrServer directly, which must be at an `https://`
-address or on the same computer (`http://localhost:8090`).
+and settings are kept in your account. The web version runs no torrent server:
+your browser talks to your own TorrServer or seedpipe directly, which must be at
+an `https://` address or on the same computer (for example TorrServer's
+`http://localhost:8090`).
 
 ### Verify a download
 
@@ -88,7 +106,7 @@ The self-hosted app has no analytics or telemetry. It contacts only these servic
 
 - **TMDB, JacRed and the IMDb rating service** see the titles you look up.
 - **YouTube** serves trailers and their thumbnails to your browser.
-- **BitTorrent peers** connect to TorrServer while you play something.
+- **BitTorrent peers** connect to seedpipe while you play something.
 - **GitHub** is asked once a day for a newer release. Turn this off in
   **Settings → Updates**.
 - **GStreamer's download site** (the Mac app) or **PyPI** (the Windows app) is
@@ -118,9 +136,9 @@ account ID: see its [privacy policy](https://moviestracker.net/privacy).
 | Interactivity | [Datastar](https://data-star.dev) v1: server-driven state over SSE, no client framework |
 | Styling | [Tailwind CSS](https://tailwindcss.com) v4, [DaisyUI](https://daisyui.com) v5 |
 | Icons | Lucide, rendered server-side |
-| Custom JS | Only where Datastar cannot: hls.js player (`frontend/player.js`), browser-side TorrServer calls for the web app (`frontend/torrserver.js`), theme (`frontend/theme.js`) |
+| Custom JS | Only where Datastar cannot: hls.js player (`frontend/player.js`), browser-side TorrServer and seedpipe calls for the web app (`frontend/torrserver.js`, `frontend/seedpipe.js`), theme (`frontend/theme.js`) |
 | Frontend build | Bun (CSS, JS bundles, icon generation) |
-| Streaming | TorrServer (child process) with GStreamer for HLS |
+| Streaming | seedpipe (child process) with its HLS worker and GStreamer |
 | Data sources | TMDB (metadata), JacRed (sources), IMDb rating service |
 | Local storage | One owner-only JSON state file, replaced atomically |
 | Cloud app | `cmd/web` on Cloud Run, Google sign-in, Firestore (`internal/store`, `internal/releases`) |
@@ -132,23 +150,22 @@ account ID: see its [privacy policy](https://moviestracker.net/privacy).
 
 - The server renders HTML with Templ and keeps pages live by streaming
   HTML/signal patches over Server-Sent Events. Shared topics (`internal/live`)
-  poll TorrServer once per topic instead of once per viewer.
+  poll the torrent engine once per topic instead of once per viewer.
 - Auth is local: bcrypt-hashed accounts, persisted sessions (only token hashes
   stored), login rate limiting, host allowlist against DNS rebinding, and a
   strict CSP.
-- TorrServer runs as a managed child process, bound to `127.0.0.1` behind a
-  generated password and restarted with backoff. A separate gateway
-  (ports 8090/8091) exposes it to other apps with per-app logins.
+- seedpipe runs as a managed child process, bound to `127.0.0.1` behind a
+  generated token and restarted with backoff.
 - Share links are HMAC-signed and expire after 7 days.
 - The self-hosted app and the cloud web app render the same `internal/views`
   components and use the same player; only adapters (auth, storage, browser-side
-  TorrServer calls) differ.
+  torrent server calls) differ.
 - Interface text is English in code and translated at render time
   (`internal/i18n`); a test fails if a Russian translation is missing.
 
 ```
 cmd/server   self-hosted app          internal/handlers, views   HTTP + Templ UI
-cmd/tray     Windows tray app         internal/engine, gateway   TorrServer
+cmd/tray     Windows tray app         internal/seedpipe          torrent engine
 macos/       macOS menu bar app       internal/update            release check
 cmd/web      cloud app (Cloud Run)    internal/tmdb, jacred      data sources
 frontend/    player, theme, icons     internal/auth, store       accounts, Firestore
@@ -179,6 +196,6 @@ squash-merged once CI passes. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[AGPL-3.0-only](LICENSE). See [NOTICE](NOTICE) for bundled software. TorrServer,
-shipped with the apps and the Docker image, is a separate GPL-3.0 program with
-its license and source link included.
+[AGPL-3.0-only](LICENSE). See [NOTICE](NOTICE) for bundled software. seedpipe,
+shipped with the apps and the Docker image, is a separate Apache-2.0 program with
+its licenses included.

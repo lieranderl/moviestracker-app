@@ -143,6 +143,28 @@ func TestWithSeedpipeTheDashboardPageNamesNoTorrServer(t *testing.T) {
 	}
 }
 
+// The app streams with seedpipe only, so its pages never name TorrServer,
+// not even in text hidden until the engine says it cannot convert.
+func TestTheAppsTorrentsAndSettingsPagesNameNoTorrServer(t *testing.T) {
+	server := newSettingsSeedpipe(nil).server(t)
+	for _, lang := range []string{"en", "ru"} {
+		for _, path := range []string{"/torrents", "/settings/sources", "/settings/engine", "/settings/streaming", "/settings/network", "/settings/security"} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.AddCookie(signedIn(t, server))
+			req.Header.Set("Accept-Language", lang)
+			rec := httptest.NewRecorder()
+			server.ServeHTTP(rec, req)
+			page := rec.Body.String()
+			if lang == "ru" && !strings.Contains(page, "Настройки") {
+				t.Errorf("%s is not in Russian", path)
+			}
+			if at := strings.Index(page, "TorrServer"); at >= 0 {
+				t.Errorf("%s (%s) names TorrServer: …%s…", path, lang, page[max(at-200, 0):min(at+100, len(page))])
+			}
+		}
+	}
+}
+
 func TestTheDashboardShowsWhoWatchesASeedpipeConversion(t *testing.T) {
 	f := newSettingsSeedpipe(nil)
 	f.metrics, f.torrents = dashMetrics, dashTorrents

@@ -50,14 +50,14 @@ changing it (it updates what exists).
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml` | pull requests, pushes to `main`, called by releases | `make ci` split into parallel jobs (`make lint-linux`: generated files and lint; `make test-only`: race tests and the TorrServer API contract; `make security lint-windows binary`); gitleaks over the whole history; macOS tests and a real DMG build; Windows tests, a real installer build, and its install, upgrade, quit, uninstall and purge, with the GStreamer download and an MKV converted by seedpipe's HLS worker; the Docker image end to end with `compose.yaml` (`scripts/ci/docker-e2e.sh`: TorrServer and GStreamer, setup, persistence, shutdown, licences) on amd64 and on native arm64 runners, then Trivy over that image (fixable HIGH/CRITICAL fail: the Dockerfile's `base` stage's Debian packages, without GStreamer and its codec libraries, and the image's Go modules; TorrServer's are only reported in the job summary); zizmor over the workflows; **CI passed** when all of them are green. A pull request that changes only Markdown or `docs/` runs only the secret scan and zizmor. Each Go job restores its own module and build cache, saved only by pushes to `main` |
+| `ci.yml` | pull requests, pushes to `main`, called by releases | `make ci` split into parallel jobs (`make lint-linux`: generated files and lint; `make test-only`: frontend and race tests; `make security lint-windows binary`); gitleaks over the whole history; macOS tests and a real DMG build; Windows tests, a real installer build, and its install, upgrade, quit, uninstall and purge, with the GStreamer download and an MKV converted by seedpipe's HLS worker; the Docker image end to end with `compose.yaml` (`scripts/ci/docker-e2e.sh`: seedpipe and no TorrServer, GStreamer, setup, Other apps gone, persistence, shutdown, TorrServer's variables ignored, the one-time import of an earlier TorrServer's torrents, licences) on amd64 and on native arm64 runners, then Trivy over that image (fixable HIGH/CRITICAL fail: the Dockerfile's `base` stage's Debian packages, without GStreamer and its codec libraries, and the image's Go modules, seedpipe's among them); zizmor over the workflows; **CI passed** when all of them are green. A pull request that changes only Markdown or `docs/` runs only the secret scan and zizmor. Each Go job restores its own module and build cache, saved only by pushes to `main` |
 | `pr.yml` | pull requests | Conventional Commit titles; dependency review (vulnerable or AGPL-incompatible dependencies); labels from the title |
 | `dependabot-merge.yml` | CI finishing on a Dependabot branch | Turns on auto-merge for minor and patch updates as the pins app (major ones and Docker digest updates wait for a person), reading the update types from Dependabot's commit message; it uses `workflow_run` because GitHub blocks `pull_request_target` on public repositories by default; a merge that `GITHUB_TOKEN` turned on would push to `main` without starting its CI or the web app's deploy. It runs nothing from the pull request |
 | `dependabot-assets.yml` | Dependabot's Bun and Go pull requests | Rebuilds the committed frontend assets or Templ-generated Go files from the pull request merged into `main` and uploads the ones that changed; Go uses the generator pinned in `go.mod`; it runs on `pull_request`, with a read-only token and no secrets |
 | `dependabot-assets-commit.yml` | `dependabot-assets.yml` finishing | Commits those files to the Dependabot branch as the pins app through the GitHub API, so CI's generated-files check passes; it has the app's key, so it checks out nothing and runs nothing from the pull request |
 | `codeql.yml` | pull requests, `main`, weekly | CodeQL for Go, JavaScript and the workflows; results in templ's generated `*_templ.go` are dropped before upload |
 | `release.yml` | `v*` tags | Checks the tag is on `main` and runs CI unless it already passed for that commit on `main`, then in parallel the Docker image for linux/amd64 and linux/arm64 (each built on its own CPU, no emulation, then joined under one tag; pushed to `ghcr.io/lieranderl/moviestracker:<version>` with SBOM and signed provenance), the DMG and the Windows installer; checksums, signed build provenance, and a **draft** release |
-| `pins.yml` | Mondays, or by hand | `scripts/update-pins.sh` moves the TorrServer and GStreamer pins to upstream's latest stable releases once they are a week old, and opens (or refreshes) a pull request from the branch `deps/pins` as the pins app; it waits for a person (see [Dependencies](#dependencies)) |
+| `pins.yml` | Mondays, or by hand | `scripts/update-pins.sh` moves the GStreamer pins to upstream's latest stable releases once they are a week old, and opens (or refreshes) a pull request from the branch `deps/pins` as the pins app; it waits for a person (see [Dependencies](#dependencies)) |
 | `docker-latest.yml` | a release is published | Points the image's `latest` and `MAJOR.MINOR` tags at the published version (not for pre-releases) |
 | `web.yml` | pushes to `main` that touch the web app, or by hand | Builds `Dockerfile.web`, scans it with Trivy (fixable HIGH/CRITICAL stop the deploy), pushes it with signed build provenance, deploys it by digest to Cloud Run as a revision without traffic, checks its `/readyz` (Cloud Run answers `/healthz` itself), moves all traffic to it and checks again, moving traffic back to the previous revision if that fails (see [Web app on Cloud Run](#web-app-on-cloud-run)) |
 | `scorecard.yml` | pushes to `main`, weekly | OpenSSF Scorecard of the repository's supply-chain practices, in code scanning and on [scorecard.dev](https://scorecard.dev/viewer/?uri=github.com/lieranderl/moviestracker-app) (it does not block pull requests: the ruleset gates on CodeQL only) |
@@ -310,33 +310,25 @@ directive signs the uninstaller too.
 ## Dependencies
 
 - Go modules and tools are pinned in `go.mod`; `go tool` runs the tools.
-- TorrServer is pinned by version and SHA-256 in `scripts/torrserver.lock`
-  (the Docker image too).
+- seedpipe and its HLS worker are pinned by version and SHA-256 in
+  `scripts/seedpipe.lock` (the Docker image too).
 - The Docker base images are pinned by tag and digest in the `Dockerfile`;
   GStreamer in the image is Debian 13's.
 - GStreamer for the Mac app is pinned in `macos/install-gstreamer.sh`. On
-  Windows it comes inside the pinned TorrServer, and for seedpipe from the
-  GStreamer project's PyPI packages pinned in `internal/gstinstall/windows.lock`.
+  Windows it comes from the GStreamer project's PyPI packages pinned in
+  `internal/gstinstall/windows.lock`.
 - Inno Setup, which builds the Windows installer in CI, is pinned by version
   and SHA-256 in `scripts/ci/install-inno-setup.ps1`.
 - Frontend tools are pinned in `package.json` and `bun.lock`.
 
-`pins.yml` opens a pull request every week one of them has a stable release
+`pins.yml` opens a pull request every week GStreamer has a stable release
 at least a week old (`scripts/update-pins.sh`, which you can also run
-yourself: it takes the SHA-256 GitHub publishes for each TorrServer file and
-the `.sha256sum` beside GStreamer's installer and the one PyPI publishes for
-each Windows package (once all of them are uploaded), and skips GStreamer's odd,
-development minor versions). TorrServer follows its MatriX series, which
-has the `TorrServer-gst-*` builds; a newer release of another series (Silo)
-is only reported in the job's log, for a person to pin by hand. CI builds and tests the apps and the image with
-it; before merging, play an MKV (HLS) and an MP4 (Direct) in the Mac app. A seedpipe bump (`scripts/seedpipe.lock`, with its `-hls` archives) also needs an MKV played as HLS with seedpipe chosen in Sources, and in the web app against `seedpipe-hls serve --web-hls`. The
+yourself: it takes the `.sha256sum` beside GStreamer's installer and the one
+PyPI publishes for each Windows package (once all of them are uploaded), and
+skips GStreamer's odd, development minor versions). CI builds and tests the apps and the image with
+it; before merging, play an MKV (HLS) and an MP4 (Direct) in the Mac app. seedpipe is moved by hand (`scripts/seedpipe.lock`, with its `-hls` archives); a bump needs the same check, and an MKV played as HLS in the web app against `seedpipe-hls serve --web-hls`. The
 next release carries the new versions to everyone; nothing updates them in
 installed apps on its own.
-
-Waiting upstream: TorrServer copies AAC Main audio into HLS unchanged, which
-browsers refuse (the player explains it). The fix is
-[YouROK/TorrServer#879](https://github.com/YouROK/TorrServer/pull/879); once a
-release has it, move `scripts/torrserver.lock` to that release.
 
 ### Cloud TorrServer settings
 

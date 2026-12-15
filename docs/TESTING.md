@@ -31,7 +31,7 @@ This document defines testing conventions, the test-driven development loop, sea
 
 ## 5. Verification Commands & Protocols
 
-- **Browser TorrServer actions**: `bun run test` exercises the browser helper's
+- **Browser torrent server actions** (web app): `bun run test` exercises the browser helpers'
   public actions, outgoing requests and result events. Only browser storage and
   external network boundaries are replaced; no DOM library is needed. These
   tests run in `make test` and `make ci` before the Go race tests.
@@ -40,7 +40,7 @@ This document defines testing conventions, the test-driven development loop, sea
   suppressing late probe responses after close. Signed-in HTTP tests cover
   rendering relayed files/tracks/stats and rejecting invalid or oversized data.
 - **Player adapter acceptance**: use a disposable account and two generated
-  playable files on a fake TorrServer. Check natural ending, Next and playlist
+  playable files on a fake seedpipe (the app) or a fake TorrServer (the web app). Check natural ending, Next and playlist
   selection start the new file at zero; Direct/HLS and audio changes within the
   same file retain position. Close/reopen must clear the stopped player's position.
   Run this against both rendered transports: the native API unit tests alone do
