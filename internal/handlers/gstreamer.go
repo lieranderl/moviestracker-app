@@ -8,7 +8,6 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/auth"
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 
 	"github.com/starfederation/datastar-go/datastar"
@@ -18,21 +17,16 @@ import (
 const topicGStreamer = "gstreamer"
 
 // gstCan reports whether Moviestracker can download GStreamer: for the
-// seedpipe it runs itself, and in the macOS app for its TorrServer (the
-// Windows one carries its own).
+// seedpipe it runs itself.
 func (s *Server) gstCan() bool {
-	return s.gst != nil && (s.seedpipeManaged() || s.managed() && s.gst.ForTorrServer())
+	return s.gst != nil && s.seedpipeManaged()
 }
 
 // gstWorking reports whether the engine described by info converts with
-// GStreamer, and the GStreamer's version when it says ("" otherwise).
-// seedpipe converts once its HLS worker's check passed; it does not name
-// the GStreamer, so the one Moviestracker downloaded is assumed.
+// GStreamer, and the GStreamer's version ("" when unknown). seedpipe
+// converts once its HLS worker's check passed; it does not name the
+// GStreamer, so the one Moviestracker downloaded is assumed.
 func (s *Server) gstWorking(info torrents.Info, st gstinstall.Status) (bool, string) {
-	if s.usingTorrServer() {
-		echo := torrserver.EchoOf(info)
-		return echo.GSTAvailable, echo.GSTVersion
-	}
 	if !info.HLS.Available {
 		return false, ""
 	}

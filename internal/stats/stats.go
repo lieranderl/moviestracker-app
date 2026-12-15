@@ -5,7 +5,6 @@ package stats
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -64,7 +63,7 @@ type Totals struct {
 	Seeders, Peers   int
 	Loaded           int64 // bytes downloaded by active torrents
 	// Downloaded and Uploaded are the data active torrents moved since
-	// TorrServer connected them.
+	// the engine connected them.
 	Downloaded, Uploaded int64
 }
 
@@ -138,7 +137,6 @@ type System struct {
 	CPU     CPU
 	Net     Net
 	Self    Process
-	Engine  *Process // nil unless Watch names the engine's PID
 	Memory  Memory
 	Disks   map[string]Disk  // by folder
 	Folders map[string]int64 // bytes used by each folder
@@ -146,9 +144,8 @@ type System struct {
 
 // Watch says what to sample besides this process and the machine's memory.
 type Watch struct {
-	EnginePID int32    // the managed TorrServer; 0 for none
-	Disks     []string // folders whose disk's space to report
-	Folders   []string // folders whose size to measure (a walk: keep few)
+	Disks   []string // folders whose disk's space to report
+	Folders []string // folders whose size to measure (a walk: keep few)
 }
 
 // Sampler samples the machine; it remembers processes so CPU use is measured
@@ -171,10 +168,6 @@ func (s *Sampler) Sample(ctx context.Context, w Watch) System {
 	sys := System{Disks: map[string]Disk{}, Folders: map[string]int64{}}
 	sys.Self = s.process(ctx, int32(os.Getpid())) // #nosec G115 -- PIDs fit in int32
 	sys.Go = goRuntime()
-	if w.EnginePID > 0 {
-		engine := s.process(ctx, w.EnginePID)
-		sys.Engine = &engine
-	}
 	if pct, err := cpu.PercentWithContext(ctx, 0, false); err == nil && len(pct) == 1 {
 		sys.CPU.Percent = pct[0]
 	}
@@ -241,28 +234,9 @@ func folderSize(ctx context.Context, dir string) int64 {
 	return total
 }
 
-// ErrNotListening is no process of ours listening on a port.
-var ErrNotListening = errors.New("no process listens on that port")
-
-// ListeningPID finds the process listening on a TCP port of this machine,
-// such as a TorrServer the user runs themselves. It is slow (the system's
-// socket table), so callers keep the answer for a while.
-func ListeningPID(ctx context.Context, port int) (int32, error) {
-	conns, err := gnet.ConnectionsWithContext(ctx, "tcp")
-	if err != nil {
-		return 0, err
-	}
-	for _, c := range conns {
-		if c.Status == "LISTEN" && int(c.Laddr.Port) == port && c.Pid > 0 {
-			return c.Pid, nil
-		}
-	}
-	return 0, ErrNotListening
-}
-
 // network turns the interfaces' byte counters into speeds since the previous
 // sample. Loopback is left out: it is this machine talking to itself (the
-// stream proxy to TorrServer), not traffic on the network.
+// stream proxy to the torrent server), not traffic on the network.
 func (s *Sampler) network(ctx context.Context) Net {
 	counters, err := gnet.IOCountersWithContext(ctx, true)
 	if err != nil {

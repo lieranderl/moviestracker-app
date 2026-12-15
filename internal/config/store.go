@@ -1,5 +1,5 @@
 // Package config persists MoviesTracker's local state (accounts, sessions,
-// sources and the TorrServer address) in its data directory.
+// sources and the torrent engine) in its data directory.
 package config
 
 import (
@@ -19,9 +19,8 @@ const fileName = "moviestracker.json"
 
 // Defaults for a fresh install.
 const (
-	DefaultJacRedURL     = "https://jacred.su" // #nosec G101 -- "JacRed" is a service name, not a credential
-	DefaultIMDbURL       = "https://get-imdb-rating-service-asjvzhlb3q-ew.a.run.app"
-	DefaultTorrServerURL = "http://127.0.0.1:8090"
+	DefaultJacRedURL = "https://jacred.su" // #nosec G101 -- "JacRed" is a service name, not a credential
+	DefaultIMDbURL   = "https://get-imdb-rating-service-asjvzhlb3q-ew.a.run.app"
 )
 
 // Roles a local account can have.
@@ -32,22 +31,22 @@ const (
 
 // State is everything MoviesTracker keeps between runs.
 type State struct {
-	Users      []User     `json:"users"`
-	Sessions   []Session  `json:"sessions"`
-	Sources    Sources    `json:"sources"`
-	TorrServer TorrServer `json:"torrserver"`
-	// Engine is the torrent engine in use: EngineTorrServer (also when empty)
-	// or EngineSeedpipe. One runs at a time.
-	Engine string `json:"engine,omitempty"`
-	// Seedpipe is the seedpipe engine, used when Engine is EngineSeedpipe.
+	Users    []User    `json:"users"`
+	Sessions []Session `json:"sessions"`
+	Sources  Sources   `json:"sources"`
+	// Seedpipe is the torrent engine.
 	Seedpipe Seedpipe `json:"seedpipe,omitzero"`
 	// LinkSecret signs the stream links given to external players; replacing
 	// it cancels every link.
 	LinkSecret string `json:"linkSecret,omitempty"`
-	// Titles are the movies and series TorrServer's torrents belong to, by
-	// lowercase info hash, so the TorrServer page links to their pages.
+	// SeedpipeLinks records that LinkSecret was made since seedpipe became
+	// the only engine: links made before carry TorrServer's file numbers.
+	SeedpipeLinks bool `json:"seedpipeLinks,omitempty"`
+	// Titles are the movies and series the engine's torrents belong to, by
+	// lowercase info hash, so the torrents page links to their pages.
 	Titles map[string]TitleRef `json:"titles,omitempty"`
-	// Gateway opens TorrServer to other apps (TorrServe, Lampa).
+	// Gateway is what is left of Other apps, the removed door for TorrServe
+	// and Lampa: read once at startup to tell an admin who had it on.
 	Gateway Gateway `json:"gateway,omitzero"`
 	// Updates is whether Moviestracker looks for new releases.
 	Updates Updates `json:"updates,omitzero"`
@@ -59,21 +58,10 @@ type Updates struct {
 	Off bool `json:"off,omitempty"`
 }
 
-// Gateway is TorrServer's door for other apps: off until an admin turns it
-// on, and then for the home network unless Internet is on too.
+// Gateway is the saved state of Other apps, which was removed: only whether
+// it was on is read, and the apps' logins are dropped on the next save.
 type Gateway struct {
-	Enabled  bool       `json:"enabled,omitempty"`
-	Internet bool       `json:"internet,omitempty"`
-	Logins   []AppLogin `json:"logins,omitempty"`
-}
-
-// AppLogin is the login one app uses. Only the bcrypt hash of its random
-// password is kept.
-type AppLogin struct {
-	Name         string    `json:"name"`
-	User         string    `json:"user"`
-	PasswordHash string    `json:"passwordHash"`
-	CreatedAt    time.Time `json:"createdAt"`
+	Enabled bool `json:"enabled,omitempty"`
 }
 
 // TitleRef names a TMDB title: Kind is "movie" or "tv".
@@ -108,26 +96,14 @@ type Sources struct {
 	IMDbOff      bool   `json:"imdbOff"`
 }
 
-// Engine modes: Moviestracker runs TorrServer itself, or uses one at URL.
+// Engine modes: Moviestracker runs seedpipe itself, or uses one at URL.
 const (
 	EngineManaged  = "managed"
 	EngineExternal = "external"
 )
 
-// Torrent engines.
-const (
-	EngineTorrServer = "torrserver"
-	EngineSeedpipe   = "seedpipe"
-)
-
-// EngineKind is the torrent engine in use: EngineSeedpipe when chosen, else
-// EngineTorrServer.
-func (st State) EngineKind() string {
-	if st.Engine == EngineSeedpipe {
-		return EngineSeedpipe
-	}
-	return EngineTorrServer
-}
+// EngineSeedpipe is the torrent engine, as pages name it.
+const EngineSeedpipe = "seedpipe"
 
 // Seedpipe is the seedpipe engine: managed by Moviestracker (its own token is
 // kept in <data>/seedpipe), or an existing seedpipe at URL. An empty Mode
@@ -140,39 +116,58 @@ type Seedpipe struct {
 	Token string `json:"token,omitempty"`
 }
 
-// TorrServer is the torrent engine: managed by Moviestracker, or an existing
-// TorrServer at URL. An empty Mode means managed when a TorrServer program
-// is available and external otherwise.
-type TorrServer struct {
-	Mode string `json:"mode,omitempty"`
-	URL  string `json:"url"`
-	// User and Password log in to an existing TorrServer started with
-	// --httpauth. The password has to be sent, so it is kept as is; the
-	// state file is readable by its owner only.
-	User     string        `json:"user,omitempty"`
-	Password string        `json:"password,omitempty"`
-	Startup  EngineStartup `json:"startup,omitzero"`
+// Legacy is what a state file saved before seedpipe became the only torrent
+// engine says about TorrServer. It is read once, when the file opens: the
+// next save leaves it out.
+type Legacy struct {
+	// TorrServer is set when the file was saved while TorrServer was the
+	// engine (chosen, or the default when none was).
+	TorrServer bool
+	// ExternalTorrServer is set when that TorrServer was the admin's own,
+	// not the one Moviestracker ran.
+	ExternalTorrServer bool
+	// Reachable is set when TorrServer had been opened to other devices,
+	// which Other apps took over before it was removed.
+	Reachable bool
 }
 
-// EngineStartup are the managed engine's command-line-only settings.
-type EngineStartup struct {
-	ProxyURL    string `json:"proxyUrl,omitempty"`
-	ProxyMode   string `json:"proxyMode,omitempty"`
-	PublicIPv4  string `json:"publicIPv4,omitempty"`
-	PublicIPv6  string `json:"publicIPv6,omitempty"`
-	MaxSize     int64  `json:"maxSize,omitempty"`
-	TorrentsDir string `json:"torrentsDir,omitempty"`
-	HTTPS       bool   `json:"https,omitempty"`
-	// Reachable is read only to move an install that opened TorrServer to
-	// other devices to Other apps (the gateway), its only way in now.
-	Reachable bool `json:"reachable,omitempty"`
+// legacyState is the part of an old state file Legacy is read from.
+type legacyState struct {
+	Engine     string            `json:"engine"`
+	Users      []json.RawMessage `json:"users"`
+	TorrServer *struct {
+		Mode    string `json:"mode"`
+		Startup struct {
+			Reachable bool `json:"reachable"`
+		} `json:"startup"`
+	} `json:"torrserver"`
+}
+
+func (l legacyState) legacy() Legacy {
+	if l.TorrServer == nil {
+		return Legacy{}
+	}
+	era := l.Engine != EngineSeedpipe
+	return Legacy{
+		TorrServer:         era,
+		ExternalTorrServer: era && l.external(),
+		Reachable:          l.TorrServer.Startup.Reachable,
+	}
+}
+
+// external reports whether the TorrServer was the admin's own. An install
+// with accounts that never saved a mode predates modes, when Moviestracker
+// used the TorrServer at its URL.
+func (l legacyState) external() bool {
+	return l.TorrServer.Mode == EngineExternal || (l.TorrServer.Mode == "" && len(l.Users) > 0)
 }
 
 // Store is the state file of one data directory. It is safe for concurrent use.
 type Store struct {
-	mu    sync.Mutex
-	path  string
-	state State
+	mu     sync.Mutex
+	path   string
+	state  State
+	legacy Legacy
 }
 
 // Open loads the state of dir, creating the directory (owner-only) if needed.
@@ -192,15 +187,26 @@ func Open(dir string) (*Store, error) {
 	if err := json.Unmarshal(raw, &s.state); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", s.path, err)
 	}
+	var old legacyState
+	if err := json.Unmarshal(raw, &old); err == nil {
+		s.legacy = old.legacy()
+	}
+	// The TorrServer Moviestracker ran was in use: so is the seedpipe it runs
+	// now, whatever seedpipe was tried before, so its torrents come over.
+	if s.legacy.TorrServer && !s.legacy.ExternalTorrServer {
+		s.state.Seedpipe = Seedpipe{}
+	}
 	return s, nil
 }
 
 func freshState() State {
 	return State{
-		Sources:    Sources{JacRedURL: DefaultJacRedURL, IMDbURL: DefaultIMDbURL},
-		TorrServer: TorrServer{URL: DefaultTorrServerURL},
+		Sources: Sources{JacRedURL: DefaultJacRedURL, IMDbURL: DefaultIMDbURL},
 	}
 }
+
+// Legacy is what the state file said about TorrServer when it opened.
+func (s *Store) Legacy() Legacy { return s.legacy }
 
 // Dir is the data directory.
 func (s *Store) Dir() string { return filepath.Dir(s.path) }
@@ -268,7 +274,6 @@ func (st State) clone() State {
 	c := st
 	c.Users = append([]User(nil), st.Users...)
 	c.Sessions = append([]Session(nil), st.Sessions...)
-	c.Gateway.Logins = append([]AppLogin(nil), st.Gateway.Logins...)
 	c.Titles = maps.Clone(st.Titles)
 	return c
 }

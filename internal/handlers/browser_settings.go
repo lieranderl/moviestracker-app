@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
@@ -96,4 +98,20 @@ func BrowserSettingsChanges(ctx context.Context, id string, posted map[string]an
 func browserFieldProblem(ctx context.Context, f settingField, err error) string {
 	st := fieldProblem(ctx, f, err)
 	return i18n.Tf(ctx, st.Message, st.Args...)
+}
+
+// shownValue is a stored setting as the form shows it.
+func shownValue(sets torrserver.Fields, f settingField) any {
+	switch f.Kind {
+	case kindBool:
+		return sets.Bool(f.Key) != f.Invert
+	case kindInt:
+		return sets.Int64(f.Key) / max(f.Scale, 1)
+	case kindSelect:
+		var v any
+		_ = json.Unmarshal(sets[f.Key], &v)
+		return fmt.Sprint(v)
+	default:
+		return sets.String(f.Key)
+	}
 }

@@ -22,15 +22,12 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
 	"github.com/lieranderl/moviestracker-app/internal/config"
-	"github.com/lieranderl/moviestracker-app/internal/engine"
 	"github.com/lieranderl/moviestracker-app/internal/events"
-	"github.com/lieranderl/moviestracker-app/internal/gateway"
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
 	"github.com/lieranderl/moviestracker-app/internal/handlers"
 	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
 	"github.com/lieranderl/moviestracker-app/internal/sources"
 	"github.com/lieranderl/moviestracker-app/internal/streams"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/tsimport"
 	"github.com/lieranderl/moviestracker-app/internal/update"
 )
@@ -102,41 +99,23 @@ func main() {
 	if clients.Catalog == nil {
 		slog.Warn("no TMDB key yet; add one in Settings → Sources")
 	}
-	torrMgr := torrserver.NewManagerFor(effective.TorrServer)
-	sup := newEngine(dataDir, torrMgr, store.State().TorrServer.Startup)
-	if err := settleEngineMode(store, sup); err != nil {
-		slog.Error("cannot save the engine mode", "error", err)
-	}
+	// seedpipe is the only engine: tell an admin coming from TorrServer what
+	// that changed.
+	sayTorrServerIsGone(slog.Default(), store.Legacy(), os.Getenv)
 	spEngine := seedpipe.NewEngine(effective.Seedpipe.URL, effective.Seedpipe.Token)
-	// Torrents a TorrServer kept here come over once seedpipe runs.
+	// Torrents a TorrServer kept here come over once seedpipe runs. A
+	// TorrServer an earlier run left behind would keep its database locked.
 	oldTorrents := tsimport.New(filepath.Join(dataDir, "engine", "config.db"), filepath.Join(dataDir, "torrserver-import.json"))
+	for _, base := range leftoverTorrServerURLs(filepath.Join(dataDir, "engine")) {
+		stopLeftoverTorrServer(context.Background(), filepath.Join(dataDir, "engine"), base, 10*time.Second)
+	}
 	spLauncher := newSeedpipe(dataDir, spEngine, oldTorrents)
-	// Before an engine starts: this brings back the GStreamer of an install
+	// Before seedpipe starts: this brings back the GStreamer of an install
 	// that was cut short.
-	gst := newGStreamerInstaller(dataDir, env, store, torrMgr, sup, spEngine, spLauncher)
-	// One engine runs at a time: the one chosen in Sources (or MT_ENGINE).
-	switch kind := effective.EngineKind(); {
-	case kind == config.EngineSeedpipe && managedSeedpipe(env, store.State().Seedpipe, spLauncher):
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-		if err := spLauncher.Start(ctx); err != nil {
-			slog.Error("seedpipe did not start; see Settings → Sources", "error", err)
-		}
-		cancel()
-	case kind == config.EngineTorrServer && managedEngine(env, store.State().TorrServer, sup):
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-		if err := sup.Start(ctx); err != nil {
-			slog.Error("TorrServer did not start; see Settings → Sources", "error", err)
-		} else if dir, ok := torrServerGStreamer(gstRoot(dataDir)); ok {
-			useAppGStreamer(ctx, torrMgr.Client(), sup, dir, gstRoot(dataDir))
-		}
-		cancel()
-	}
-	if effective.EngineKind() == config.EngineSeedpipe {
-		url, _ := spEngine.Endpoint()
-		slog.Info("sources", "jacred", effective.Sources.JacRedURL, "seedpipe", url)
-	} else {
-		slog.Info("sources", "jacred", effective.Sources.JacRedURL, "torrserver", torrMgr.ActiveURL())
-	}
+	gst := newGStreamerInstaller(dataDir, env, store, spEngine, spLauncher)
+	startSeedpipe(env, store.State().Seedpipe, spLauncher)
+	url, _ := spEngine.Endpoint()
+	slog.Info("sources", "jacred", effective.Sources.JacRedURL, "seedpipe", url)
 
 	// Until the first admin exists, another device needs this code to create
 	// it; a browser on this machine does not.
@@ -149,23 +128,8 @@ func main() {
 		}
 	}
 
-	// What plays, in Moviestracker and in other apps, for the dashboard.
+	// What plays in Moviestracker, for the dashboard.
 	plays := streams.New(30 * time.Second)
-
-	// Other apps (TorrServe, Lampa) reach TorrServer here once an admin
-	// turns it on in Settings → Other apps; nothing listens until then.
-	// Both ports serve the same gateway: HTTP, and HTTPS with the certificate
-	// TorrServer serves (Settings → HTTPS).
-	apps := gateway.New(gateway.Config{
-		Store: store,
-		Plays: plays,
-		Upstream: func() gateway.Upstream {
-			url, user, password := torrMgr.Endpoint()
-			return gateway.Upstream{URL: url, User: user, Password: password}
-		},
-	})
-	appsPort := gateway.NewPort(appsListenAddr(), apps)
-	appsTLSPort := gateway.NewPort(appsTLSListenAddr(), apps).WithTLS(gateway.NewCertificates(torrMgr.CertificateFiles).Get)
 
 	// Once a day, unless an admin turned it off, ask GitHub whether a newer
 	// Moviestracker is out, to tell admins and the menu bar and tray apps.
@@ -192,8 +156,6 @@ func main() {
 		Details:           clients.Details,
 		Torrents:          clients.Torrents,
 		IMDb:              clients.IMDb,
-		TorrServer:        torrMgr,
-		Engine:            sup,
 		Seedpipe:          spEngine,
 		SeedpipeLauncher:  spLauncher,
 		GStreamer:         gst,
@@ -202,8 +164,6 @@ func main() {
 		Events:            problems,
 		SetupCode:         setupCode,
 		LANAddress:        lanAddressFrom(os.Getenv("MT_LAN_ADDRESS")),
-		AppsPort:          appsPort,
-		AppsTLSPort:       appsTLSPort,
 	})
 	if err != nil {
 		slog.Error("server configuration failed", "error", err)
@@ -238,7 +198,7 @@ func main() {
 	signal.Notify(sigChan, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
 
 	// Started by the macOS app: stop when it is gone (force-quit, crash), so
-	// no server or TorrServer is left holding the port.
+	// no server or seedpipe is left holding the port.
 	if pid, err := strconv.Atoi(os.Getenv("MT_PARENT_PID")); err == nil && pid > 1 {
 		go func() {
 			<-parentGone(pid, 2*time.Second)
@@ -271,15 +231,10 @@ func main() {
 		}
 
 		stopReleases()
-		_ = appsPort.Close()
-		_ = appsTLSPort.Close()
 		// Close background stores cleanly
 		server.Close()
 		if gst != nil {
 			gst.Close()
-		}
-		if sup != nil {
-			_ = sup.Stop()
 		}
 		if spLauncher != nil {
 			_ = spLauncher.Stop()
@@ -313,40 +268,11 @@ func platform() update.Platform {
 	return update.Docker
 }
 
-// newEngine returns the supervisor of a managed TorrServer, or nil when no
-// TorrServer program is installed. Whenever the engine (re)starts, torrMgr is
-// pointed at it.
-func newEngine(dataDir string, torrMgr *torrserver.Manager, startup config.EngineStartup) *engine.Supervisor {
-	executable, _ := os.Executable()
-	binary := engine.FindBinary(os.Getenv, executable, dataDir)
-	if binary == "" {
-		slog.Info("no TorrServer program found; managed mode is unavailable")
-		return nil
-	}
-	slog.Info("TorrServer program", "path", binary)
-	return engine.New(engine.Config{
-		Binary:  binary,
-		Dir:     filepath.Join(dataDir, "engine"),
-		Options: handlers.EngineOptions(startup),
-		// A managed engine is private to this machine: TorrServer's Bonjour
-		// announcement of itself on the LAN is off unless the admin turns it on.
-		FirstStart: func(ctx context.Context, url, user, password string) error {
-			return torrserver.NewClient(url, nil, torrserver.WithBasicAuth(user, password)).
-				UpdateSettings(ctx, map[string]any{"EnableBonjour": false})
-		},
-		OnReady: func(url, user, password string) {
-			if err := torrMgr.SetEndpoint(url, user, password); err != nil {
-				slog.Error("cannot use the engine address", "error", err)
-			}
-		},
-	})
-}
-
 // newSeedpipe returns the launcher of a managed seedpipe, or nil when no
 // seedpipe program is installed. Whenever seedpipe (re)starts, eng is pointed
 // at it. With the HLS worker beside it, seedpipe converts MKV for browsers
 // when the worker's check passes.
-func newSeedpipe(dataDir string, eng *seedpipe.Engine, oldTorrents *tsimport.Importer) *seedpipe.Launcher {
+func newSeedpipe(dataDir string, eng *seedpipe.Engine, oldTorrents importer) *seedpipe.Launcher {
 	executable, _ := os.Executable()
 	binary := seedpipe.FindBinary(os.Getenv, executable, dataDir)
 	if binary == "" {
@@ -382,92 +308,83 @@ func newSeedpipe(dataDir string, eng *seedpipe.Engine, oldTorrents *tsimport.Imp
 	})
 }
 
-// managedSeedpipe reports whether Moviestracker should run seedpipe: chosen
-// in Sources (or never chosen otherwise) with a program available, and not
-// overridden by SEEDPIPE_URL.
+// importer takes the torrents of the TorrServer that ran here, once
+// seedpipe answers (tsimport.Importer).
+type importer interface {
+	Ready(library tsimport.Library)
+}
+
+// managedSeedpipe reports whether Moviestracker should run seedpipe: a
+// program is available, and no seedpipe of the admin's own is saved in
+// Sources or set by SEEDPIPE_URL.
 func managedSeedpipe(env config.Env, sp config.Seedpipe, l *seedpipe.Launcher) bool {
 	return l != nil && env.SeedpipeURL == "" && (sp.Mode == config.EngineManaged || sp.Mode == "")
+}
+
+// startSeedpipe starts the seedpipe Moviestracker runs, if it runs one, and
+// reports whether it did.
+func startSeedpipe(env config.Env, sp config.Seedpipe, l *seedpipe.Launcher) bool {
+	if !managedSeedpipe(env, sp, l) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	if err := l.Start(ctx); err != nil {
+		slog.Error("seedpipe did not start; see Settings → Sources", "error", err)
+		return false
+	}
+	return true
 }
 
 // gstRoot is where the app's GStreamer downloads go.
 func gstRoot(dataDir string) string { return filepath.Join(dataDir, "gstreamer") }
 
-// torrServerGStreamer is the downloaded GStreamer TorrServer is to use: the
-// macOS app's. The Windows app's holds only what seedpipe needs, and its
-// TorrServer carries one of its own.
-func torrServerGStreamer(root string) (string, bool) {
-	dir, ok := gstinstall.InstalledIn(root)
-	if !ok || gstinstall.IsWindows(dir) {
-		return "", false
-	}
-	return dir, true
-}
-
-// gstEngine is how a GStreamer download reaches one engine: use restarts it
-// with the GStreamer in dir, running reports that it converts with it, and
-// stop undoes a restart that another choice of engine overtook.
+// gstEngine is how a GStreamer download reaches the seedpipe Moviestracker
+// runs: managed reports whether it runs one, use restarts it with the
+// GStreamer in dir, running reports that it converts with it, and stop
+// undoes a restart that the choice of an external seedpipe overtook.
 type gstEngine struct {
-	use     func(ctx context.Context, dir string) error
-	running func(ctx context.Context) bool
+	managed func() bool
+	start   func(ctx context.Context, dir string) error
+	ready   func(ctx context.Context) bool
 	stop    func()
 }
 
-// gstEngines sends a GStreamer download to the engine Moviestracker runs.
-// That may change while it downloads, so managed names it at the time:
-// config.EngineTorrServer, config.EngineSeedpipe, or "" when Moviestracker
-// runs none that takes the download.
-type gstEngines struct {
-	managed              func() string
-	torrServer, seedpipe gstEngine
-}
-
-func (e gstEngines) target(name string) gstEngine {
-	switch name {
-	case config.EngineSeedpipe:
-		return e.seedpipe
-	case config.EngineTorrServer:
-		return e.torrServer
+// use gives dir to the seedpipe Moviestracker runs: GStreamer's first load
+// can take minutes, and an external seedpipe may be chosen meanwhile.
+func (e gstEngine) use(ctx context.Context, dir string) error {
+	if !e.managed() {
+		return gstinstall.ErrNoEngine
 	}
-	return gstEngine{}
-}
-
-// use gives dir to the engine in use, and to the one chosen meanwhile when
-// that changed: GStreamer's first load can take minutes.
-func (e gstEngines) use(ctx context.Context, dir string) error {
-	for {
-		name := e.managed()
-		t := e.target(name)
-		if t.use == nil {
-			return gstinstall.ErrNoEngine
-		}
-		if err := t.use(ctx, dir); e.managed() == name || ctx.Err() != nil {
-			return err
-		}
-		// Sources stopped this engine when the other was chosen, but a
-		// restart under way then went on.
-		if t.stop != nil {
-			t.stop()
-		}
+	err := e.start(ctx, dir)
+	if e.managed() || ctx.Err() != nil {
+		return err
 	}
+	// Sources stopped seedpipe when an external one was chosen, but a
+	// restart under way then went on.
+	if e.stop != nil {
+		e.stop()
+	}
+	return gstinstall.ErrNoEngine
 }
 
-func (e gstEngines) running(ctx context.Context) bool {
-	t := e.target(e.managed())
-	return t.running == nil || t.running(ctx)
+func (e gstEngine) running(ctx context.Context) bool {
+	return !e.managed() || e.ready == nil || e.ready(ctx)
 }
 
-// newGStreamerInstaller lets admins download GStreamer from the web pages:
-// in the macOS app when Moviestracker runs TorrServer or seedpipe, with the
-// bundle's install-gstreamer.sh (MT_GSTREAMER_SCRIPT overrides it, for
-// development); in the Windows app when it runs seedpipe with its HLS worker,
-// from GStreamer's own packages (that TorrServer carries a GStreamer). The
-// download goes to the engine in use: TorrServer is pointed at it, seedpipe
-// restarts so its HLS worker's check finds it.
-func newGStreamerInstaller(dataDir string, env config.Env, store *config.Store, torrMgr *torrserver.Manager, sup *engine.Supervisor, spEngine *seedpipe.Engine, spLauncher *seedpipe.Launcher) *gstinstall.Installer {
+// newGStreamerInstaller lets admins download GStreamer from the web pages
+// for seedpipe's HLS worker, which converts MKV for browsers: in the macOS
+// app with the bundle's install-gstreamer.sh (MT_GSTREAMER_SCRIPT overrides
+// it, for development), in the Windows app from GStreamer's own packages.
+// seedpipe restarts so its HLS worker's check finds it.
+func newGStreamerInstaller(dataDir string, env config.Env, store *config.Store, spEngine *seedpipe.Engine, spLauncher *seedpipe.Launcher) *gstinstall.Installer {
+	if spLauncher == nil || !spLauncher.HasWorker() {
+		return nil
+	}
 	var install func(use func(context.Context, string) error, check gstinstall.Option) *gstinstall.Installer
 	root := gstRoot(dataDir)
 	switch {
-	case runtime.GOOS == "darwin" && (sup != nil || spLauncher != nil):
+	case runtime.GOOS == "darwin":
 		script := gstreamerScript()
 		if script == "" {
 			return nil
@@ -475,8 +392,7 @@ func newGStreamerInstaller(dataDir string, env config.Env, store *config.Store, 
 		install = func(use func(context.Context, string) error, check gstinstall.Option) *gstinstall.Installer {
 			return gstinstall.New(script, root, use, check)
 		}
-	case runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && spLauncher != nil && spLauncher.HasWorker():
-		sup = nil
+	case runtime.GOOS == "windows" && runtime.GOARCH == "amd64":
 		install = func(use func(context.Context, string) error, check gstinstall.Option) *gstinstall.Installer {
 			return gstinstall.NewFromPackages(gstinstall.WindowsRelease(), root, use, check)
 		}
@@ -484,77 +400,43 @@ func newGStreamerInstaller(dataDir string, env config.Env, store *config.Store, 
 		return nil
 	}
 	slog.Info("GStreamer can be downloaded from Settings → Sources")
-	engines := newGSTEngines(root, env, store, torrMgr, sup, spEngine, spLauncher)
-	return install(engines.use, gstinstall.WithCheck(engines.running, time.Second, 90*time.Second))
+	e := newGSTEngine(env, store, spEngine, spLauncher)
+	return install(e.use, gstinstall.WithCheck(e.running, time.Second, 90*time.Second))
 }
 
-// newGSTEngines are the engines a download in root goes to: sup's TorrServer
-// and spLauncher's seedpipe, either nil when it takes none.
-func newGSTEngines(root string, env config.Env, store *config.Store, torrMgr *torrserver.Manager, sup *engine.Supervisor, spEngine *seedpipe.Engine, spLauncher *seedpipe.Launcher) gstEngines {
-	var e gstEngines
-	e.managed = func() string {
-		st := store.State()
-		switch kind := env.Apply(st).EngineKind(); {
-		case kind == config.EngineSeedpipe && managedSeedpipe(env, st.Seedpipe, spLauncher),
-			kind == config.EngineTorrServer && managedEngine(env, st.TorrServer, sup):
-			return kind
-		}
-		return ""
+// newGSTEngine is how a download reaches spLauncher's seedpipe.
+func newGSTEngine(env config.Env, store *config.Store, spEngine *seedpipe.Engine, spLauncher *seedpipe.Launcher) gstEngine {
+	managed := func() bool { return managedSeedpipe(env, store.State().Seedpipe, spLauncher) }
+	return gstEngine{
+		managed: managed,
+		// The launcher reads the GStreamer at each start (StartEnv). Its
+		// first load is slow (a minute on a Mac that checks each new
+		// library), longer than the check at start allows: wait for it.
+		start: func(ctx context.Context, _ string) error {
+			if err := spLauncher.PrepareWorker(ctx, 3*time.Minute); err != nil {
+				return err
+			}
+			if !managed() {
+				return nil // an external seedpipe was chosen meanwhile, and this one stopped
+			}
+			slog.Info("seedpipe restarts with the downloaded GStreamer")
+			return spLauncher.Restart(ctx)
+		},
+		// Ready only once seedpipe's HLS worker passed its check.
+		ready: func(ctx context.Context) bool {
+			ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			info, err := spEngine.Info(ctx)
+			return err == nil && info.HLS.Available
+		},
+		stop: func() {
+			_ = spLauncher.Stop()
+			if !managed() {
+				sp := env.Apply(store.State()).Seedpipe
+				_ = spEngine.SetEndpoint(sp.URL, sp.Token)
+			}
+		},
 	}
-	if sup != nil {
-		e.torrServer = gstEngine{
-			use: func(ctx context.Context, dir string) error {
-				useAppGStreamer(ctx, torrMgr.Client(), sup, dir, root)
-				return nil
-			},
-			// Ready only once the restarted TorrServer runs with GStreamer.
-			running: func(ctx context.Context) bool {
-				ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-				defer cancel()
-				echo, err := torrMgr.Client().Echo(ctx)
-				return err == nil && echo.GSTAvailable
-			},
-			stop: func() {
-				_ = sup.Stop()
-				if st := store.State(); !managedEngine(env, st.TorrServer, sup) {
-					ts := env.Apply(st).TorrServer
-					_ = torrMgr.SetEndpoint(ts.URL, ts.User, ts.Password)
-				}
-			},
-		}
-	}
-	if spLauncher != nil {
-		e.seedpipe = gstEngine{
-			// The launcher reads the GStreamer at each start (StartEnv). Its
-			// first load is slow (a minute on a Mac that checks each new
-			// library), longer than the check at start allows: wait for it.
-			use: func(ctx context.Context, _ string) error {
-				if err := spLauncher.PrepareWorker(ctx, 3*time.Minute); err != nil {
-					return err
-				}
-				if e.managed() != config.EngineSeedpipe {
-					return nil // another was chosen meanwhile, and this seedpipe stopped
-				}
-				slog.Info("seedpipe restarts with the downloaded GStreamer")
-				return spLauncher.Restart(ctx)
-			},
-			// Ready only once seedpipe's HLS worker passed its check.
-			running: func(ctx context.Context) bool {
-				ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-				defer cancel()
-				info, err := spEngine.Info(ctx)
-				return err == nil && info.HLS.Available
-			},
-			stop: func() {
-				_ = spLauncher.Stop()
-				if st := store.State(); !managedSeedpipe(env, st.Seedpipe, spLauncher) {
-					sp := env.Apply(st).Seedpipe
-					_ = spEngine.SetEndpoint(sp.URL, sp.Token)
-				}
-			},
-		}
-	}
-	return e
 }
 
 // gstreamerScript is the macOS app's install-gstreamer.sh, or "" when there
@@ -573,48 +455,6 @@ func gstreamerScript() string {
 		return ""
 	}
 	return script
-}
-
-// useAppGStreamer points the managed TorrServer at dir, a GStreamer the
-// macOS app downloaded under root, and restarts it once so it loads it.
-func useAppGStreamer(ctx context.Context, client *torrserver.Client, sup *engine.Supervisor, dir, root string) {
-	changed, err := client.UseAppGStreamer(ctx, dir, root)
-	if err != nil {
-		slog.Warn("cannot point TorrServer at the downloaded GStreamer", "error", err)
-		return
-	}
-	if !changed {
-		return
-	}
-	slog.Info("TorrServer uses the downloaded GStreamer; restarting it", "dir", dir)
-	if err := sup.Restart(ctx); err != nil {
-		slog.Error("TorrServer did not restart", "error", err)
-	}
-}
-
-// settleEngineMode saves the engine mode on the first start, so installing a
-// TorrServer program later never switches an install away from the
-// TorrServer (and torrent list) it already uses.
-func settleEngineMode(store *config.Store, sup *engine.Supervisor) error {
-	if store.State().TorrServer.Mode != "" {
-		return nil
-	}
-	// An install with accounts predates engine modes and used the TorrServer
-	// at its URL; only a fresh install starts with the managed engine.
-	mode := config.EngineExternal
-	if sup != nil && len(store.State().Users) == 0 {
-		mode = config.EngineManaged
-	}
-	return store.Update(func(st *config.State) error {
-		st.TorrServer.Mode = mode
-		return nil
-	})
-}
-
-// managedEngine reports whether Moviestracker should run TorrServer: chosen
-// in Sources with a program available, and not overridden by TORRSERVER_URL.
-func managedEngine(env config.Env, ts config.TorrServer, sup *engine.Supervisor) bool {
-	return sup != nil && env.TorrServerURL == "" && ts.Mode == config.EngineManaged
 }
 
 // setupCodeAlphabet leaves out 0/O and 1/I/L, which are easy to mistype.
@@ -650,30 +490,6 @@ func listenAddr() string {
 		return ":" + port
 	}
 	return defaultListen
-}
-
-// defaultAppsListen is where other apps find TorrServer: 8090 is the port
-// TorrServe and Lampa suggest.
-const defaultAppsListen = ":8090"
-
-// appsListenAddr is MT_TORRSERVER_LISTEN (host:port), else :8090.
-func appsListenAddr() string {
-	if addr := strings.TrimSpace(os.Getenv("MT_TORRSERVER_LISTEN")); addr != "" {
-		return addr
-	}
-	return defaultAppsListen
-}
-
-// defaultAppsTLSListen is where other apps find TorrServer over HTTPS: 8091,
-// TorrServer's own HTTPS port.
-const defaultAppsTLSListen = ":8091"
-
-// appsTLSListenAddr is MT_TORRSERVER_TLS_LISTEN (host:port), else :8091.
-func appsTLSListenAddr() string {
-	if addr := strings.TrimSpace(os.Getenv("MT_TORRSERVER_TLS_LISTEN")); addr != "" {
-		return addr
-	}
-	return defaultAppsTLSListen
 }
 
 // checkWritable makes sure this user can write to dir, and says how to fix

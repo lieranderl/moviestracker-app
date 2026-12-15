@@ -4,28 +4,21 @@ import (
 	"context"
 	"fmt"
 	"github.com/lieranderl/moviestracker-app/internal/auth"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
 // settingsNavItem is one entry of the settings menu.
 type settingsNavItem struct {
 	ID, Title, Icon string
-	TorrServer      bool // only while TorrServer is the engine
 }
 
 var settingsNav = []settingsNavItem{
-	{"sources", "Sources", "plug", false},
-	{"engine", "Torrent engine", "cpu", false},
-	{"streaming", "Streaming", "monitor-play", false},
-	{"storage", "Storage", "hard-drive", true},
-	{"network", "Network", "network", false},
-	{"sharing", "Other devices", "cast", true},
-	{"https", "HTTPS", "lock", true},
-	{"apps", "Other apps", "tv", true},
-	{"gstreamer", "GStreamer", "film", true},
-	{"users", "Users", "users", false},
-	{"security", "Security", "shield", false},
-	{"updates", "Updates", "circle-arrow-up", false},
+	{"sources", "Sources", "plug"},
+	{"engine", "Torrent engine", "cpu"},
+	{"streaming", "Streaming", "monitor-play"},
+	{"network", "Network", "network"},
+	{"users", "Users", "users"},
+	{"security", "Security", "shield"},
+	{"updates", "Updates", "circle-arrow-up"},
 }
 
 // settingsShell is the settings layout: the menu and the active page.
@@ -37,14 +30,12 @@ templ settingsShell(user *auth.User, active, title string) {
 				<p class="text-xs font-semibold uppercase tracking-[0.2em] text-primary mb-3">{ tr(ctx, "Settings") }</p>
 				<ul class="menu menu-sm lg:menu-md bg-base-200/60 rounded-box w-full border border-base-content/10">
 					for _, item := range settingsNav {
-						if !item.TorrServer || torrServerInUse(ctx) {
-							<li>
-								<a href={ templ.SafeURL("/settings/" + item.ID) } class={ templ.KV("menu-active", item.ID == active) } aria-current?={ item.ID == active }>
-									@Icon(item.Icon, "size-4")
-									{ tr(ctx, item.Title) }
-								</a>
-							</li>
-						}
+						<li>
+							<a href={ templ.SafeURL("/settings/" + item.ID) } class={ templ.KV("menu-active", item.ID == active) } aria-current?={ item.ID == active }>
+								@Icon(item.Icon, "size-4")
+								{ tr(ctx, item.Title) }
+							</a>
+						</li>
 					}
 				</ul>
 			</nav>
@@ -197,46 +188,6 @@ templ SecurityLinks(st SourceStatus) {
 			@sourceStatus(st)
 		</div>
 	</section>
-}
-
-const (
-	hdrToneMapHelp = "TorrServer can convert HDR video to SDR, for screens and browsers that cannot show HDR."
-	hdrKeptHelp    = "This GStreamer cannot convert HDR video to SDR, so HDR files stream as HDR. On an HDR screen in a browser that shows HDR they look right; on an SDR screen, or in a browser without HDR, they can look dark or washed out. Direct play in VLC handles this itself."
-)
-
-// GStreamerRuntime shows what TorrServer's GStreamer can do.
-templ GStreamerRuntime(echo torrserver.EchoInfo) {
-	<div class="flex flex-wrap items-center gap-2">
-		if echo.GSTAvailable {
-			<span class="badge badge-success badge-soft gap-1.5">
-				@Icon("circle-check", "size-3.5")
-				{ "GStreamer " + echo.GSTVersion }
-			</span>
-		} else {
-			<span class="badge badge-warning badge-soft gap-1.5">
-				@Icon("circle-alert", "size-3.5")
-				{ tr(ctx, "GStreamer is not installed on this machine") }
-			</span>
-		}
-		if echo.Discoverer {
-			<span class="badge badge-ghost">gst-discoverer</span>
-		}
-		if echo.HDRTonemap {
-			<span class="tooltip tooltip-bottom" data-tip={ tr(ctx, hdrToneMapHelp) }>
-				<span class="badge badge-ghost gap-1.5">
-					{ tr(ctx, "HDR tone mapping") }
-					@Icon("info", "size-3.5 opacity-60")
-				</span>
-			</span>
-		} else {
-			<span class="tooltip tooltip-bottom" data-tip={ tr(ctx, hdrKeptHelp) }>
-				<span class="badge badge-ghost gap-1.5">
-					{ tr(ctx, "HDR stays HDR (no tone mapping)") }
-					@Icon("info", "size-3.5 opacity-60")
-				</span>
-			</span>
-		}
-	</div>
 }
 
 // Shared settings markup; request attributes and signal namespaces are transport concerns.

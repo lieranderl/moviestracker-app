@@ -101,7 +101,7 @@ func New(scriptPath, root string, use func(ctx context.Context, dir string) erro
 
 // NewFromPackages makes an installer that unpacks the packages of rel, a
 // GStreamer for Windows, into root/<version>; use is as for New. It holds
-// only what seedpipe's HLS worker uses, so it is not for TorrServer.
+// only what seedpipe's HLS worker uses.
 func NewFromPackages(rel Release, root string, use func(ctx context.Context, dir string) error, opts ...Option) *Installer {
 	return newInstaller(newPackages(rel, root), root, use, opts)
 }
@@ -113,12 +113,6 @@ func newInstaller(src source, root string, use func(ctx context.Context, dir str
 		opt(i)
 	}
 	return i
-}
-
-// ForTorrServer reports whether TorrServer can use this GStreamer too.
-func (i *Installer) ForTorrServer() bool {
-	_, ok := i.src.(*script)
-	return ok
 }
 
 // Option configures an Installer.

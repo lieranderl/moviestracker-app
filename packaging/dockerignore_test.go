@@ -48,10 +48,10 @@ func TestDockerBuildsNeverSeeSecretsOrLocalData(t *testing.T) {
 			t.Errorf(".dockerignore lets %s into the build", path)
 		}
 	}
-	// What the image is built from, and the licences and TorrServer pin it carries.
+	// What the image is built from, and the licences and seedpipe pin it carries.
 	for _, path := range []string{
 		"go.mod", "cmd/server/main.go", "internal/views/layout.templ", "static/datastar.js", "frontend/app.css",
-		"LICENSE", "NOTICE", "packaging/docker/GSTREAMER.txt", "scripts/fetch-torrserver.sh", "scripts/torrserver.lock",
+		"LICENSE", "NOTICE", "packaging/docker/GSTREAMER.txt", "scripts/fetch-seedpipe.sh", "scripts/seedpipe.lock",
 	} {
 		if ignored(path) {
 			t.Errorf(".dockerignore leaves out %s, which the build needs", path)

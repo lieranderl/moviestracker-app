@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lieranderl/moviestracker-app/internal/config"
 	playback "github.com/lieranderl/moviestracker-app/internal/streams"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
@@ -144,6 +143,28 @@ func TestWithSeedpipeTheDashboardPageNamesNoTorrServer(t *testing.T) {
 	}
 }
 
+// The app streams with seedpipe only, so its pages never name TorrServer,
+// not even in text hidden until the engine says it cannot convert.
+func TestTheAppsTorrentsAndSettingsPagesNameNoTorrServer(t *testing.T) {
+	server := newSettingsSeedpipe(nil).server(t)
+	for _, lang := range []string{"en", "ru"} {
+		for _, path := range []string{"/torrents", "/settings/sources", "/settings/engine", "/settings/streaming", "/settings/network", "/settings/security"} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.AddCookie(signedIn(t, server))
+			req.Header.Set("Accept-Language", lang)
+			rec := httptest.NewRecorder()
+			server.ServeHTTP(rec, req)
+			page := rec.Body.String()
+			if lang == "ru" && !strings.Contains(page, "Настройки") {
+				t.Errorf("%s is not in Russian", path)
+			}
+			if at := strings.Index(page, "TorrServer"); at >= 0 {
+				t.Errorf("%s (%s) names TorrServer: …%s…", path, lang, page[max(at-200, 0):min(at+100, len(page))])
+			}
+		}
+	}
+}
+
 func TestTheDashboardShowsWhoWatchesASeedpipeConversion(t *testing.T) {
 	f := newSettingsSeedpipe(nil)
 	f.metrics, f.torrents = dashMetrics, dashTorrents
@@ -183,42 +204,6 @@ func TestASeedpipeWithoutAPeerPortOnPurposeIsNoTrouble(t *testing.T) {
 	wantTexts(t, "app", cards["app"], "closed")
 	if strings.Contains(cards["problems"], "peer port") {
 		t.Errorf("a port closed on purpose is reported:\n%s", cards["problems"])
-	}
-}
-
-func TestChoosingSeedpipeClearsTorrServersFiguresAtOnce(t *testing.T) {
-	f := newSettingsSeedpipe(nil)
-	f.metrics = dashMetrics
-	server := f.server(t, quickPolls)
-	certificate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.URL.Path, "ssl") {
-			_, _ = w.Write([]byte(`{"enabled":true,"port":"8091","cert":{"dns_names":["ts.example"],"not_after":"2020-01-01T00:00:00Z"}}`))
-			return
-		}
-		_, _ = w.Write([]byte("{}"))
-	}))
-	t.Cleanup(certificate.Close)
-	if err := server.torrServer.SetURL(certificate.URL); err != nil {
-		t.Fatal(err)
-	}
-	fetch := server.systemFetch()
-	read := func() systemState {
-		state, err := fetch(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return state.(systemState)
-	}
-	server.useEngine(config.EngineTorrServer)
-	for end := time.Now().Add(5 * time.Second); read().HTTPS == nil; {
-		if time.Now().After(end) {
-			t.Fatal("TorrServer's certificate was never read")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	server.useEngine(config.EngineSeedpipe)
-	if state := read(); state.HTTPS != nil || state.DiskCache != "" {
-		t.Errorf("the dashboard still shows TorrServer's certificate or disk cache: %+v", state)
 	}
 }
 

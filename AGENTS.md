@@ -79,7 +79,7 @@ A loop makes one unit correct; the graph around it decides which units exist. Hu
 - `bun run assets`: Compile Tailwind CSS v4 and bundle frontend scripts
 - `make build`: Compile static production binary to `bin/server`
 - `make ci`: Run full verification pipeline (format, lint, templ, assets, tests, security, build)
-- `make docker-build`: Build the Linux image (non-root, TorrServer and GStreamer inside)
+- `make docker-build`: Build the Linux image (non-root, seedpipe, its HLS worker and GStreamer inside)
 - `make docker-smoke`: Test the image end to end with `compose.yaml` (`scripts/ci/docker-e2e.sh`, needs Docker)
 
 ## Progressive Disclosure

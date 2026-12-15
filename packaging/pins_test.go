@@ -1,5 +1,5 @@
-// scripts/update-pins.sh moves the TorrServer and GStreamer pins to newer
-// upstream releases; these tests run it against a fake upstream.
+// scripts/update-pins.sh moves the GStreamer pins to newer upstream
+// releases; these tests run it against a fake upstream.
 
 //go:build unix
 
@@ -21,15 +21,8 @@ import (
 	"time"
 )
 
-// upstream is what TorrServer's GitHub releases and GStreamer's download
-// server offer.
+// upstream is what GStreamer's download server and PyPI offer.
 type upstream struct {
-	tsTag       string
-	tsPublished time.Time
-	tsAssets    map[string]string // file name → GitHub's digest, "sha256:…"
-	tsLicense   string
-	tsOthers    []release // listed ahead of tsTag: other series, pre-releases
-
 	gstVersions  []string // folders under data/pkg/osx
 	gstPkg       string   // the runtime installer's content, for every version
 	gstPublished time.Time
@@ -70,34 +63,11 @@ func (u upstream) pypi(name string) map[string]any {
 	return map[string]any{"releases": releases}
 }
 
-// release is one of TorrServer's GitHub releases, as its API lists them.
-type release struct {
-	Tag        string    `json:"tag_name"`
-	Published  time.Time `json:"published_at"`
-	Prerelease bool      `json:"prerelease"`
-	Assets     []asset   `json:"assets"`
-}
-
-type asset struct {
-	Name   string `json:"name"`
-	Digest string `json:"digest"`
-}
-
-// current is upstream as scripts/torrserver.lock and install-gstreamer.sh
-// pin it.
+// current is upstream as install-gstreamer.sh and windows.lock pin it.
 func current(t *testing.T) upstream {
 	t.Helper()
 	p := pinned(t)
 	return upstream{
-		tsTag:       p.torrServer,
-		tsPublished: time.Date(2026, 10, 31, 11, 28, 48, 0, time.UTC),
-		tsAssets: map[string]string{
-			"TorrServer-gst-darwin-amd64":      "sha256:16dd1349cc6da05cf5803c6d6074641698c2889378fe24f32fdc34757c9a4fab",
-			"TorrServer-gst-darwin-arm64":      "sha256:c2a027085ca3c0e50bd6f87701024293d5c306b676fdcea0f4d169688d36cda0",
-			"TorrServer-gst-linux-amd64":       "sha256:8d389986ee54508cc69a0dc91cfd41f8df73e0f2777fdc18464cd07082e0eddc",
-			"TorrServer-gst-linux-arm64":       "sha256:40563b627fe91c59af67c1e385115f4baf6271ba719ad0a08c1770f81c4f767e",
-			"TorrServer-gst-windows-amd64.exe": "sha256:6344cb5896d6d1dfe54aaf879157de8c5c8ed6eb847dbb80d87b0ea193dcb2a5",
-		},
 		gstVersions:  []string{"1.26.9", "1.28.7", p.gstVersion},
 		gstPublished: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC),
 		wheels:       []wheelRelease{{version: p.gstWindows, published: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)}},
@@ -108,21 +78,6 @@ func current(t *testing.T) upstream {
 func (u upstream) serve(t *testing.T) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /repos/YouROK/TorrServer/releases", func(w http.ResponseWriter, r *http.Request) {
-		rel := release{Tag: u.tsTag, Published: u.tsPublished}
-		for name, digest := range u.tsAssets {
-			rel.Assets = append(rel.Assets, asset{name, digest})
-		}
-		rel.Assets = append(rel.Assets, asset{"TorrServer-freebsd-amd64", "sha256:00"})
-		_ = json.NewEncoder(w).Encode(append(u.tsOthers, rel))
-	})
-	mux.HandleFunc("GET /YouROK/TorrServer/{tag}/LICENSE", func(w http.ResponseWriter, r *http.Request) {
-		if r.PathValue("tag") != u.tsTag {
-			http.NotFound(w, r)
-			return
-		}
-		_, _ = w.Write([]byte(u.tsLicense))
-	})
 	mux.HandleFunc("GET /pypi/{name}/json", func(w http.ResponseWriter, r *http.Request) {
 		if !slices.Contains(gstPackages, r.PathValue("name")) {
 			http.NotFound(w, r)
@@ -168,7 +123,7 @@ func sha(s string) string {
 func pinnedRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, f := range []string{"scripts/torrserver.lock", "macos/install-gstreamer.sh", "internal/gstinstall/windows.lock"} {
+	for _, f := range []string{"macos/install-gstreamer.sh", "internal/gstinstall/windows.lock"} {
 		data, err := os.ReadFile(filepath.Join("..", f)) // #nosec G304 -- the repository's own files
 		if err != nil {
 			t.Fatal(err)
@@ -189,8 +144,6 @@ func updatePins(t *testing.T, root string, srv *httptest.Server, now time.Time) 
 	cmd := exec.Command(filepath.Join("..", "scripts", "update-pins.sh")) // #nosec G204 -- the script under test
 	cmd.Env = append(os.Environ(),
 		"PINS_ROOT="+root,
-		"PINS_GITHUB_API="+srv.URL,
-		"PINS_GITHUB_RAW="+srv.URL,
 		"PINS_GSTREAMER="+srv.URL+"/data/pkg/osx",
 		"PINS_PYPI="+srv.URL+"/pypi",
 		"PINS_NOW="+fmt.Sprint(now.Unix()),
@@ -208,45 +161,10 @@ func read(t *testing.T, path string) string {
 	return string(data)
 }
 
-func TestANewerTorrServerIsPinnedWithGitHubsChecksums(t *testing.T) {
-	up := current(t)
-	from, next := up.tsTag, pinned(t).torrServerAfter(t, 1)
-	up.tsTag = next
-	up.tsPublished = time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
-	up.tsLicense = "GNU GENERAL PUBLIC LICENSE\nVersion 3\n"
-	for name := range up.tsAssets {
-		up.tsAssets[name] = "sha256:" + sha(name+" 149")
-	}
-	root := pinnedRepo(t)
-
-	out, err := updatePins(t, root, up.serve(t), time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatalf("update-pins.sh: %v\n%s", err, out)
-	}
-
-	want := `# TorrServer release Moviestracker is tested with, and the SHA-256 GitHub
-# publishes for each file. Update all lines together.
-version ` + next + `
-TorrServer-gst-darwin-amd64 ` + sha("TorrServer-gst-darwin-amd64 149") + `
-TorrServer-gst-darwin-arm64 ` + sha("TorrServer-gst-darwin-arm64 149") + `
-TorrServer-gst-linux-amd64 ` + sha("TorrServer-gst-linux-amd64 149") + `
-TorrServer-gst-linux-arm64 ` + sha("TorrServer-gst-linux-arm64 149") + `
-TorrServer-gst-windows-amd64.exe ` + sha("TorrServer-gst-windows-amd64.exe 149") + `
-# TorrServer's licence (GPL-3.0) at that tag, shipped next to its binary.
-LICENSE ` + sha("GNU GENERAL PUBLIC LICENSE\nVersion 3\n") + `
-`
-	if got := read(t, filepath.Join(root, "scripts", "torrserver.lock")); got != want {
-		t.Errorf("torrserver.lock =\n%s\nwant\n%s", got, want)
-	}
-	if !strings.Contains(out, "TorrServer "+from+" → "+next) {
-		t.Errorf("the summary does not name the TorrServer update:\n%s", out)
-	}
-}
-
 // unchanged fails t unless the pinned files in root are the repository's.
 func unchanged(t *testing.T, root string) {
 	t.Helper()
-	for _, f := range []string{"scripts/torrserver.lock", "macos/install-gstreamer.sh", "internal/gstinstall/windows.lock"} {
+	for _, f := range []string{"macos/install-gstreamer.sh", "internal/gstinstall/windows.lock"} {
 		if read(t, filepath.Join(root, f)) != read(t, filepath.Join("..", f)) {
 			t.Errorf("%s changed", f)
 		}
@@ -269,9 +187,15 @@ func TestNothingChangesWhenThePinsAreCurrent(t *testing.T) {
 
 func TestAReleaseYoungerThanAWeekWaits(t *testing.T) {
 	up := current(t)
-	next := pinned(t).torrServerAfter(t, 1)
-	up.tsTag = next
-	up.tsPublished = time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC)
+	p := pinned(t)
+	next, _ := p.gstNext(t)
+	young := time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC)
+	up.gstVersions = append(up.gstVersions, next)
+	up.gstPkg = "GStreamer " + next + " runtime"
+	up.gstPublished = young
+	p.gstVersion = p.gstWindows
+	nextWindows, _ := p.gstNext(t)
+	up.wheels = append(up.wheels, wheelRelease{version: nextWindows, published: young})
 	root := pinnedRepo(t)
 
 	out, err := updatePins(t, root, up.serve(t), time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC))
@@ -280,24 +204,8 @@ func TestAReleaseYoungerThanAWeekWaits(t *testing.T) {
 	}
 
 	unchanged(t, root)
-}
-
-func TestATorrServerReleaseMissingAPlatformIsRefused(t *testing.T) {
-	up := current(t)
-	next := pinned(t).torrServerAfter(t, 1)
-	up.tsTag = next
-	up.tsPublished = time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
-	delete(up.tsAssets, "TorrServer-gst-windows-amd64.exe")
-	root := pinnedRepo(t)
-
-	out, err := updatePins(t, root, up.serve(t), time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC))
-
-	if err == nil || !strings.Contains(out, "TorrServer-gst-windows-amd64.exe") {
-		t.Errorf("update-pins.sh = %v, want a failure naming the missing file:\n%s", err, out)
-	}
-	unchanged(t, root)
-	if _, err := os.Stat(filepath.Join(root, "scripts", "torrserver.lock.next")); !os.IsNotExist(err) {
-		t.Error("a half-written lock was left behind")
+	if strings.TrimSpace(out) != "" {
+		t.Errorf("update-pins.sh reported updates:\n%s", out)
 	}
 }
 
@@ -369,43 +277,4 @@ version ` + next + "\n"
 	if !strings.Contains(out, "GStreamer for Windows "+from+" → "+next) {
 		t.Errorf("the summary does not name the update:\n%s", out)
 	}
-}
-
-func TestTorrServerStaysOnMatriXWhenUpstreamStartsAnotherSeries(t *testing.T) {
-	up := current(t)
-	next := pinned(t).torrServerAfter(t, 1)
-	up.tsTag = next
-	up.tsPublished = time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
-	up.tsLicense = "GNU GENERAL PUBLIC LICENSE\nVersion 3\n"
-	up.tsOthers = []release{
-		{Tag: pinned(t).torrServerAfter(t, 2), Published: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), Prerelease: true},
-		{Tag: "Silo.2", Published: time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC), Assets: []asset{{"TorrServer-linux-amd64", "sha256:00"}}},
-	}
-	root := pinnedRepo(t)
-
-	out, err := updatePins(t, root, up.serve(t), time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatalf("update-pins.sh: %v\n%s", err, out)
-	}
-
-	if lock := read(t, filepath.Join(root, "scripts", "torrserver.lock")); !strings.Contains(lock, "version "+next+"\n") {
-		t.Errorf("torrserver.lock does not pin %s:\n%s", next, lock)
-	}
-	if !strings.Contains(out, "Silo.2") {
-		t.Errorf("update-pins.sh does not mention the other series:\n%s", out)
-	}
-}
-
-func TestAnOlderTorrServerMarkedLatestIsNotADowngrade(t *testing.T) {
-	up := current(t)
-	up.tsTag = "MatriX.145" // older than the pin
-	up.tsPublished = time.Date(2026, 9, 17, 0, 0, 0, 0, time.UTC)
-	root := pinnedRepo(t)
-
-	out, err := updatePins(t, root, up.serve(t), time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatalf("update-pins.sh: %v\n%s", err, out)
-	}
-
-	unchanged(t, root)
 }

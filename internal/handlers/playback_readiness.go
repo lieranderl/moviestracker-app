@@ -15,10 +15,10 @@ func (s *Server) handlePlaybackReadiness(w http.ResponseWriter, r *http.Request)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	client, _ := s.torrServerClient()
+	before, _ := s.spEngine.Endpoint()
 	info, _ := s.torrentEngine().Info(ctx)
 	w.Header().Set("Cache-Control", "no-store")
-	if now, _ := s.torrServerClient(); client != now { // the engine changed meanwhile
+	if now, _ := s.spEngine.Endpoint(); now != before { // another seedpipe was saved meanwhile
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

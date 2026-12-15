@@ -77,7 +77,7 @@ type Add struct {
 
 // Info is the engine's health and capabilities.
 type Info struct {
-	// Name names the engine for people ("TorrServer").
+	// Name names the engine for people ("seedpipe").
 	Name    string
 	Version string
 	// HLS is whether the engine converts files to HLS for browsers.

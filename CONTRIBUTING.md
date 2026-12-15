@@ -23,7 +23,7 @@ request) with:
 git clone https://github.com/lieranderl/moviestracker-app.git
 cd moviestracker-app
 bun install --frozen-lockfile
-make torrserver   # the pinned TorrServer, checked against its SHA-256
+make seedpipe     # the pinned seedpipe and its HLS worker, checked against its SHA-256
 make dev          # http://localhost:8095, data in .devdata/, hot reload
 ```
 
@@ -38,7 +38,8 @@ Every change follows the same loop: **plan, test first, implement, verify.**
 1. **Tests first.** Write one failing test at a public seam, then just enough
    code to pass it; repeat. Tests describe what users can do
    (`TestAViewerCannotRemoveATorrent`), not internal function names.
-   Mocks are only for external systems (TMDB, JacRed, TorrServer, the clock).
+   Mocks are only for external systems (TMDB, JacRed, seedpipe, the web
+   version's TorrServer, the clock).
    See [docs/TESTING.md](docs/TESTING.md).
 2. **Datastar and DaisyUI first.** UI state lives in Datastar attributes and
    server-sent patches; custom JavaScript is a last resort. Use DaisyUI

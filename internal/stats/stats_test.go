@@ -64,14 +64,6 @@ func TestTheSamplerReadsThisMachine(t *testing.T) {
 	if got := sys.Folders[dir]; got < 64<<10 {
 		t.Errorf("folder size = %d, want at least the 64 KB file", got)
 	}
-	if sys.Engine != nil {
-		t.Errorf("engine stats without an engine PID: %+v", sys.Engine)
-	}
-
-	withEngine := sampler.Sample(context.Background(), stats.Watch{EnginePID: int32(os.Getpid())}) // #nosec G115 -- PIDs fit in int32
-	if withEngine.Engine == nil || withEngine.Engine.RSS <= 0 {
-		t.Errorf("engine process stats = %+v, want the process's memory", withEngine.Engine)
-	}
 }
 
 func TestTheSamplerReadsTheMachinesCPU(t *testing.T) {
@@ -84,22 +76,6 @@ func TestTheSamplerReadsTheMachinesCPU(t *testing.T) {
 	}
 	if cpu.Load1 < 0 {
 		t.Errorf("load average = %v", cpu.Load1)
-	}
-}
-
-func TestTheProcessListeningOnAPortIsFound(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ln.Close() }()
-	port := ln.Addr().(*net.TCPAddr).Port
-	pid, err := stats.ListeningPID(context.Background(), port)
-	if err != nil || pid != int32(os.Getpid()) { // #nosec G115 -- PIDs fit in int32
-		t.Errorf("ListeningPID(%d) = %d, %v; want this test's PID %d", port, pid, err, os.Getpid())
-	}
-	if pid, err := stats.ListeningPID(context.Background(), 1); err == nil {
-		t.Errorf("ListeningPID(1) = %d, want an error: nothing of ours listens there", pid)
 	}
 }
 

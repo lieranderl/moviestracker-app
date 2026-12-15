@@ -20,12 +20,11 @@ Bundled in the program (static/ and the files generated from frontend/):
 
 Go modules are listed in go.mod; each keeps its own license.
 
-The macOS app, the Windows installer and the Docker image include TorrServer
-(https://github.com/YouROK/TorrServer), an unmodified separate program licensed
-under the GNU General Public License v3. Moviestracker runs it as its own process
-and talks to it over HTTP; its license and a link to its source travel with it.
-TorrServer's Windows build carries a GStreamer runtime (LGPL) inside, which it
-unpacks on first use; TorrServer's repository has its sources and build script.
+The macOS app, the Windows installer and the Docker image include seedpipe and
+its HLS worker (https://github.com/lieranderl/seedpipe), separate programs
+licensed under the Apache License 2.0. Moviestracker runs them as their own
+processes and talks to seedpipe over HTTP; their license, NOTICE and
+third-party licenses travel with them.
 
 The Docker image also contains Debian 13 and GStreamer with its plugins from
 Debian, unmodified, each under its own license (see /usr/share/doc/*/copyright

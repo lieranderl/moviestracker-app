@@ -44,7 +44,7 @@ type MenuState struct {
 }
 
 // Menu is the tray menu for st: the same items the macOS menu bar app has,
-// except GStreamer, which Windows' TorrServer carries.
+// except GStreamer, which Moviestracker offers on its own pages.
 func Menu(st MenuState) []Item {
 	var status string
 	switch st.Status.State {

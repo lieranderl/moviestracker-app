@@ -4,7 +4,7 @@
 #   docker compose logs moviestracker     the setup code for the first account
 #
 # Then open http://<this machine>:8095. Moviestracker runs its bundled
-# TorrServer (with GStreamer, so MKV plays in the browser) inside the
+# seedpipe (with GStreamer, so MKV plays in the browser) inside the
 # container; only port 8095 is published.
 services:
   moviestracker:
@@ -13,13 +13,8 @@ services:
     restart: unless-stopped
     ports:
       - "8095:8095"
-      # TorrServer for TorrServe, Lampa and other TorrServer apps, once it is
-      # switched on in Settings → Other apps: HTTP, and HTTPS with
-      # TorrServer's certificate (Settings → HTTPS).
-      # - "8090:8090"
-      # - "8091:8091"
     volumes:
-      # Accounts, settings, TorrServer's database and settings. A folder of
+      # Accounts, settings and seedpipe's torrents. A folder of
       # your own works too (./moviestracker:/data): it must belong to uid 1000,
       # or set `user:` below to its owner.
       - moviestracker-data:/data
@@ -30,8 +25,9 @@ services:
       MT_LAN_ADDRESS: "off"
       # Names besides IP addresses it answers to, such as your NAS's name.
       # MT_HOSTNAMES: "nas.local,nas"
-      # Use your own TorrServer instead of the bundled one (advanced).
-      # TORRSERVER_URL: "http://192.168.1.30:8090"
+      # Use your own seedpipe instead of the bundled one (advanced).
+      # SEEDPIPE_URL: "http://192.168.1.30:8092"
+      # SEEDPIPE_TOKEN: "its token"
     # user: "1000:1000"
     read_only: true
     tmpfs:
@@ -40,7 +36,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # Moviestracker closes open pages, then stops TorrServer.
+    # Moviestracker closes open pages, then stops seedpipe.
     stop_grace_period: 30s
 
 volumes:

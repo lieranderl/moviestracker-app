@@ -180,7 +180,7 @@ func (f *settingsSeedpipe) server(t *testing.T, set ...func(*Config)) *Server {
 		}
 	}))
 	t.Cleanup(ts.Close)
-	server, _ := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL, set...)
+	server := newSeedpipeServer(t, &fakeTMDBDetails{}, ts.URL, set...)
 	return server
 }
 
@@ -499,16 +499,6 @@ func TestOnlyAnAdminSeesOrSavesSeedpipeSettings(t *testing.T) {
 	}
 	if len(f.puts) != 0 || f.restarts != 0 {
 		t.Errorf("sent %v, restarted %d times", f.puts, f.restarts)
-	}
-}
-
-func TestSeedpipesSettingsAreOnlySavedWhileItIsTheEngine(t *testing.T) {
-	f := newSettingsSeedpipe(nil)
-	server := f.server(t)
-	server.useEngine(config.EngineTorrServer)
-	rec := postSignals(t, server, "/api/settings/seedpipe/engine", `{"engine":{"peers":100}}`)
-	if rec.Code != http.StatusNotFound || len(f.puts) != 0 {
-		t.Errorf("code = %d, sent %v", rec.Code, f.puts)
 	}
 }
 
