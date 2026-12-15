@@ -1,6 +1,6 @@
 // Package streams follows what is being played through Moviestracker's
 // stream proxy: one session per device and torrent, from the requests the
-// proxy sees, so the dashboard knows what plays without asking TorrServer.
+// proxy sees, so the dashboard knows what plays without asking the torrent server.
 package streams
 
 import (
@@ -23,7 +23,7 @@ type Request struct {
 	Client string // the device (IP address)
 	Viewer string // who: an account name or "Shared link"
 	Hash   string
-	File   int // TorrServer file index; 0 when the request does not say (HLS segments)
+	File   int // file index in the torrent (from 1); 0 when the request does not say (HLS segments)
 	Audio  int // HLS audio track, when the request says
 	Kind   Kind
 	Offset int64 // direct: first byte requested

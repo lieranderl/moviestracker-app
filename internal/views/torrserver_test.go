@@ -12,6 +12,17 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
 
+// torrServerInfo is the engine info of a TorrServer that answered with echo,
+// as the web app's views get it.
+func torrServerInfo(echo torrserver.EchoInfo) torrents.Info {
+	return torrents.Info{
+		Name:    "TorrServer",
+		Version: echo.Version,
+		HLS:     torrents.Capability{Known: echo.GSTKnown, Available: echo.GSTAvailable},
+		Detail:  echo,
+	}
+}
+
 // testLinks stands in for the signed share links the server makes.
 var testLinks = views.StreamLinks{
 	Direct: func(hash string, f torrents.File) string {
@@ -25,7 +36,7 @@ var testLinks = views.StreamLinks{
 func torrPage(t *testing.T, gst bool) string {
 	t.Helper()
 	list := []torrents.Torrent{{Hash: "hash1", Title: "Movie", Files: []torrents.File{{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}}}}
-	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrserver.InfoOf(torrserver.EchoInfo{Version: "1.0", GSTAvailable: gst}), list, views.GStreamerSetup{})))
+	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrServerInfo(torrserver.EchoInfo{Version: "1.0", GSTAvailable: gst}), list, views.GStreamerSetup{})))
 }
 
 func TestDirectAndHLSLinksAreLabelledAndKeptApart(t *testing.T) {
@@ -75,7 +86,7 @@ func TestHLSControlsShowOnlyWithGStreamer(t *testing.T) {
 }
 
 func TestTorrentListUsesTwoColumnsOnXL(t *testing.T) {
-	out := render(t, views.TorrServerLiveFragment(nil, torrserver.InfoOf(torrserver.EchoInfo{}), "http://a", testLinks, false))
+	out := render(t, views.TorrServerLiveFragment(nil, torrServerInfo(torrserver.EchoInfo{}), "http://a", testLinks, false))
 	if !regexp.MustCompile(`id="torr-list-container" class="[^"]*xl:grid-cols-2`).MatchString(out) {
 		t.Fatalf("torrent list should render two columns on xl screens")
 	}
@@ -158,7 +169,7 @@ func TestLiveStreamsReconnectAfterAServerRestart(t *testing.T) {
 }
 
 func TestSetupGuideExplainsHowToInstallTorrServerWhenItIsOffline(t *testing.T) {
-	out := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.InfoOf(torrserver.EchoInfo{}), "http://127.0.0.1:8090", false)))
+	out := html.UnescapeString(render(t, views.TorrServerGuide(torrServerInfo(torrserver.EchoInfo{}), "http://127.0.0.1:8090", false)))
 	for _, want := range []string{
 		"bash ./installTorrServerMac.sh --install --gst", // macOS, GStreamer build
 		"brew install gstreamer",                         // macOS GStreamer runtime
@@ -174,7 +185,7 @@ func TestSetupGuideExplainsHowToInstallTorrServerWhenItIsOffline(t *testing.T) {
 }
 
 func TestSetupGuideSuggestsTheGStreamerBuildWhenMissing(t *testing.T) {
-	out := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.InfoOf(torrserver.EchoInfo{Version: "MatriX.145"}), "http://nas:8090", false)))
+	out := html.UnescapeString(render(t, views.TorrServerGuide(torrServerInfo(torrserver.EchoInfo{Version: "MatriX.145"}), "http://nas:8090", false)))
 	for _, want := range []string{"GStreamer build", "--install --gst", "TorrServer-gst-windows-amd64.exe", "VLC"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no-GStreamer hint lacks %q", want)
@@ -186,7 +197,7 @@ func TestSetupGuideSuggestsTheGStreamerBuildWhenMissing(t *testing.T) {
 }
 
 func TestSetupGuideIsHiddenWhenGStreamerWorks(t *testing.T) {
-	out := render(t, views.TorrServerGuide(torrserver.InfoOf(torrserver.EchoInfo{Version: "MatriX.145", GSTAvailable: true}), "http://nas:8090", false))
+	out := render(t, views.TorrServerGuide(torrServerInfo(torrserver.EchoInfo{Version: "MatriX.145", GSTAvailable: true}), "http://nas:8090", false))
 	if strings.Contains(out, "install") || !strings.Contains(out, `id="torr-setup-guide"`) {
 		t.Errorf("want only the empty guide anchor, got:\n%s", out)
 	}
@@ -337,11 +348,11 @@ func TestEachStreamKindHasItsOwnPlayButtonAndThePlayerSwitchesBetweenThem(t *tes
 
 func TestTheMacAppsTorrServerOffersGStreamerInsteadOfAnotherBuild(t *testing.T) {
 	gst := views.GStreamerSetup{Can: true, Admin: true, Pinned: "1.28.7", Size: "146 MB"}
-	guide := html.UnescapeString(render(t, views.TorrServerGuide(torrserver.InfoOf(torrserver.EchoInfo{Version: "MatriX.145"}), "http://127.0.0.1:18090", true)))
+	guide := html.UnescapeString(render(t, views.TorrServerGuide(torrServerInfo(torrserver.EchoInfo{Version: "MatriX.145"}), "http://127.0.0.1:18090", true)))
 	if strings.Contains(guide, "GStreamer build") || strings.Contains(guide, "brew install") {
 		t.Errorf("Moviestracker's own TorrServer is the GStreamer build: no install advice, got:\n%s", guide)
 	}
-	page := html.UnescapeString(render(t, views.TorrServer(testUser, "http://127.0.0.1:18090", "http://192.168.1.20:8095", testLinks, torrserver.InfoOf(torrserver.EchoInfo{Version: "MatriX.145"}), nil, gst)))
+	page := html.UnescapeString(render(t, views.TorrServer(testUser, "http://127.0.0.1:18090", "http://192.168.1.20:8095", testLinks, torrServerInfo(torrserver.EchoInfo{Version: "MatriX.145"}), nil, gst)))
 	if !strings.Contains(page, "Install GStreamer (146 MB)") || !strings.Contains(page, "/api/gstreamer?compact=1") {
 		t.Error("the TorrServer page should offer GStreamer, kept current by its own stream")
 	}
@@ -383,7 +394,7 @@ func TestThePlayerExplainsAStreamThisBrowserCannotPlay(t *testing.T) {
 func torrPageWith(t *testing.T, files ...torrents.File) string {
 	t.Helper()
 	list := []torrents.Torrent{{Hash: "hash1", Title: "Show", Files: files}}
-	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrserver.InfoOf(torrserver.EchoInfo{Version: "1.0", GSTAvailable: true}), list, views.GStreamerSetup{})))
+	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrServerInfo(torrserver.EchoInfo{Version: "1.0", GSTAvailable: true}), list, views.GStreamerSetup{})))
 }
 
 // A torrent is played from its files: the card itself has no second set of
@@ -608,7 +619,7 @@ func TestFilesOfOneFolderShowNoFolder(t *testing.T) {
 func torrPageEcho(t *testing.T, echo torrserver.EchoInfo) string {
 	t.Helper()
 	list := []torrents.Torrent{{Hash: "hash1", Title: "Movie", Files: []torrents.File{{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}}}}
-	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrserver.InfoOf(echo), list, views.GStreamerSetup{})))
+	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrServerInfo(echo), list, views.GStreamerSetup{})))
 }
 
 // Without HLS, Direct's help never sends people to HLS: it names VLC instead.

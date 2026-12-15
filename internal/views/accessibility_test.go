@@ -56,7 +56,7 @@ func TestEveryControlHasAnAccessibleName(t *testing.T) {
 		"home":       renderIn(t, ctx, views.Movies(testUser, []tmdb.MediaItem{{ID: 1, Title: "Dune", MediaType: "movie"}}, []tmdb.MediaItem{{ID: 1, Title: "Dune", MediaType: "movie"}}, nil, true, nil)),
 		"movie":      renderIn(t, ctx, views.MoviePage(testUser, &tmdb.MovieDetails{MediaItem: tmdb.MediaItem{ID: 1, Title: "Dune", MediaType: "movie", TrailerKey: "abc"}})),
 		"series":     renderIn(t, ctx, views.TVPage(testUser, series, season, 1)),
-		"torrserver": renderIn(t, ctx, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrserver.InfoOf(torrserver.EchoInfo{Version: "1.0", GSTAvailable: true, GSTKnown: true}), list, views.GStreamerSetup{})),
+		"torrserver": renderIn(t, ctx, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrServerInfo(torrserver.EchoInfo{Version: "1.0", GSTAvailable: true, GSTKnown: true}), list, views.GStreamerSetup{})),
 	}
 	for page, out := range pages {
 		for _, m := range controlTag.FindAllStringSubmatch(out, -1) {

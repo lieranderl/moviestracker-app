@@ -123,7 +123,7 @@ func allPages() map[string]templ.Component {
 			MediaItem: tmdb.MediaItem{ID: 1396, Title: hostileName, MediaType: "tv", ReleaseDate: "2008-01-20"},
 			Seasons:   []tmdb.SeasonSummary{{Number: 1}, {Number: 0}},
 		}, &tmdb.Season{Number: 1, Episodes: []tmdb.Episode{{SeasonNumber: 1, Number: 1, Name: hostileName}}}, 1),
-		"torrserver": views.TorrServer(testUser, "http://localhost:8090", "http://192.168.1.20:8095", testLinks, torrserver.InfoOf(torrserver.EchoInfo{Version: "1.0"}), list, views.GStreamerSetup{}),
+		"torrserver": views.TorrServer(testUser, "http://localhost:8090", "http://192.168.1.20:8095", testLinks, torrServerInfo(torrserver.EchoInfo{Version: "1.0"}), list, views.GStreamerSetup{}),
 	}
 }
 
@@ -218,7 +218,7 @@ func TestTorrServerModalsAreNativeDialogs(t *testing.T) {
 }
 
 func TestTorrentSearchLivesOutsideStreamedFragment(t *testing.T) {
-	fragment := render(t, views.TorrServerLiveFragment(nil, torrserver.InfoOf(torrserver.EchoInfo{}), "http://a", testLinks, false))
+	fragment := render(t, views.TorrServerLiveFragment(nil, torrServerInfo(torrserver.EchoInfo{}), "http://a", testLinks, false))
 	if strings.Contains(fragment, "data-bind:filter-query") {
 		t.Fatalf("search input must not be part of the streamed fragment")
 	}

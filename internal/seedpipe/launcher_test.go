@@ -664,7 +664,7 @@ func TestAGStreamerDownloadedOnWindowsIsTheOnlyOneTheHLSWorkerSees(t *testing.T)
 }
 
 // A GStreamer that arrives while Moviestracker runs (downloaded for
-// TorrServer, say) is given to the worker the next time seedpipe starts.
+// the user, say) is given to the worker the next time seedpipe starts.
 func TestTheHLSWorkerSeesAGStreamerInstalledSinceMoviestrackerStarted(t *testing.T) {
 	worker, log := fakeWorker(t, "0")
 	gst := "none"

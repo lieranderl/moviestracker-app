@@ -23,7 +23,7 @@ var (
 // Grant is what a valid token allows: streaming one file of one torrent.
 type Grant struct {
 	Hash string // lowercase BTIH
-	File int    // TorrServer file index (from 1)
+	File int    // file index in the torrent (from 1)
 }
 
 // Option configures a Signer.

@@ -22,7 +22,6 @@ var torrServerOnly = []string{
 	"internal/handlers/torrserver.go",       // the web app's audio picker (ProbeTrack)
 	"internal/views/https.templ",            // TorrServer's certificate
 	"internal/views/media_info.go",          // GStreamer probe
-	"internal/views/settings.templ",         // GStreamer runtime
 	"internal/views/torrserver.templ",       // GStreamer status, probe, HLS output
 	"internal/views/torrserver_guide.templ", // TorrServer guide
 	"internal/views/web_torrserver.templ",   // TorrServer certificate in the web app

@@ -58,17 +58,6 @@ func TestMediaAnalysisShowsEachTracksWholeDescription(t *testing.T) {
 	}
 }
 
-func TestTheToneMappingBadgeSaysWhatHappensToHDR(t *testing.T) {
-	without := html.UnescapeString(render(t, views.GStreamerRuntime(torrserver.EchoInfo{GSTAvailable: true, GSTVersion: "1.28.7"})))
-	if !strings.Contains(without, "HDR stays HDR") || !strings.Contains(without, "data-tip=") {
-		t.Errorf("without tone mapping the badge should say HDR is kept, and why that matters:\n%s", without)
-	}
-	with := html.UnescapeString(render(t, views.GStreamerRuntime(torrserver.EchoInfo{GSTAvailable: true, HDRTonemap: true})))
-	if !strings.Contains(with, "HDR tone mapping") || !strings.Contains(with, "data-tip=") {
-		t.Errorf("with tone mapping:\n%s", with)
-	}
-}
-
 // Remuxed video is the source's own bytes, whatever range the playlist
 // declares, so its HDR is kept; only transcoded video can be tone mapped.
 func TestRemuxedHDRIsKeptWhateverThePlaylistSays(t *testing.T) {
