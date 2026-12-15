@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha1" // #nosec G505 -- BitTorrent v1 names torrents by SHA-1
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -9,14 +12,19 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"go.etcd.io/bbolt"
+
 	"github.com/lieranderl/moviestracker-app/internal/config"
 	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
+	mtstore "github.com/lieranderl/moviestracker-app/internal/store"
 	"github.com/lieranderl/moviestracker-app/internal/tsimport"
 )
 
@@ -24,9 +32,17 @@ import (
 // drops SEEDPIPE_* from its environment, so the name avoids that prefix.
 const fakeSeedpipeEnv = "MT_TEST_FAKE_SEEDPIPE"
 
+// standInEnv makes this test program wait, standing in for a program run
+// with the arguments it was given.
+const standInEnv = "MT_TEST_STAND_IN"
+
 func TestMain(m *testing.M) {
 	if os.Getenv(fakeSeedpipeEnv) == "1" {
 		runFakeSeedpipe()
+		return
+	}
+	if os.Getenv(standInEnv) == "1" {
+		time.Sleep(time.Minute)
 		return
 	}
 	os.Exit(m.Run())
@@ -59,6 +75,19 @@ func runFakeSeedpipe() {
 	mux.HandleFunc("GET /api/v1/status", authed(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"version":"0.7.0","cache":{"configured_bytes":67108864}}`))
 	}))
+	// Torrents it is given, as seedpipe takes them: added, then read back.
+	mux.HandleFunc("POST /api/v1/torrents", authed(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+	}))
+	mux.HandleFunc("GET /api/v1/torrents/{hash}/files", authed(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"index":0,"path":["film.mkv"],"bytes":5}]`))
+	}))
+	mux.HandleFunc("GET /api/v1/torrents/{hash}/status", authed(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	mux.HandleFunc("GET /api/v1/torrents/{hash}", authed(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"info_hash": r.PathValue("hash"), "name": "Old film", "file_count": 1})
+	}))
 	mux.HandleFunc("POST /api/v1/shutdown", authed(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		go func() { time.Sleep(20 * time.Millisecond); os.Exit(0) }()
@@ -66,10 +95,38 @@ func runFakeSeedpipe() {
 	_ = http.Serve(ln, mux) // #nosec G114 -- a test stand-in
 }
 
-// spyImporter records that seedpipe was ready for the old torrents.
-type spyImporter struct{ ready chan tsimport.Library }
-
-func (s spyImporter) Ready(library tsimport.Library) { s.ready <- library }
+// oldTorrent puts one torrent into the database of the TorrServer that a
+// TorrServer-era Moviestracker ran in dir, as TorrServer MatriX kept it, and
+// returns its info hash.
+func oldTorrent(t *testing.T, dir string) string {
+	t.Helper()
+	const name = "Old film.mkv"
+	info := fmt.Appendf(nil, "d6:lengthi5e4:name%d:%s12:piece lengthi65536e6:pieces20:aaaaaaaaaaaaaaaaaaaae", len(name), name)
+	sum := sha1.Sum(info) // #nosec G401 -- BitTorrent v1 names torrents by SHA-1
+	hash := hex.EncodeToString(sum[:])
+	raw, err := json.Marshal(map[string]any{"InfoBytes": info, "InfoHash": hash, "DisplayName": name, "title": name, "category": "movie", "timestamp": 1767225600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "engine"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := bbolt.Open(filepath.Join(dir, "engine", "config.db"), 0o600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Update(func(tx *bbolt.Tx) error {
+		b, err := tx.CreateBucketIfNotExists([]byte("Torrents"))
+		if err != nil {
+			return err
+		}
+		return b.Put([]byte(hash), raw)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return hash
+}
 
 // torrServerEraDir is a data directory as a TorrServer-era Moviestracker
 // left it: engine is the saved engine ("" for a file from before the
@@ -110,9 +167,15 @@ func TestAnUpgradeFromTorrServerRunsSeedpipeAndBringsTheOldTorrentsOver(t *testi
 			if sp := store.State().Seedpipe; sp.Mode != "" && sp.Mode != config.EngineManaged {
 				t.Fatalf("seedpipe mode %q, want the one Moviestracker runs", sp.Mode)
 			}
+			hash := oldTorrent(t, dir)
+			record := filepath.Join(dir, "torrserver-import.json")
+			oldTorrents := tsimport.New(filepath.Join(dir, "engine", "config.db"), record, tsimport.WithRetries(5, 20*time.Millisecond), tsimport.WithSpacing(time.Millisecond))
+			ctx, stop := context.WithCancel(t.Context())
+			ended := make(chan struct{})
+			go func() { defer close(ended); oldTorrents.Run(ctx, func(string, mtstore.Locate) error { return nil }) }()
+			t.Cleanup(func() { stop(); <-ended })
 			env := config.EnvFrom(os.Getenv)
-			spy := spyImporter{ready: make(chan tsimport.Library, 1)}
-			l := newSeedpipe(dir, seedpipe.NewEngine("", ""), spy)
+			l := newSeedpipe(dir, seedpipe.NewEngine("", ""), oldTorrents)
 			if l == nil {
 				t.Fatal("no seedpipe program found")
 			}
@@ -120,13 +183,14 @@ func TestAnUpgradeFromTorrServerRunsSeedpipeAndBringsTheOldTorrentsOver(t *testi
 			if !startSeedpipe(env, store.State().Seedpipe, l) {
 				t.Fatal("seedpipe did not start for an install from the TorrServer days")
 			}
-			select {
-			case library := <-spy.ready:
-				if library == nil {
-					t.Error("the importer got no seedpipe to bring the torrents to")
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+				raw, _ := os.ReadFile(record) // #nosec G304 -- the test's own file
+				if strings.Contains(string(raw), hash) {
+					break
 				}
-			case <-time.After(10 * time.Second):
-				t.Error("the importer was never told seedpipe is ready")
+				if time.Now().After(deadline) {
+					t.Fatalf("the old torrent %s never came over; the record says %q", hash, raw)
+				}
 			}
 		})
 	}
@@ -287,5 +351,37 @@ func TestAShortTorrServerPasswordIsNotTakenForMoviestrackersOwn(t *testing.T) {
 	ts := newLeftoverTorrServer(t, "short")
 	if stopLeftoverTorrServer(t.Context(), engineDir(t, "short", true), ts.URL, time.Second) || ts.shutdowns.Load() != 0 {
 		t.Error("a TorrServer with a short password, not one Moviestracker made, was shut down")
+	}
+}
+
+// standIn runs a program that waits with args, as if it were the program
+// they were for, until the test ends.
+func standIn(t *testing.T, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], append([]string{"-test.run=^$", "--"}, args...)...) // #nosec G204 G702 -- this test program
+	cmd.Env = append(os.Environ(), standInEnv+"=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+}
+
+// An earlier run's TorrServer may have found its usual port taken and used
+// another: it is looked for where it really listens, and only the one that
+// kept this data folder's torrents.
+func TestALeftoverTorrServerIsLookedForOnThePortItUsed(t *testing.T) {
+	engine := filepath.Join(t.TempDir(), "engine")
+	other := filepath.Join(t.TempDir(), "engine")
+	standIn(t, "--ip", "127.0.0.1", "--port", "23517", "--path", engine, "--httpauth")
+	standIn(t, "--ip", "127.0.0.1", "--port", "23518", "--path", other, "--httpauth")
+	var got []string
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if got = leftoverTorrServerURLs(engine); len(got) > 1 {
+			break
+		}
+	}
+	want := []string{"http://127.0.0.1:18090", "http://127.0.0.1:23517"}
+	if !slices.Equal(got, want) {
+		t.Errorf("looked at %q, want %q", got, want)
 	}
 }

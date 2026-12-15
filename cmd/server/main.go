@@ -106,7 +106,9 @@ func main() {
 	// Torrents a TorrServer kept here come over once seedpipe runs. A
 	// TorrServer an earlier run left behind would keep its database locked.
 	oldTorrents := tsimport.New(filepath.Join(dataDir, "engine", "config.db"), filepath.Join(dataDir, "torrserver-import.json"))
-	stopLeftoverTorrServer(context.Background(), filepath.Join(dataDir, "engine"), leftoverTorrServerURL, 10*time.Second)
+	for _, base := range leftoverTorrServerURLs(filepath.Join(dataDir, "engine")) {
+		stopLeftoverTorrServer(context.Background(), filepath.Join(dataDir, "engine"), base, 10*time.Second)
+	}
 	spLauncher := newSeedpipe(dataDir, spEngine, oldTorrents)
 	// Before seedpipe starts: this brings back the GStreamer of an install
 	// that was cut short.

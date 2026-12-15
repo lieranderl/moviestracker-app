@@ -7,8 +7,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/shirou/gopsutil/v4/process"
 
 	"github.com/lieranderl/moviestracker-app/internal/config"
 )
@@ -46,8 +50,45 @@ func sayTorrServerIsGone(log *slog.Logger, legacy config.Legacy, getenv func(str
 	}
 }
 
-// leftoverTorrServerURL is where the TorrServer Moviestracker ran listened.
+// leftoverTorrServerURL is where the TorrServer Moviestracker ran listened,
+// unless that port was taken.
 const leftoverTorrServerURL = "http://127.0.0.1:18090"
+
+// leftoverTorrServerURLs are where a TorrServer an earlier run left may
+// listen: its usual address, and the port of each running program started
+// with this data folder's engineDir as its --path, as Moviestracker started
+// TorrServer, since one that found its port taken used another.
+func leftoverTorrServerURLs(engineDir string) []string {
+	urls := []string{leftoverTorrServerURL}
+	procs, err := process.Processes()
+	if err != nil {
+		return urls
+	}
+	want := filepath.Clean(engineDir)
+	for _, p := range procs {
+		args, err := p.CmdlineSlice()
+		if err != nil {
+			continue
+		}
+		var path, port string
+		for i := 0; i+1 < len(args); i++ {
+			switch args[i] {
+			case "--path":
+				path = args[i+1]
+			case "--port":
+				port = args[i+1]
+			}
+		}
+		n, err := strconv.Atoi(port)
+		if path == "" || filepath.Clean(path) != want || err != nil || n <= 0 || n > 65535 {
+			continue
+		}
+		if url := "http://127.0.0.1:" + strconv.Itoa(n); !slices.Contains(urls, url) {
+			urls = append(urls, url)
+		}
+	}
+	return urls
+}
 
 // leftoverUser is the login Moviestracker gave the TorrServer it ran.
 const leftoverUser = "moviestracker"
