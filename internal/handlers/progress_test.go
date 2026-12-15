@@ -2,73 +2,48 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"html"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/store"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
 const duneHash = "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111"
 
-// progressServer is a local app whose TorrServer lists Dune, added from
-// its title page; another player left Dune's sample at 10:00 there.
+// progressServer is a local app whose engine lists Dune, added from its
+// title page; another player left Dune's sample at 10:00 there.
 func progressServer(t *testing.T) *Server {
 	s, _ := progressServerViewed(t)
 	return s
 }
 
-// progressServerViewed is progressServer and the timecodes its TorrServer
-// was told, by file.
-func progressServerViewed(t *testing.T) (*Server, *sync.Map) {
+// progressServerViewed is progressServer and its engine, a seedpipe that
+// keeps where each file was left.
+func progressServerViewed(t *testing.T) (*Server, *SeedpipeDouble) {
 	t.Helper()
-	var viewed sync.Map
-	viewed.Store(1, 600.0)
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/viewed" {
-			var req struct {
-				Action    string  `json:"action"`
-				FileIndex int     `json:"file_index"`
-				TimeCode  float64 `json:"timecode"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&req)
-			if req.Action == "set" {
-				viewed.Store(req.FileIndex, req.TimeCode)
-				return
-			}
-			list := []map[string]any{}
-			viewed.Range(func(k, v any) bool {
-				list = append(list, map[string]any{"hash": duneHash, "file_index": k, "timecode": v})
-				return true
-			})
-			_ = json.NewEncoder(w).Encode(list)
-			return
-		}
-		if r.URL.Path == "/echo" {
-			_, _ = w.Write([]byte("MatriX.146"))
-			return
-		}
-		if r.URL.Path == "/torrents" {
-			_, _ = w.Write([]byte(`[{"hash":"` + duneHash + `","title":"Dune","poster":"https://image.tmdb.org/t/p/w300/d.jpg",` +
-				`"file_stats":[{"id":1,"path":"Sample.mkv"},{"id":2,"path":"Dune.2021.2160p.mkv"}]}]`))
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	t.Cleanup(ts.Close)
+	sp := NewSeedpipeDouble(t, SeedpipeTorrent{Hash: duneHash, Title: "Dune", Poster: "https://image.tmdb.org/t/p/w300/d.jpg",
+		Files: []SeedpipeFile{{Path: "Sample.mkv", ResumeMS: 600000}, {Path: "Dune.2021.2160p.mkv"}}})
 	cfg := validTestConfig(t)
-	cfg.TorrServer = torrserver.NewManager(ts.URL)
+	WithSeedpipeAt(t, &cfg, sp.URL)
 	s := newTestServerWithConfig(t, cfg)
 	s.rememberTitle(duneHash, "movie", 438631)
-	return s, &viewed
+	return s, sp
+}
+
+// engineResume is where the engine keeps file n (from 1) of Dune left.
+func engineResume(t *testing.T, sp *SeedpipeDouble, n int) time.Duration {
+	t.Helper()
+	ms, ok := sp.Resume(duneHash, n-1)
+	if !ok {
+		t.Fatalf("the engine has no file %d", n)
+	}
+	return time.Duration(ms) * time.Millisecond
 }
 
 func postProgress(t *testing.T, s *Server, body string, signedInUser bool) *httptest.ResponseRecorder {
@@ -160,7 +135,7 @@ func TestContinueWatchingOpensTheLocalPlayerOnTheFile(t *testing.T) {
 	s := progressServer(t)
 	postProgress(t, s, `{"hash":"`+duneHash+`","index":2,"position":2530.4,"duration":9360.2}`, true)
 	page := html.UnescapeString(get(t, s, "/torrents?play="+duneHash+"&file=2", true).Body.String())
-	for _, want := range []string{`id="torr-autoplay"`, "$activeHash = '" + duneHash + "'", "$activeFileIndex = 2", `$streamTitle = "Dune"`, `$streamCleanUrl = "/s/`, `$streamHlsUrl = "/s/`} {
+	for _, want := range []string{`id="torr-autoplay"`, "$activeHash = '" + duneHash + "'", "$activeFileIndex = 2", `$streamTitle = "Dune"`, `$streamCleanUrl = "/s/`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("player lacks %q", want)
 		}
@@ -184,22 +159,22 @@ func TestATitlePageOffersToContinueWhereTheAccountStopped(t *testing.T) {
 	}
 }
 
-func TestTheLocalPlayerTellsTorrServerWhereTheFileWasLeft(t *testing.T) {
-	s, viewed := progressServerViewed(t)
+func TestTheLocalPlayerTellsTheEngineWhereTheFileWasLeft(t *testing.T) {
+	s, sp := progressServerViewed(t)
 	postProgress(t, s, `{"hash":"`+duneHash+`","index":2,"position":2530.4,"duration":9360.2}`, true)
-	if got, _ := viewed.Load(2); got != 2530.0 {
-		t.Errorf("TorrServer's timecode = %v, want 2530 for its other players", got)
+	if got := engineResume(t, sp, 2); got != 2530*time.Second {
+		t.Errorf("the engine's position = %v, want 42m10s for its other players", got)
 	}
 }
 
-func TestTheLocalPlayerResumesWhereAnotherTorrServerPlayerStopped(t *testing.T) {
+func TestTheLocalPlayerResumesWhereAnotherPlayerOfTheEngineStopped(t *testing.T) {
 	if body := getResume(t, progressServer(t), 1); !strings.Contains(body, "Resume from 10:00") {
-		t.Errorf("resume = %s, want TorrServer's 10:00", body)
+		t.Errorf("resume = %s, want the engine's 10:00", body)
 	}
 }
 
 func TestTheLocalAppRemovesContinueWatchingWithoutRestoringExternalTimecodes(t *testing.T) {
-	s, viewed := progressServerViewed(t)
+	s, sp := progressServerViewed(t)
 	postProgress(t, s, `{"hash":"`+duneHash+`","index":2,"position":2530,"duration":9360}`, true)
 	req := httptest.NewRequest(http.MethodDelete, "/api/progress?hash="+duneHash+"&index=2", nil)
 	req.Header.Set("Datastar-Request", "true")
@@ -210,10 +185,10 @@ func TestTheLocalAppRemovesContinueWatchingWithoutRestoringExternalTimecodes(t *
 		t.Fatalf("local reset = %d %s", res.Code, res.Body)
 	}
 	if body := getResume(t, s, 2); strings.Contains(body, "Resume from") {
-		t.Errorf("TorrServer restored reset progress: %s", body)
+		t.Errorf("the engine restored reset progress: %s", body)
 	}
-	if at, ok := viewed.Load(2); !ok || at != 2530.0 {
-		t.Errorf("reset changed the external TorrServer timecode: %v, %v", at, ok)
+	if at := engineResume(t, sp, 2); at != 2530*time.Second {
+		t.Errorf("reset changed the engine's position: %v", at)
 	}
 	if page := get(t, s, "/", true).Body.String(); strings.Contains(page, "/torrents?play=") {
 		t.Error("the removed entry returns on the local home page")

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Moviestracker for Linux, NAS and home servers (linux/amd64, linux/arm64):
-# Moviestracker runs the bundled TorrServer (GStreamer build) or seedpipe
-# itself, on loopback inside the container, so only port 8095 is exposed.
+# Moviestracker runs the bundled seedpipe (and its HLS worker) itself, on
+# loopback inside the container, so only port 8095 is exposed.
 #
 #   docker build -t moviestracker:local .
 #   docker compose up -d          (compose.yaml)
@@ -38,19 +38,8 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath \
       -ldflags "-s -w -X main.version=$VERSION -X main.sharedTMDBKey=$key -X main.sharedJacRedKey=$jkey" \
       -o /out/bin/moviestracker ./cmd/server
-# TorrServer's GStreamer build for the target CPU, pinned and checked against
-# scripts/torrserver.lock, with its licence and source link.
-RUN TS_TARGET="$TARGETOS/$TARGETARCH" scripts/fetch-torrserver.sh /out/bin/torrserver && \
-    scripts/fetch-torrserver.sh --license /out/doc/TorrServer-LICENSE && \
-    ts_version="$(awk '$1 == "version" {print $2}' scripts/torrserver.lock)" && \
-    printf '%s\n' \
-      "/usr/local/bin/torrserver is TorrServer $ts_version by YouROK, unmodified, licensed" \
-      "under the GNU General Public License v3 (see TorrServer-LICENSE). Its complete" \
-      "source code is available at:" "" \
-      "  https://github.com/YouROK/TorrServer/tree/$ts_version" "" \
-      "Moviestracker runs it as a separate program and talks to it over HTTP." \
-      > /out/doc/TorrServer-SOURCE.txt && \
-    install -m 0644 LICENSE NOTICE packaging/docker/GSTREAMER.txt /out/doc/
+# Moviestracker's licence and notice, and where the image's GStreamer comes from.
+RUN install -d /out/doc && install -m 0644 LICENSE NOTICE packaging/docker/GSTREAMER.txt /out/doc/
 # seedpipe's HLS build for the target CPU, pinned and checked against
 # scripts/seedpipe.lock, with its licence, NOTICE and third-party licences:
 # seedpipe (statically linked) and, beside it in /usr/local/bin,
@@ -73,9 +62,8 @@ RUN apt-get update && \
     install -d -o moviestracker -g moviestracker -m 0700 /data
 
 FROM base
-# GStreamer as TorrServer's README lists it (Debian 13: GStreamer 1.26), for
-# MKV, AC3/DTS and HEVC in the browser; seedpipe-hls-worker needs the same
-# plugins (base, good, bad, libav).
+# GStreamer for seedpipe-hls-worker (Debian 13: GStreamer 1.26), for MKV,
+# AC3/DTS and HEVC in the browser: the base, good, bad and libav plugins.
 # Each package keeps its licence in /usr/share/doc/<package>/copyright.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
@@ -84,29 +72,29 @@ RUN apt-get update && \
       gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
       gstreamer1.0-libav gstreamer1.0-tools && \
     rm -rf /var/lib/apt/lists/*
-# moviestracker, torrserver, seedpipe and seedpipe-hls-worker side by side.
+# moviestracker, seedpipe and seedpipe-hls-worker side by side.
 COPY --from=build /out/bin/ /usr/local/bin/
 COPY --from=build /out/doc/ /usr/share/doc/moviestracker/
 
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="Moviestracker" \
-      org.opencontainers.image.description="Your own movie and TV catalog, with TorrServer streaming" \
+      org.opencontainers.image.description="Your own movie and TV catalog, with seedpipe streaming" \
       org.opencontainers.image.source="https://github.com/lieranderl/moviestracker-app" \
-      org.opencontainers.image.licenses="AGPL-3.0-only AND GPL-3.0-only AND Apache-2.0" \
+      org.opencontainers.image.licenses="AGPL-3.0-only AND Apache-2.0" \
       org.opencontainers.image.version=$VERSION
 
-# /data keeps accounts, settings and TorrServer's database, settings and log
-# (/data/engine), or seedpipe's (/data/seedpipe). TorrServer listens on 127.0.0.1 only. MT_LAN_ADDRESS=off:
-# the container's own address is not one TVs can reach (set the host's).
+# /data keeps accounts, settings and seedpipe's torrents and settings
+# (/data/seedpipe); /data/engine is the database of the TorrServer earlier
+# releases ran, kept for the one-time import of its torrents. seedpipe listens
+# on 127.0.0.1 only. MT_LAN_ADDRESS=off: the container's own address is not
+# one TVs can reach (set the host's).
 ENV MT_LISTEN=:8095 MT_DATA_DIR=/data MT_LAN_ADDRESS=off HOME=/data
 VOLUME /data
-# 8090 (HTTP) and 8091 (HTTPS): TorrServer for other apps, when switched on
-# in Settings → Other apps.
-EXPOSE 8095 8090 8091
+EXPOSE 8095
 USER 1000:1000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s --retries=3 \
   CMD ["/usr/local/bin/moviestracker", "--health"]
-# Stopping takes up to about 20 seconds (open pages, then TorrServer):
+# Stopping takes up to about 20 seconds (open pages, then seedpipe):
 # `docker stop -t 30`, stop_grace_period in compose.yaml.
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/moviestracker"]

@@ -11,7 +11,6 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
 	"github.com/lieranderl/moviestracker-app/internal/config"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
 // The account every validTestConfig server has: setup is complete.
@@ -61,8 +60,6 @@ func validTestConfig(tb testing.TB) Config {
 		LoginWindow:     time.Minute,
 		LoginClientKeys: 2,
 		CatalogTimeout:  time.Second,
-		// Nothing listens here, so tests never reach a real TorrServer.
-		TorrServer: torrserver.NewManager("http://127.0.0.1:1"),
 	}
 }
 

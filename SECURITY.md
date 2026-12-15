@@ -26,11 +26,8 @@ are in scope:
 - making someone's browser act on Moviestracker from another site (CSRF,
   DNS rebinding, XSS, including through titles or file names from TMDB,
   JacRed or torrents);
-- reaching TorrServer or other machines through Moviestracker in ways the
-  app does not offer, including through the ports for other apps (8090 and
-  8091):
-  more than playing, adding and removing torrents, or getting in from outside
-  the home network while that is not allowed;
+- reaching seedpipe or other machines through Moviestracker in ways the app
+  does not offer: more than playing, adding and removing torrents;
 - stream links that reach more than the one file they were made for;
 - secrets that end up in logs, pages, releases or the repository.
 
@@ -38,7 +35,8 @@ Out of scope: denial of service by someone already signed in, the plain-HTTP
 default on a trusted home network (put an HTTPS reverse proxy in front and set
 `MT_SECURE_COOKIES=true` when exposing it), the shared TMDB key being readable
 in release binaries (it is a read-only key made for this), and problems in
-TorrServer, GStreamer or JacRed themselves (please report those upstream).
+seedpipe, TorrServer (which the web version reaches from your browser),
+GStreamer or JacRed themselves (please report those upstream).
 
 ## How Moviestracker protects you
 
@@ -48,14 +46,10 @@ TorrServer, GStreamer or JacRed themselves (please report those upstream).
   with the one-time setup code the server prints when it starts.
 - Cross-site requests are refused, and requests for unknown host names are
   refused to stop DNS rebinding.
-- A managed TorrServer listens only on `127.0.0.1` behind a generated
-  password; pages and playlists never contain its address.
-- The ports for other apps (Settings → Other apps, HTTP 8090 and HTTPS
-  8091) are shut until an administrator opens them. Each app has its own
-  login (a bcrypt hash is kept), apps cannot stop TorrServer or change its
-  settings, only the home network gets in unless the internet is allowed,
-  the internet gets in over HTTPS only, and ten wrong logins lock an address
-  out for a minute.
+- The seedpipe Moviestracker runs keeps its control API on `127.0.0.1`
+  behind a generated token; pages and playlists never contain its address or
+  token. Besides Moviestracker's own port (8095 by default), only seedpipe's
+  BitTorrent peer port is open to the network.
 - Links for external players are signed, expire after 7 days, reach only one
   file, and can all be cancelled at once in Settings → Security.
 - Keys are never sent to the browser; the settings file is readable only by

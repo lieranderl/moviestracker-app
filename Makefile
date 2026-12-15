@@ -12,7 +12,7 @@ CONTAINER_TOOL ?= $(shell command -v docker 2>/dev/null || command -v container 
 CONTAINER_NAME ?= moviestracker-app
 CONTAINER_PORT ?= 8095
 
-.PHONY: all help torrserver seedpipe dmg winapp assets templ templ-check assets-check lint lint-linux lint-windows test test-only security coverage ci build binary run dev web web-dev firestore test-store clean \
+.PHONY: all help seedpipe dmg winapp assets templ templ-check assets-check lint lint-linux lint-windows test test-only security coverage ci build binary run dev web web-dev firestore test-store clean \
 	docker-build docker-smoke container-run container-stop
 
 all: ci
@@ -28,7 +28,6 @@ help:
 	@echo "  make coverage        Write Go coverage data to coverage.out"
 	@echo "  make ci              Run the complete CI quality gate"
 	@echo "  make build           Build the self-contained binary at bin/server"
-	@echo "  make torrserver      Download the pinned TorrServer to bin/torrserver"
 	@echo "  make seedpipe        Download the pinned seedpipe to bin/seedpipe, its HLS worker beside it"
 	@echo "  make dmg VERSION=v0.1.0      Build only Moviestracker.app and its DMG (macOS)"
 	@echo "  make winapp VERSION=v0.1.0   Build the Windows installer (Windows, Inno Setup 7)"
@@ -71,7 +70,7 @@ lint-linux: templ-check assets-check
 	$(GOLANGCI_LINT) run ./...
 	@test -z "$$(gofmt -l cmd internal static)" || (echo "Unformatted Go files:" && gofmt -l cmd internal static && exit 1)
 
-# The Windows tray app and the Windows halves of the engine: checked for
+# The Windows tray app and the Windows halves of the code: checked for
 # Windows by the tools built for this machine (go tool -n prints their path).
 lint-windows:
 	GOOS=windows $(GO) vet ./...
@@ -89,7 +88,7 @@ security:
 	$(GO) tool govulncheck ./...
 	$(GO) tool gosec ./...
 	GOOS=windows $$($(GO) tool -n govulncheck) ./...
-	GOOS=windows $$($(GO) tool -n gosec) -quiet ./cmd/tray/... ./internal/tray/... ./internal/engine/...
+	GOOS=windows $$($(GO) tool -n gosec) -quiet ./cmd/tray/... ./internal/tray/...
 
 coverage:
 	$(GO) test -coverprofile=coverage.out ./...
@@ -127,13 +126,11 @@ container-stop:
 	container rm -f $(CONTAINER_NAME) 2>/dev/null || true
 
 # Development keeps its accounts and keys apart from a real install, and runs
-# the pinned TorrServer (bin/torrserver), fetched again when the lock changes.
+# the pinned seedpipe (bin/seedpipe), fetched again when the lock changes.
 DEV_DATA_DIR ?= .devdata
-DEV_ENV = MT_DATA_DIR=$(DEV_DATA_DIR) MT_TORRSERVER_BIN=$(CURDIR)/bin/torrserver MT_SEEDPIPE_BIN=$(CURDIR)/bin/seedpipe
+DEV_ENV = MT_DATA_DIR=$(DEV_DATA_DIR) MT_SEEDPIPE_BIN=$(CURDIR)/bin/seedpipe
 
-torrserver: bin/torrserver
 seedpipe: bin/seedpipe bin/seedpipe-hls-worker
-
 
 # Only the Mac app and its DMG:  make dmg VERSION=v0.1.0
 dmg:
@@ -145,9 +142,6 @@ winapp:
 	@test -n "$(VERSION)" || (echo "usage: make winapp VERSION=v0.1.0" && exit 1)
 	scripts/winapp.sh $(VERSION)
 
-bin/torrserver: scripts/torrserver.lock
-	scripts/fetch-torrserver.sh $@
-
 # One download yields both: seedpipe, and seedpipe-hls-worker beside it.
 bin/seedpipe: scripts/seedpipe.lock
 	scripts/fetch-seedpipe.sh $@
@@ -156,10 +150,10 @@ bin/seedpipe-hls-worker: bin/seedpipe
 	@test -f $@ || scripts/fetch-seedpipe.sh bin/seedpipe
 	@touch $@
 
-run: templ assets bin/torrserver bin/seedpipe bin/seedpipe-hls-worker
+run: templ assets bin/seedpipe bin/seedpipe-hls-worker
 	$(DEV_ENV) $(GO) run ./cmd/server
 
-dev: assets bin/torrserver bin/seedpipe bin/seedpipe-hls-worker
+dev: assets bin/seedpipe bin/seedpipe-hls-worker
 	$(DEV_ENV) $(AIR)
 
 # The cloud web app (cmd/web) on http://localhost:8080 (PORT changes it),

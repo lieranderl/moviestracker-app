@@ -13,8 +13,8 @@ import (
 	"testing"
 )
 
-// macApp builds Moviestracker.app and its DMG with fake TorrServers (small
-// programs for both Mac CPUs, since the app joins them into one).
+// macApp builds Moviestracker.app and its DMG with a fake seedpipe (small
+// universal programs for both Mac CPUs).
 func macApp(t *testing.T) (app, dmg string) {
 	t.Helper()
 	if runtime.GOOS != "darwin" {
@@ -23,14 +23,7 @@ func macApp(t *testing.T) (app, dmg string) {
 	root := repoRoot(t)
 	fake := t.TempDir()
 	src := filepath.Join(fake, "main.go")
-	if err := os.WriteFile(src, []byte("package main\n\nfunc main() { println(\"fake torrserver\") }\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, arch := range []string{"arm64", "amd64"} {
-		run(t, fake, []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0", "GO111MODULE=off"},
-			"go", "build", "-o", "TorrServer-gst-darwin-"+arch, src)
-	}
-	if err := os.WriteFile(filepath.Join(fake, "LICENSE"), []byte("GNU GENERAL PUBLIC LICENSE\n"), 0o600); err != nil {
+	if err := os.WriteFile(src, []byte("package main\n\nfunc main() { println(\"fake seedpipe\") }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// seedpipe's HLS build ships two universal programs, seedpipe and its
@@ -49,7 +42,7 @@ func macApp(t *testing.T) (app, dmg string) {
 		}
 	}
 	dist := t.TempDir()
-	run(t, root, []string{"TORRSERVER_FROM=" + fake, "SEEDPIPE_FROM=" + seedpipe, "DIST=" + dist}, "scripts/macapp.sh", version)
+	run(t, root, []string{"SEEDPIPE_FROM=" + seedpipe, "DIST=" + dist}, "scripts/macapp.sh", version)
 	dmg = filepath.Join(dist, "Moviestracker-"+version+".dmg")
 
 	// Open the DMG like a person would, and take the app from it.
@@ -75,11 +68,11 @@ func macApp(t *testing.T) (app, dmg string) {
 func TestTheMacApp(t *testing.T) {
 	app, _ := macApp(t)
 	t.Run("runs on Apple Silicon and Intel", func(t *testing.T) { runsOnAppleSiliconAndIntel(t, app) })
-	t.Run("is a menu bar app with its icon and licences", func(t *testing.T) { isAMenuBarAppWithItsIconAndLicences(t, app) })
+	t.Run("is a menu bar app with its icon and licences, without TorrServer", func(t *testing.T) { isAMenuBarAppWithItsIconAndLicences(t, app) })
 }
 
 func runsOnAppleSiliconAndIntel(t *testing.T, app string) {
-	for _, exe := range []string{"Moviestracker", "moviestracker-server", "torrserver", "seedpipe", "seedpipe-hls-worker"} {
+	for _, exe := range []string{"Moviestracker", "moviestracker-server", "seedpipe", "seedpipe-hls-worker"} {
 		archs := strings.Fields(run(t, app, nil, "lipo", "-archs", filepath.Join(app, "Contents", "MacOS", exe)))
 		if len(archs) != 2 || !strings.Contains(strings.Join(archs, " "), "arm64") || !strings.Contains(strings.Join(archs, " "), "x86_64") {
 			t.Errorf("%s is for %v, want arm64 and x86_64", exe, archs)
@@ -111,11 +104,17 @@ func isAMenuBarAppWithItsIconAndLicences(t *testing.T, app string) {
 	}
 	for _, f := range []string{
 		"Resources/AppIcon.icns", "Resources/MenuIcon.png", "Resources/MenuIcon@2x.png",
-		"Resources/LICENSE", "Resources/NOTICE", "Resources/licenses/TorrServer-LICENSE", "Resources/licenses/TorrServer-SOURCE.txt",
+		"Resources/LICENSE", "Resources/NOTICE",
 		"Resources/licenses/seedpipe-LICENSE", "Resources/licenses/seedpipe-NOTICE", "Resources/licenses/seedpipe-THIRD-PARTY-LICENSES.txt",
 	} {
 		if _, err := os.Stat(filepath.Join(app, "Contents", f)); err != nil {
 			t.Errorf("app lacks %s: %v", f, err)
+		}
+	}
+	// seedpipe is the only torrent engine: TorrServer no longer ships.
+	for _, f := range []string{"MacOS/torrserver", "Resources/licenses/TorrServer-LICENSE", "Resources/licenses/TorrServer-SOURCE.txt"} {
+		if _, err := os.Stat(filepath.Join(app, "Contents", f)); !os.IsNotExist(err) {
+			t.Errorf("app still carries %s (%v)", f, err)
 		}
 	}
 	// The GStreamer download is the app's own script, pinned to one version.

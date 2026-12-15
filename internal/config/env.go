@@ -9,15 +9,10 @@ import (
 // development and scripted installs. A non-empty field is an override: the
 // settings UI shows it read-only.
 type Env struct {
-	TMDBKey       string // TMDB_API_KEY
-	JacRedURL     string // JACRED_URL
-	JacRedAPIKey  string // JACRED_APIKEY
-	IMDbURL       string // IMDB_SERVICE_URL
-	TorrServerURL string // TORRSERVER_URL
-	// TORRSERVER_USER and TORRSERVER_PASSWORD log in to it.
-	TorrServerUser, TorrServerPassword string
-	// Engine (MT_ENGINE: torrserver or seedpipe) fixes the torrent engine.
-	Engine string
+	TMDBKey      string // TMDB_API_KEY
+	JacRedURL    string // JACRED_URL
+	JacRedAPIKey string // JACRED_APIKEY
+	IMDbURL      string // IMDB_SERVICE_URL
 	// SeedpipeURL (SEEDPIPE_URL) is an existing seedpipe to use, with
 	// SeedpipeToken (SEEDPIPE_TOKEN).
 	SeedpipeURL, SeedpipeToken string
@@ -57,28 +52,13 @@ func (e Env) UsesSharedTMDBKey(st State) bool {
 func EnvFrom(getenv func(string) string) Env {
 	get := func(name string) string { return strings.TrimSpace(getenv(name)) }
 	return Env{
-		TMDBKey:            get("TMDB_API_KEY"),
-		JacRedURL:          get("JACRED_URL"),
-		JacRedAPIKey:       get("JACRED_APIKEY"),
-		IMDbURL:            get("IMDB_SERVICE_URL"),
-		TorrServerURL:      get("TORRSERVER_URL"),
-		TorrServerUser:     get("TORRSERVER_USER"),
-		TorrServerPassword: getenv("TORRSERVER_PASSWORD"),
-		Engine:             engineKind(get("MT_ENGINE")),
-		SeedpipeURL:        get("SEEDPIPE_URL"),
-		SeedpipeToken:      get("SEEDPIPE_TOKEN"),
+		TMDBKey:       get("TMDB_API_KEY"),
+		JacRedURL:     get("JACRED_URL"),
+		JacRedAPIKey:  get("JACRED_APIKEY"),
+		IMDbURL:       get("IMDB_SERVICE_URL"),
+		SeedpipeURL:   get("SEEDPIPE_URL"),
+		SeedpipeToken: get("SEEDPIPE_TOKEN"),
 	}
-}
-
-// engineKind is a known engine named in MT_ENGINE, else "".
-func engineKind(v string) string {
-	switch strings.ToLower(v) {
-	case EngineTorrServer:
-		return EngineTorrServer
-	case EngineSeedpipe:
-		return EngineSeedpipe
-	}
-	return ""
 }
 
 // Apply returns st with the overrides in effect.
@@ -93,10 +73,6 @@ func (e Env) Apply(st State) State {
 	override(&st.Sources.JacRedURL, e.JacRedURL)
 	override(&st.Sources.JacRedAPIKey, e.JacRedAPIKey)
 	override(&st.Sources.IMDbURL, e.IMDbURL)
-	override(&st.TorrServer.URL, e.TorrServerURL)
-	override(&st.TorrServer.User, e.TorrServerUser)
-	override(&st.TorrServer.Password, e.TorrServerPassword)
-	override(&st.Engine, e.Engine)
 	override(&st.Seedpipe.URL, e.SeedpipeURL)
 	override(&st.Seedpipe.Token, e.SeedpipeToken)
 	if st.Sources.TMDBKey == "" {

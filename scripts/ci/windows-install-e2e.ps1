@@ -1,8 +1,9 @@
 # Installs the Windows installer on this machine as a user would, then checks
-# the whole life cycle: install, the tray app starting the server and
-# TorrServer (with its own GStreamer), first-run setup, upgrade in place,
-# quitting, seedpipe with the GStreamer Moviestracker downloads for it,
-# uninstall (keeping settings), reinstall, and uninstall /PURGE.
+# the whole life cycle: install (without TorrServer), the tray app starting
+# the server and seedpipe, first-run setup, upgrade in place (removing what
+# earlier releases installed for TorrServer), quitting, seedpipe with the
+# GStreamer Moviestracker downloads for it, uninstall (keeping settings),
+# reinstall, and uninstall /PURGE.
 #
 #   pwsh scripts/ci/windows-install-e2e.ps1 dist\Moviestracker-Setup-<version>-x64.exe
 #
@@ -17,9 +18,10 @@ $base = 'http://127.0.0.1:8095'
 $app = Join-Path $env:LOCALAPPDATA 'Programs\Moviestracker'
 $data = Join-Path $env:LOCALAPPDATA 'Moviestracker'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-# TorrServer is the engine until one is chosen; seedpipe must never outlive a quit either.
-$programs = 'Moviestracker', 'moviestracker-server', 'torrserver'
-$everyProgram = $programs + 'seedpipe'
+# seedpipe is the only torrent engine: TorrServer is not installed and must
+# never run.
+$programs = 'Moviestracker', 'moviestracker-server', 'seedpipe'
+$everyProgram = $programs + 'torrserver'
 
 function Step($text) { Write-Host "`n==> $text" }
 function Fail($text) {
@@ -70,34 +72,28 @@ function Uninstall([string[]] $extra) {
 
 Step 'Install'
 Install
-foreach ($file in 'Moviestracker.exe', 'moviestracker-server.exe', 'torrserver.exe', 'seedpipe.exe', 'seedpipe-hls-worker.exe', 'unins000.exe', 'LICENSE.txt', 'licenses\TorrServer-LICENSE.txt', 'licenses\seedpipe-LICENSE') {
+foreach ($file in 'Moviestracker.exe', 'moviestracker-server.exe', 'seedpipe.exe', 'seedpipe-hls-worker.exe', 'unins000.exe', 'LICENSE.txt', 'NOTICE.txt', 'licenses\seedpipe-LICENSE') {
   if (-not (Test-Path (Join-Path $app $file))) { Fail "$file is not installed" }
+}
+# What earlier releases installed for TorrServer.
+$torrServerFiles = 'torrserver.exe', 'licenses\TorrServer-LICENSE.txt', 'licenses\TorrServer-SOURCE.txt'
+foreach ($file in $torrServerFiles) {
+  if (Test-Path (Join-Path $app $file)) { Fail "$file is installed, but TorrServer no longer ships" }
 }
 if (-not (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Moviestracker.lnk'))) { Fail 'no Start menu shortcut' }
 $run = (Get-ItemProperty $runKey -Name Moviestracker -ErrorAction SilentlyContinue).Moviestracker
 if ($run -ne "`"$app\Moviestracker.exe`"") { Fail "start at sign-in is '$run'" }
+Wait-Until 'seedpipe runs' { Running 'seedpipe' }
 foreach ($name in $programs) { if (-not (Running $name)) { Fail "$name is not running" } }
-if (Running 'seedpipe') { Fail 'seedpipe runs although TorrServer is the engine' }
+if (Running 'torrserver') { Fail 'TorrServer runs, but seedpipe is the only torrent engine' }
 if (-not (Test-Path (Join-Path $data 'moviestracker.log'))) { Fail 'no log in the data folder' }
 
-Step "TorrServer's API stays on this computer"
-$cmd = (Get-CimInstance Win32_Process -Filter "Name = 'torrserver.exe'").CommandLine
-if ($cmd -notmatch '--port (\d+)') { Fail "cannot find TorrServer's API port in: $cmd" }
+Step "seedpipe's API stays on this computer"
+$cmd = (Get-CimInstance Win32_Process -Filter "Name = 'seedpipe.exe'").CommandLine
+if ($cmd -notmatch '--listen 127\.0\.0\.1:(\d+)') { Fail "cannot find seedpipe's API port in: $cmd" }
 $apiPort = [int]$Matches[1]
 $listen = @(Get-NetTCPConnection -State Listen -LocalPort $apiPort | Select-Object -ExpandProperty LocalAddress -Unique)
-if ($listen.Count -ne 1 -or $listen[0] -ne '127.0.0.1') { Fail "TorrServer's API listens on $($listen -join ', ')" }
-
-Step 'TorrServer plays MKV in the browser with the GStreamer it carries'
-$password = (Get-Content (Join-Path $data 'engine\accs.db') -Raw | ConvertFrom-Json).moviestracker
-$auth = 'moviestracker:' + $password
-$gst = $null
-Wait-Until 'GStreamer works' {
-  $json = & curl.exe -s -u $auth "http://127.0.0.1:$apiPort/gst/echo" 2>$null
-  if ($LASTEXITCODE -ne 0 -or -not $json) { return $false }
-  $script:gst = $json | ConvertFrom-Json
-  $gst.gstreamer.available -and $gst.gstreamer.works
-} 180
-Write-Host "GStreamer $($gst.gstreamer.version), HDR to SDR: $($gst.hdr_tone_mapping.works)"
+if ($listen.Count -ne 1 -or $listen[0] -ne '127.0.0.1') { Fail "seedpipe's API listens on $($listen -join ', ')" }
 
 Step 'First-run setup from this computer'
 if ((Location '/movies') -ne "$base/setup") { Fail 'a fresh install does not send visitors to setup' }
@@ -107,11 +103,36 @@ $jar = Join-Path ([IO.Path]::GetTempPath()) 'moviestracker-e2e-cookies.txt'
 $body | & curl.exe -fsS -c $jar -X POST "$base/api/setup" -H 'Content-Type: application/json' -H 'Datastar-Request: true' --data-binary '@-' | Out-Null
 if ((Location '/setup') -ne "$base/login") { Fail 'setup did not create the administrator' }
 
-Step 'Upgrade in place keeps the accounts'
+Step "Upgrade in place keeps the accounts and removes an earlier release's TorrServer"
+# Leave behind what an earlier release installed: TorrServer, its licences,
+# and the GStreamer it unpacked.
+foreach ($file in $torrServerFiles) { Set-Content -Path (Join-Path $app $file) -Value 'from an earlier release' }
+# A TorrServer a crash of that release left running (a program that just
+# waits, named like it), and one the person runs from elsewhere, which is
+# not Moviestracker's to stop.
+$oldTorrServer = Join-Path $app 'torrserver.exe'
+$ownTorrServer = Join-Path ([IO.Path]::GetTempPath()) 'own-torrserver\torrserver.exe'
+New-Item -ItemType Directory -Force -Path (Split-Path $ownTorrServer) | Out-Null
+foreach ($exe in $oldTorrServer, $ownTorrServer) { Copy-Item (Join-Path $env:SystemRoot 'System32\PING.EXE') $exe -Force }
+$leftover = Start-Process -FilePath $oldTorrServer -ArgumentList '-n', '600', '127.0.0.1' -WindowStyle Hidden -PassThru
+$own = Start-Process -FilePath $ownTorrServer -ArgumentList '-n', '600', '127.0.0.1' -WindowStyle Hidden -PassThru
+$oldGStreamer = Join-Path $env:LOCALAPPDATA 'TorrServer\gst-lib-e2e'
+New-Item -ItemType Directory -Force -Path $oldGStreamer | Out-Null
+Set-Content -Path (Join-Path $oldGStreamer 'libgstreamer-1.0-0.dll') -Value 'from an earlier release'
 Install
+if (-not $leftover.HasExited) { Fail "the upgrade left the earlier release's TorrServer running" }
+if ($own.HasExited) { Fail 'the upgrade stopped a TorrServer run from another folder' }
+Stop-Process -Id $own.Id -Force
+$own.WaitForExit(10000) | Out-Null
+Remove-Item -Recurse -Force (Split-Path $ownTorrServer)
 if ((Location '/setup') -ne "$base/login") { Fail 'the upgrade lost the administrator' }
+foreach ($file in $torrServerFiles) {
+  if (Test-Path (Join-Path $app $file)) { Fail "the upgrade left $file behind" }
+}
+if (Test-Path $oldGStreamer) { Fail "the upgrade left TorrServer's GStreamer behind" }
+if (Running 'torrserver') { Fail 'TorrServer runs after the upgrade' }
 
-Step 'Quit stops Moviestracker, its server and TorrServer'
+Step 'Quit stops Moviestracker, its server and seedpipe'
 $p = Start-Process -FilePath (Join-Path $app 'Moviestracker.exe') -ArgumentList '--quit' -PassThru
 if (-not $p.WaitForExit(60000)) { Fail '--quit did not return' }
 if ($p.ExitCode -ne 0) { Fail "--quit exited with $($p.ExitCode)" }
@@ -121,7 +142,8 @@ if (Healthy) { Fail 'something still answers on 8095' }
 Step 'Opening it again starts everything'
 Start-Process -FilePath (Join-Path $app 'Moviestracker.exe')
 Wait-Until 'Moviestracker answers' { Healthy }
-if (-not (Running 'torrserver')) { Fail 'TorrServer did not start again' }
+Wait-Until 'seedpipe runs again' { Running 'seedpipe' }
+if (Running 'torrserver') { Fail 'TorrServer runs, but seedpipe is the only torrent engine' }
 
 Step 'seedpipe converts MKV with the GStreamer Moviestracker downloads'
 function Post($path, $json) {
@@ -129,8 +151,6 @@ function Post($path, $json) {
   if ($LASTEXITCODE -ne 0) { Fail "POST $path failed" }
 }
 function SourcesPage { (& curl.exe -fsS -b $jar "$base/settings/sources") -join "`n" }
-Post '/api/settings/sources/seedpipe' '{"seedpipeMode":"managed"}'
-Wait-Until 'seedpipe runs' { Running 'seedpipe' }
 if (-not (SourcesPage).Contains('Install GStreamer (')) { Fail 'the Sources page does not offer GStreamer for seedpipe' }
 Post '/api/gstreamer/install' '{}'
 Wait-Until 'seedpipe runs with the downloaded GStreamer' {
@@ -151,11 +171,12 @@ Pop-Location
 Write-Host $out
 if ($code -ne 0 -or -not $out.Contains('--- PASS: TestTheRealHLSWorker')) { Fail 'the HLS worker does not convert an MKV with the downloaded GStreamer' }
 
-Step 'Uninstall keeps settings, removes the programs, TorrServer and both GStreamers'
+Step "Uninstall keeps settings, removes the programs, seedpipe's torrents and the GStreamers"
 Uninstall @()
 foreach ($name in $everyProgram) { if (Running $name) { Fail "$name still runs" } }
 if (Get-ItemProperty $runKey -Name Moviestracker -ErrorAction SilentlyContinue) { Fail 'start at sign-in is left behind' }
 if (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Moviestracker.lnk')) { Fail 'the Start menu shortcut is left behind' }
+if (Test-Path (Join-Path $data 'seedpipe')) { Fail "seedpipe's data is left behind" }
 if (Test-Path (Join-Path $data 'engine')) { Fail "TorrServer's data is left behind" }
 if (Get-ChildItem (Join-Path $env:LOCALAPPDATA 'TorrServer') -Filter 'gst-lib-*' -ErrorAction SilentlyContinue) { Fail "TorrServer's GStreamer is left behind" }
 if (Test-Path (Join-Path $data 'gstreamer')) { Fail 'the downloaded GStreamer is left behind' }
@@ -171,6 +192,6 @@ if (Test-Path $data) { Fail "$data is left behind after /PURGE" }
 if (Healthy) { Fail 'something still answers on 8095' }
 
 Remove-Item $jar -ErrorAction SilentlyContinue
-Write-Host "`nThe Windows install, upgrade, quit, uninstall and purge all work."
+Write-Host "`nThe Windows install, seedpipe, upgrade, quit, uninstall and purge all work."
 # The last check expects curl to fail; that is not the result of this script.
 exit 0

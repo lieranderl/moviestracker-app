@@ -1,7 +1,7 @@
 //go:build windows
 
 // Moviestracker.exe is the Windows tray app: it runs moviestracker-server
-// (which runs TorrServer) while the user is signed in, and offers what a
+// (which runs seedpipe) while the user is signed in, and offers what a
 // person needs around it: open it, its address for TVs and phones, start at
 // sign-in, logs, restart, uninstall. The macOS menu bar app does the same.
 //

@@ -1,7 +1,6 @@
 #!/bin/bash
 # Downloads GStreamer's official macOS runtime and unpacks the parts
-# TorrServer and seedpipe's HLS worker use into <root>/<version>, for the
-# Moviestracker app.
+# seedpipe's HLS worker uses into <root>/<version>, for the Moviestracker app.
 #
 #   install-gstreamer.sh <root>    install (replaces older versions)
 #   install-gstreamer.sh --size    the download's size in bytes, for progress
@@ -18,10 +17,10 @@ gst_url="https://gstreamer.freedesktop.org/data/pkg/osx/$gst_version/gstreamer-1
 gst_sha256="05d27c8e9b4374bbcf1788cf1604bb4b1a4bdcbdc13bc37b67d3a225c8aa86a6"
 gst_size=157001006
 
-# The parts TorrServer's pipelines need: demuxers, parsers, x264, libav
+# The parts seedpipe's HLS worker uses: demuxers, parsers, x264, libav
 # (AAC, AC3, DTS), Apple's hardware codecs, the HTTP source from "net", and
-# from "effects" the multifile plugin, whose splitmuxsink seedpipe's HLS
-# worker writes its segments with.
+# from "effects" the multifile plugin, whose splitmuxsink writes its
+# segments.
 parts="base-system-1.0 base-crypto gstreamer-1.0-core gstreamer-1.0-playback
 gstreamer-1.0-codecs gstreamer-1.0-codecs-restricted gstreamer-1.0-codecs-gpl-restricted
 gstreamer-1.0-libav gstreamer-1.0-system"

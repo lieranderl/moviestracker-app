@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -17,7 +16,6 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
 	"github.com/lieranderl/moviestracker-app/internal/jacred"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
 // fakeTMDBDetails is the TMDB boundary for page handlers.
@@ -198,13 +196,15 @@ var inception = &tmdb.MovieDetails{
 	Recommendations: []tmdb.MediaItem{{ID: 157336, Title: "Interstellar", MediaType: "movie"}},
 }
 
-func newMediaServer(t *testing.T, details *fakeTMDBDetails, torrents *fakeJacRed, torrURL string) *Server {
+// newMediaServer is a server whose engine is the seedpipe at seedpipeURL,
+// when given.
+func newMediaServer(t *testing.T, details *fakeTMDBDetails, torrents *fakeJacRed, seedpipeURL string) *Server {
 	t.Helper()
 	cfg := validTestConfig(t)
 	cfg.Details = details
 	cfg.Torrents = torrents
-	if torrURL != "" {
-		cfg.TorrServer = torrserver.NewManager(torrURL)
+	if seedpipeURL != "" {
+		WithSeedpipeAt(t, &cfg, seedpipeURL)
 	}
 	return newTestServerWithConfig(t, cfg)
 }
@@ -387,32 +387,6 @@ func TestTorrentSearchRequiresSignIn(t *testing.T) {
 	}
 }
 
-// fakeTorrServer records add requests made to a TorrServer.
-func fakeTorrServer(t *testing.T) (*httptest.Server, *[]map[string]any) {
-	t.Helper()
-	var mu sync.Mutex
-	var adds []map[string]any
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/echo":
-			_, _ = w.Write([]byte("MatriX.136"))
-		case "/torrents":
-			var body map[string]any
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			if body["action"] == "add" {
-				mu.Lock()
-				adds = append(adds, body)
-				mu.Unlock()
-			}
-			_, _ = w.Write([]byte(`{}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(ts.Close)
-	return ts, &adds
-}
-
 func postSignals(t *testing.T, server *Server, path, signals string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(signals))
@@ -424,22 +398,24 @@ func postSignals(t *testing.T, server *Server, path, signals string) *httptest.R
 	return rec
 }
 
-func TestSendingReleaseToTorrServerUsesTMDBTitleAndPoster(t *testing.T) {
-	ts, adds := fakeTorrServer(t)
-	server := newMediaServer(t, &fakeTMDBDetails{movies: map[int]*tmdb.MovieDetails{27205: inception}}, &fakeJacRed{}, ts.URL)
+func TestSendingAReleaseToTheEngineUsesTMDBTitleAndPoster(t *testing.T) {
+	sp := NewSeedpipeDouble(t)
+	server := newMediaServer(t, &fakeTMDBDetails{movies: map[int]*tmdb.MovieDetails{27205: inception}}, &fakeJacRed{}, sp.URL)
 
 	magnet := "magnet:?xt=urn:btih:911F37B11FDC42B79A0C77AEF2F9289E9D73ECD9&dn=x"
 	rec := postSignals(t, server, "/api/torrents/add?type=movie&id=27205", `{"torrMagnet":"`+magnet+`"}`)
 
-	if len(*adds) != 1 {
-		t.Fatalf("TorrServer adds = %d, want 1", len(*adds))
+	adds := sp.Adds()
+	if len(adds) != 1 {
+		t.Fatalf("engine adds = %d, want 1", len(adds))
 	}
-	add := (*adds)[0]
-	if add["link"] != magnet || add["title"] != "Inception (2010)" || add["poster"] != "https://image.tmdb.org/t/p/w500/poster.jpg" {
+	add := adds[0]
+	if add["link"] != magnet || add["title"] != "Inception (2010)" || add["poster_url"] != "https://image.tmdb.org/t/p/w500/poster.jpg" ||
+		add["category"] != "movie" || add["description_url"] != "https://www.themoviedb.org/movie/27205" {
 		t.Errorf("add payload = %+v", add)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "Added to TorrServer") {
+	if !strings.Contains(body, "Added to seedpipe") {
 		t.Errorf("expected success toast, got %q", body)
 	}
 	if !strings.Contains(body, "/api/torrents/torrent-stats?hash=911f37b11fdc42b79a0c77aef2f9289e9d73ecd9") {
@@ -448,29 +424,28 @@ func TestSendingReleaseToTorrServerUsesTMDBTitleAndPoster(t *testing.T) {
 }
 
 func TestSendingNonMagnetLinkIsRejected(t *testing.T) {
-	ts, adds := fakeTorrServer(t)
-	server := newMediaServer(t, &fakeTMDBDetails{movies: map[int]*tmdb.MovieDetails{27205: inception}}, &fakeJacRed{}, ts.URL)
+	sp := NewSeedpipeDouble(t)
+	server := newMediaServer(t, &fakeTMDBDetails{movies: map[int]*tmdb.MovieDetails{27205: inception}}, &fakeJacRed{}, sp.URL)
 
 	rec := postSignals(t, server, "/api/torrents/add?type=movie&id=27205", `{"torrMagnet":"javascript:alert(1)"}`)
 
-	if len(*adds) != 0 {
-		t.Fatalf("TorrServer adds = %d, want 0", len(*adds))
+	if adds := sp.Adds(); len(adds) != 0 {
+		t.Fatalf("engine adds = %d, want 0", len(adds))
 	}
 	if !strings.Contains(rec.Body.String(), "not a magnet link") {
 		t.Errorf("expected rejection toast, got %q", rec.Body.String())
 	}
 }
 
-func TestTorrServerStatusReportsVersionOrOffline(t *testing.T) {
-	ts, _ := fakeTorrServer(t)
-	online := newMediaServer(t, &fakeTMDBDetails{}, &fakeJacRed{}, ts.URL)
-	if body := get(t, online, "/api/torrents/status", true).Body.String(); !strings.Contains(body, "MatriX.136") {
+func TestTheEngineStatusReportsVersionOrOffline(t *testing.T) {
+	online := newMediaServer(t, &fakeTMDBDetails{}, &fakeJacRed{}, NewSeedpipeDouble(t).URL)
+	if body := get(t, online, "/api/torrents/status", true).Body.String(); !strings.Contains(body, "0.2.0") {
 		t.Errorf("online status = %q, want version", body)
 	}
 
 	offline := newMediaServer(t, &fakeTMDBDetails{}, &fakeJacRed{}, "http://127.0.0.1:1")
-	if body := get(t, offline, "/api/torrents/status", true).Body.String(); !strings.Contains(body, "Offline") {
-		t.Errorf("offline status = %q, want Offline", body)
+	if body := get(t, offline, "/api/torrents/status", true).Body.String(); !strings.Contains(body, "seedpipe offline") {
+		t.Errorf("offline status = %q, want seedpipe offline", body)
 	}
 }
 

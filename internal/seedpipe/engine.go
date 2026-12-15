@@ -455,13 +455,12 @@ func (e *Engine) upload(ctx context.Context, filename string, data []byte, field
 	}
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
-	part, err := w.CreateFormFile("torrent", filename)
-	if err != nil {
+	if _, err := w.CreateFormFile("torrent", filename); err != nil {
 		return err
 	}
-	if _, err := part.Write(data); err != nil {
-		return err
-	}
+	// A part's writer passes its bytes straight to buf, so the file goes
+	// there directly (and no io.Writer of unknown kind carries it).
+	buf.Write(data)
 	for k, v := range fields {
 		if err := w.WriteField(k, v); err != nil {
 			return err

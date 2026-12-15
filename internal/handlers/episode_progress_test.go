@@ -3,35 +3,22 @@ package handlers
 import (
 	"context"
 	"html"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/lieranderl/moviestracker-app/internal/store"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
-// seriesServer is a local app whose TorrServer holds a season of Severance,
+// seriesServer is a local app whose engine holds a season of Severance,
 // added from its title page: one file names its episode, one does not.
 func seriesServer(t *testing.T) *Server {
 	t.Helper()
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/echo":
-			_, _ = w.Write([]byte("MatriX.146"))
-		case "/torrents":
-			_, _ = w.Write([]byte(`[{"hash":"` + duneHash + `","title":"Severance S01","file_stats":[` +
-				`{"id":1,"path":"Severance.S01/Severance.S01E02.1080p.mkv"},{"id":2,"path":"Severance.S01/Episode 3.mkv"}]}]`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(ts.Close)
+	sp := NewSeedpipeDouble(t, SeedpipeTorrent{Hash: duneHash, Title: "Severance S01",
+		Files: []SeedpipeFile{{Path: "Severance.S01/Severance.S01E02.1080p.mkv"}, {Path: "Severance.S01/Episode 3.mkv"}}})
 	cfg := validTestConfig(t)
-	cfg.TorrServer = torrserver.NewManager(ts.URL)
+	WithSeedpipeAt(t, &cfg, sp.URL)
 	s := newTestServerWithConfig(t, cfg)
 	s.rememberTitle(duneHash, "tv", 95396)
 	return s

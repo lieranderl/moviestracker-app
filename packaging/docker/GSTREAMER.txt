@@ -1,8 +1,9 @@
 GStreamer in the Moviestracker image
 ====================================
 
-TorrServer converts MKV files, AC3/DTS audio and HEVC video for the browser
-with GStreamer, which it loads at run time. The image installs GStreamer and
+seedpipe's HLS worker (seedpipe-hls-worker) converts MKV files, AC3/DTS
+audio and HEVC video for the browser with GStreamer, which it loads at run
+time. The image installs GStreamer and
 its plugins, unmodified, from Debian 13 (trixie):
 
   libgstreamer1.0-0, libgstreamer-plugins-base1.0-0,

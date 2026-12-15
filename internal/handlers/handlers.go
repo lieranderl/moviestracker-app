@@ -19,9 +19,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/lieranderl/moviestracker-app/internal/auth"
 	"github.com/lieranderl/moviestracker-app/internal/config"
-	"github.com/lieranderl/moviestracker-app/internal/engine"
 	"github.com/lieranderl/moviestracker-app/internal/events"
-	"github.com/lieranderl/moviestracker-app/internal/gateway"
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
 	"github.com/lieranderl/moviestracker-app/internal/live"
 	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
@@ -32,7 +30,6 @@ import (
 	playback "github.com/lieranderl/moviestracker-app/internal/streams"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/update"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 	webstatic "github.com/lieranderl/moviestracker-app/static"
@@ -61,11 +58,7 @@ type Server struct {
 	stopStreams        context.CancelFunc
 	closeOnce          sync.Once
 	catalogTimeout     time.Duration
-	torrServer         *torrserver.Manager
-	tsEngine           torrents.Engine                   // TorrServer behind the engine model
-	spEngine           *seedpipe.Engine                  // seedpipe behind the engine model
-	active             atomic.Pointer[activeEngine]      // the engine in use; one at a time
-	engine             *engine.Supervisor                // nil without a TorrServer program
+	spEngine           *seedpipe.Engine                  // the torrent engine
 	spLauncher         *seedpipe.Launcher                // nil without a seedpipe program
 	gst                *gstinstall.Installer             // downloads GStreamer in the macOS and Windows apps; nil elsewhere
 	updates            *update.Checker                   // new releases; nil never tells
@@ -88,14 +81,9 @@ type Server struct {
 	sampler            *stats.Sampler      // this machine, for the dashboard
 	startedAt          time.Time
 	version            string
-	hlsOutputs         hlsOutputCache         // what GStreamer serves, as seen by the stream proxy
-	hlsPlays           hlsPlays               // who plays each seedpipe conversion
-	setupCode          string                 // lets another device create the first admin
-	titles             *TitleMatcher          // looks up torrents' titles on TMDB
-	appsPort           *gateway.Port          // other apps' door to TorrServer; nil without one
-	appsTLSPort        *gateway.Port          // the same door over HTTPS; nil without one
-	appsProblem        atomic.Pointer[string] // why the apps port did not open at startup
-	appsTLSProblem     atomic.Pointer[string] // why the apps HTTPS port did not open
+	hlsPlays           hlsPlays      // who plays each seedpipe conversion
+	setupCode          string        // lets another device create the first admin
+	titles             *TitleMatcher // looks up torrents' titles on TMDB
 }
 
 // NewServer initializes all HTTP routes and returns the configured Server.
@@ -108,10 +96,6 @@ func NewServer(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("parse trusted proxy CIDRs: %w", err)
 	}
 	retrySeconds := max(1, int((cfg.LoginWindow+time.Second-1)/time.Second))
-	torrMgr := cfg.TorrServer
-	if torrMgr == nil {
-		torrMgr = torrserver.NewManagerFor(cfg.Env.Apply(cfg.Store.State()).TorrServer)
-	}
 	streams, stopStreams := context.WithCancel(context.Background())
 	s := &Server{
 		mux:             http.NewServeMux(),
@@ -130,24 +114,17 @@ func NewServer(cfg Config) (*Server, error) {
 		streams:         streams,
 		stopStreams:     stopStreams,
 		catalogTimeout:  cfg.CatalogTimeout,
-		torrServer:      torrMgr,
-		tsEngine:        torrserver.NewEngine(torrMgr),
 		spEngine:        cfg.Seedpipe,
-		engine:          cfg.Engine,
 		spLauncher:      cfg.SeedpipeLauncher,
 		gst:             cfg.GStreamer,
 		updates:         cfg.Updates,
 		setupCode:       normalizeSetupCode(cfg.SetupCode),
-		appsPort:        cfg.AppsPort,
-		appsTLSPort:     cfg.AppsTLSPort,
 	}
 	if s.spEngine == nil {
 		sp := cfg.Env.Apply(cfg.Store.State()).Seedpipe
 		s.spEngine = seedpipe.NewEngine(sp.URL, sp.Token)
 	}
-	s.useEngine(cfg.Env.Apply(cfg.Store.State()).EngineKind())
-	s.letReachableDevicesInThroughApps()
-	s.openAppsPort()
+	s.sayOtherAppsWasRemoved()
 	signer, err := linkSigner(cfg.Store)
 	if err != nil {
 		return nil, err
@@ -231,13 +208,6 @@ func NewServer(cfg Config) (*Server, error) {
 	return s, nil
 }
 
-// torrServerClient is the TorrServer client behind the engine, for what only
-// TorrServer does (GStreamer, probes, its settings, HTTPS); false for another
-// engine.
-func (s *Server) torrServerClient() (*torrserver.Client, bool) {
-	return torrserver.ClientOf(s.torrentEngine())
-}
-
 // clients returns the TMDB/JacRed/IMDb clients currently in use.
 func (s *Server) clients() *sources.Clients { return s.current.Load() }
 
@@ -276,9 +246,9 @@ func tryAcquire(slots chan struct{}) bool {
 	}
 }
 
-// appSite is the app's pages: the server runs or reaches TorrServer, so the
-// navbar asks it whether TorrServer answers, once a page (timers never ask
-// the server).
+// appSite is the app's pages: the server runs or reaches the torrent engine,
+// so the navbar asks it whether the engine answers, once a page (timers
+// never ask the server).
 var appSite = views.Site{
 	TorrServerCheck: templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrents/state')"}},
 	RecentTorrents:  templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrents/recent')"}},
@@ -339,29 +309,15 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/settings/sources/jacred/shared", s.handleUseSharedJacRed)
 	s.mux.HandleFunc("POST /api/settings/sources/jacred", s.handleSaveJacRed)
 	s.mux.HandleFunc("POST /api/settings/sources/imdb", s.handleSaveIMDb)
-	s.mux.HandleFunc("POST /api/settings/sources/torrserver", s.handleSaveTorrServer)
 	s.mux.HandleFunc("POST /api/settings/sources/seedpipe", s.handleSaveSeedpipe)
-	s.mux.HandleFunc("POST /api/settings/sources/engine", s.handleChooseEngine)
 	s.mux.HandleFunc("POST /api/settings/seedpipe/restart", s.handleRestartSeedpipe)
-	s.mux.HandleFunc("POST /api/settings/engine/restart", s.torrServerOnly(s.handleRestartEngine))
-	s.mux.HandleFunc("POST /api/settings/https/certificate", s.torrServerOnly(s.handleUploadCertificate))
-	s.mux.HandleFunc("POST /api/settings/https/certificate/files", s.torrServerOnly(s.handleCertificateFiles))
-	s.mux.HandleFunc("POST /api/settings/https/certificate/self-signed", s.torrServerOnly(s.handleSelfSignedCertificate))
-	s.mux.HandleFunc("POST /api/settings/https/certificate/regenerate", s.torrServerOnly(s.handleRegenerateCertificate))
-	s.mux.HandleFunc("GET /api/settings/https/certificate", s.torrServerOnly(s.handleDownloadCertificate))
-	s.mux.HandleFunc("POST /api/settings/engine/{section}", s.torrServerOnly(s.handleSaveEngineSettings))
 	s.mux.HandleFunc("POST /api/settings/seedpipe/{section}", s.handleSaveSeedpipeSettings)
-	s.mux.HandleFunc("POST /api/settings/gstreamer", s.torrServerOnly(s.handleSaveGStreamer))
-	s.mux.HandleFunc("POST /api/settings/gstreamer/reset", s.torrServerOnly(s.handleResetGStreamer))
 	s.mux.HandleFunc("POST /api/gstreamer/install", s.handleGStreamerInstall)
 	s.mux.HandleFunc("POST /api/gstreamer/dismiss", s.handleGStreamerDismiss)
 	s.mux.HandleFunc("GET /api/gstreamer", s.handleGStreamerStream)
 	s.mux.HandleFunc("POST /api/settings/security/cancel-links", s.handleCancelLinks)
 	s.mux.HandleFunc("POST /api/settings/updates", s.handleSaveUpdates)
 	s.mux.HandleFunc("GET /api/update", s.handleUpdateForApps)
-	s.mux.HandleFunc("POST /api/settings/apps", s.torrServerOnly(s.handleSwitchApps))
-	s.mux.HandleFunc("POST /api/settings/apps/logins", s.torrServerOnly(s.handleAddAppLogin))
-	s.mux.HandleFunc("POST /api/settings/apps/logins/{user}/revoke", s.torrServerOnly(s.handleRevokeAppLogin))
 	s.mux.HandleFunc("POST /api/settings/users", s.handleCreateUser)
 	s.mux.HandleFunc("POST /api/settings/users/{username}/role/{role}", s.handleUserAction)
 	s.mux.HandleFunc("POST /api/settings/users/{username}/{action}", s.handleUserAction)
@@ -375,7 +331,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/torrents/action", s.handleTorrServerAction)
 	s.mux.HandleFunc("GET /api/torrents/files", s.handleTorrServerFiles)
 	s.mux.HandleFunc("POST /api/torrents/files", s.handleTorrServerFiles)
-	s.mux.HandleFunc("GET /api/torrserver/probe", s.torrServerOnly(s.handleTorrServerProbe))
 	s.mux.HandleFunc("GET /api/torrserver/tracks", s.handleTorrServerTracks)
 	s.mux.HandleFunc("POST /api/torrents/hls", s.handleStartHLS)
 	s.mux.HandleFunc("GET /api/torrents/hls/{id}", s.handleHLSStatus)

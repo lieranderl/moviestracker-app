@@ -72,7 +72,7 @@ func installGStreamer(root, pkg, sum string) ([]byte, error) {
 	return cmd.CombinedOutput()
 }
 
-func TestTheMacAppDownloadsOnlyTheGStreamerPartsItsEnginesUse(t *testing.T) {
+func TestTheMacAppDownloadsOnlyTheGStreamerPartsSeedpipeUses(t *testing.T) {
 	pkg, sum := fakeGStreamerPkg(t)
 	root := filepath.Join(t.TempDir(), "gstreamer")
 	old := filepath.Join(root, "1.26.0", "lib")
@@ -97,7 +97,7 @@ func TestTheMacAppDownloadsOnlyTheGStreamerPartsItsEnginesUse(t *testing.T) {
 	}
 	for _, unwanted := range []string{"lib/gstreamer-1.0/libgstwebrtc.dylib", "lib/gstreamer-1.0/libgstvalidate.dylib", "lib/gstreamer-1.0/libgstvideobox.dylib"} {
 		if _, err := os.Stat(filepath.Join(dir, unwanted)); err == nil {
-			t.Errorf("%s is not needed by TorrServer or seedpipe", unwanted)
+			t.Errorf("%s is not needed by seedpipe's HLS worker", unwanted)
 		}
 	}
 	entries, _ := os.ReadDir(root)

@@ -60,7 +60,7 @@ func TestSeriesFileRowsCarryTheirSeriesAndMoviesDoNot(t *testing.T) {
 		torrent := torrserver.ToTorrent(torrserver.Torrent{Hash: "hash1", Title: "Show", Data: tc.data})
 		torrent.Files = files
 		list := []torrents.Torrent{torrent}
-		out := html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "", testLinks, torrserver.InfoOf(torrserver.EchoInfo{Version: "1.0"}), list, views.GStreamerSetup{})))
+		out := html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "", testLinks, torrServerInfo(torrserver.EchoInfo{Version: "1.0"}), list, views.GStreamerSetup{})))
 		more := regexp.MustCompile(`<button[^>]*data-action="more"[^>]*>`).FindString(out)
 		if !strings.Contains(more, tc.want) {
 			t.Errorf("%s: file menu button lacks %s: %s", tc.data, tc.want, more)
@@ -73,7 +73,7 @@ func TestSeriesFileRowsUseTheAppsOwnTitleMatch(t *testing.T) {
 	links := testLinks
 	links.Page = func(string) string { return "/tv/95396" }
 	list := []torrents.Torrent{{Hash: "hash1", Title: "Show (2024)", Files: []torrents.File{{Number: 1, Path: "Show/episode.mkv", Size: 1 << 30}}}}
-	out := html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "", links, torrserver.InfoOf(torrserver.EchoInfo{Version: "1.0"}), list, views.GStreamerSetup{})))
+	out := html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "", links, torrServerInfo(torrserver.EchoInfo{Version: "1.0"}), list, views.GStreamerSetup{})))
 	if more := regexp.MustCompile(`<button[^>]*data-action="more"[^>]*>`).FindString(out); !strings.Contains(more, `data-tv="95396"`) {
 		t.Errorf("a matched series' file lacks its series: %s", more)
 	}

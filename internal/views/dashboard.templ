@@ -18,7 +18,6 @@ type DashPulse struct {
 // DashStream is one row of "Now streaming".
 type DashStream struct {
 	Title, Poster, File, Viewer, Client string
-	OtherApp                            bool // played through the port for other apps
 	Kind, Position, Output              string
 	Since, Sent, Peers                  string
 	Delivery, Download                  string // to the player, and the torrent's download
@@ -54,7 +53,6 @@ type DashTorrent struct {
 // DashTorrentPlay is a file of a torrent playing now, and who plays it.
 type DashTorrentPlay struct {
 	File, Viewer string
-	OtherApp     bool
 }
 
 // DashDisk is one disk's space.
@@ -248,12 +246,6 @@ templ DashStreamsCard(rows []DashStream) {
 								if s.Output != "" {
 									<span class="badge badge-sm badge-ghost">{ s.Output }</span>
 								}
-								if s.OtherApp {
-									<span class="badge badge-sm badge-soft badge-secondary gap-1">
-										@Icon("app-window", "size-3")
-										{ tr(ctx, "Other app") }
-									</span>
-								}
 								if s.Viewer != "" {
 									<span class="badge badge-sm badge-ghost gap-1">
 										@Icon("user", "size-3")
@@ -378,9 +370,6 @@ templ dashTorrentRow(t DashTorrent) {
 						@Icon("play", "size-3 text-primary shrink-0")
 						<span class="font-mono truncate">{ p.File }</span>
 						<span class="text-base-content/70 shrink-0">{ p.Viewer }</span>
-						if p.OtherApp {
-							<span class="badge badge-xs badge-soft badge-secondary shrink-0">{ tr(ctx, "Other app") }</span>
-						}
 					</li>
 				}
 			</ul>
