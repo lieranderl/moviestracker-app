@@ -52,7 +52,8 @@ func TestThePlayerShowsLiveTorrentStatsUnderTheVideo(t *testing.T) {
 }
 
 func TestPlayerStatsShowUnavailableWhenTheEngineFails(t *testing.T) {
-	sp := handlers.NewSeedpipeDouble(t)
+	sp := handlers.NewSeedpipeDouble(t, workingOnSeedpipe())
+	sp.SetFailing(true)
 	srv, sessions := setupTestServerWithSeedpipe(t, sp.URL)
 	rr := httptest.NewRecorder()
 	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/player-stats?hash="+duneHash, nil)))

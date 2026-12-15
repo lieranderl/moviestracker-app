@@ -50,7 +50,7 @@ func (a *app) whenAskedToQuit() {
 }
 
 // quitRunning asks the running tray app to quit and waits until it has,
-// with Moviestracker and TorrServer stopped. It returns the exit code: 0
+// with Moviestracker and seedpipe stopped. It returns the exit code: 0
 // when none runs any more.
 func quitRunning(timeout time.Duration) int {
 	h, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, windows.StringToUTF16Ptr(quitName))

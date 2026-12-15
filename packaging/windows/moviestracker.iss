@@ -93,13 +93,19 @@ var
 begin
   if not FileExists(Tray) then
     exit;
-  if Exec(Tray, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
-    exit;
-  // It did not stop in time: end what this install runs.
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM Moviestracker.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM moviestracker-server.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  // The TorrServer an earlier release ran, so it can be removed.
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM torrserver.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if not (Exec(Tray, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0)) then
+  begin
+    // It did not stop in time: end what this install runs.
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM Moviestracker.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM moviestracker-server.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
+  // A TorrServer an earlier release ran from this folder, even one a crash
+  // left running, so it can be removed and its database read; a TorrServer
+  // run from anywhere else is not ours to stop.
+  if FileExists(ExtractFileDir(Tray) + '\torrserver.exe') then
+    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -Command "Get-Process torrserver -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq ''' + ExtractFileDir(Tray) + '\torrserver.exe'' } | Stop-Process -Force"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
