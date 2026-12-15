@@ -71,7 +71,7 @@ lint-linux: templ-check assets-check
 	$(GOLANGCI_LINT) run ./...
 	@test -z "$$(gofmt -l cmd internal static)" || (echo "Unformatted Go files:" && gofmt -l cmd internal static && exit 1)
 
-# The Windows tray app and the Windows halves of the engine: checked for
+# The Windows tray app and the Windows halves of the code: checked for
 # Windows by the tools built for this machine (go tool -n prints their path).
 lint-windows:
 	GOOS=windows $(GO) vet ./...
@@ -89,7 +89,7 @@ security:
 	$(GO) tool govulncheck ./...
 	$(GO) tool gosec ./...
 	GOOS=windows $$($(GO) tool -n govulncheck) ./...
-	GOOS=windows $$($(GO) tool -n gosec) -quiet ./cmd/tray/... ./internal/tray/... ./internal/engine/...
+	GOOS=windows $$($(GO) tool -n gosec) -quiet ./cmd/tray/... ./internal/tray/...
 
 coverage:
 	$(GO) test -coverprofile=coverage.out ./...
@@ -127,9 +127,9 @@ container-stop:
 	container rm -f $(CONTAINER_NAME) 2>/dev/null || true
 
 # Development keeps its accounts and keys apart from a real install, and runs
-# the pinned TorrServer (bin/torrserver), fetched again when the lock changes.
+# the pinned seedpipe (bin/seedpipe), fetched again when the lock changes.
 DEV_DATA_DIR ?= .devdata
-DEV_ENV = MT_DATA_DIR=$(DEV_DATA_DIR) MT_TORRSERVER_BIN=$(CURDIR)/bin/torrserver MT_SEEDPIPE_BIN=$(CURDIR)/bin/seedpipe
+DEV_ENV = MT_DATA_DIR=$(DEV_DATA_DIR) MT_SEEDPIPE_BIN=$(CURDIR)/bin/seedpipe
 
 torrserver: bin/torrserver
 seedpipe: bin/seedpipe bin/seedpipe-hls-worker
@@ -156,10 +156,10 @@ bin/seedpipe-hls-worker: bin/seedpipe
 	@test -f $@ || scripts/fetch-seedpipe.sh bin/seedpipe
 	@touch $@
 
-run: templ assets bin/torrserver bin/seedpipe bin/seedpipe-hls-worker
+run: templ assets bin/seedpipe bin/seedpipe-hls-worker
 	$(DEV_ENV) $(GO) run ./cmd/server
 
-dev: assets bin/torrserver bin/seedpipe bin/seedpipe-hls-worker
+dev: assets bin/seedpipe bin/seedpipe-hls-worker
 	$(DEV_ENV) $(AIR)
 
 # The cloud web app (cmd/web) on http://localhost:8080 (PORT changes it),

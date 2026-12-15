@@ -14,8 +14,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/lieranderl/moviestracker-app/internal/config"
 )
 
 // ErrUnauthorized is TorrServer refusing the login (or asking for one).
@@ -659,16 +657,6 @@ func NewManager(rawURL string) *Manager {
 		u = "http://127.0.0.1:8090"
 	}
 	return &Manager{activeURL: u, client: NewClient(u, nil)}
-}
-
-// NewManagerFor creates a Manager for a saved TorrServer: its address and,
-// for one started with --httpauth, its login.
-func NewManagerFor(ts config.TorrServer) *Manager {
-	m := NewManager(ts.URL)
-	if ts.User != "" {
-		_ = m.SetEndpoint(m.ActiveURL(), ts.User, ts.Password)
-	}
-	return m
 }
 
 // Client returns the client for the current TorrServer address.

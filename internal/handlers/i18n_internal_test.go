@@ -36,7 +36,7 @@ func TestSettingsAndMessagesHaveRussianTranslations(t *testing.T) {
 			}
 		}
 	}
-	texts = append(texts, reconnectCost, startupOnly, engineAsleep, gstCost, httpsCost, gstNotBuilt, noToneMapper, saveFailed,
+	texts = append(texts, reconnectCost, gstCost, httpsCost, saveFailed,
 		seedpipeRestartCost, seedpipeLimitsCost, seedpipeFixed, seedpipeAsleep, seedpipeRefuses, seedpipeNoStore, seedpipeBadStore, seedpipeTooOld,
 		"must be 0 or between %d and %d %s",
 		"must be between %d and %d %s", "contains an invalid character", sharedViewer, "A browser")

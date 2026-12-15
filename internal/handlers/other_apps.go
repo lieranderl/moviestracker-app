@@ -10,13 +10,12 @@ import (
 // that had Other apps (the door for TorrServe and Lampa on ports 8090 and
 // 8091) switched on, or devices let in that it took over: it is gone.
 func (s *Server) sayOtherAppsWasRemoved() {
-	st := s.store.State()
-	if !st.Gateway.Enabled && !st.TorrServer.Startup.Reachable {
+	if !s.store.State().Gateway.Enabled && !s.store.Legacy().Reachable {
 		return
 	}
+	// The save also leaves out TorrServer's settings, devices let in among them.
 	if err := s.store.Update(func(st *config.State) error {
 		st.Gateway = config.Gateway{}
-		st.TorrServer.Startup.Reachable = false
 		return nil
 	}); err != nil {
 		slog.Error("forget Other apps", "error", err)

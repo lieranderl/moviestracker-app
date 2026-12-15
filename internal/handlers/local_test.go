@@ -3,11 +3,8 @@ package handlers_test
 import (
 	"crypto/rand"
 	"fmt"
-	mathrand "math/rand/v2"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -19,7 +16,6 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/config"
 	"github.com/lieranderl/moviestracker-app/internal/handlers"
 	"github.com/lieranderl/moviestracker-app/internal/sources"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
 const adminPassword = "correct horse battery"
@@ -70,7 +66,14 @@ func withAdmin(t *testing.T) func(*config.Store) {
 
 func newLocal(t *testing.T, prepare func(*config.Store), opts ...localOption) *local {
 	t.Helper()
-	store, err := config.Open(t.TempDir())
+	return newLocalIn(t, t.TempDir(), prepare, opts...)
+}
+
+// newLocalIn is newLocal with its data in dir, which may hold an earlier
+// run's state.
+func newLocalIn(t *testing.T, dir string, prepare func(*config.Store), opts ...localOption) *local {
+	t.Helper()
+	store, err := config.Open(dir)
 	if err != nil {
 		t.Fatalf("config.Open(): %v", err)
 	}
@@ -89,7 +92,6 @@ func newLocal(t *testing.T, prepare func(*config.Store), opts ...localOption) *l
 		LoginWindow:     time.Minute,
 		LoginClientKeys: 16,
 		CatalogTimeout:  2 * time.Second,
-		TorrServer:      torrserver.NewManager(store.State().TorrServer.URL),
 	}
 	for _, opt := range opts {
 		opt(&cfg)
@@ -383,33 +385,6 @@ func TestJacRedIsTestedBeforeItIsSaved(t *testing.T) {
 	}
 }
 
-func TestTheTorrServerAddressIsCheckedBeforeItIsUsed(t *testing.T) {
-	fakeTorrServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/echo" {
-			_, _ = w.Write([]byte("MatriX.145"))
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer fakeTorrServer.Close()
-	l := newLocal(t, withAdmin(t))
-	admin := l.admin(t)
-
-	rr := l.action(t, "/api/settings/sources/torrserver", `{"torrserverUrl":"ftp://nas"}`, admin)
-	if got := l.store.State().TorrServer.URL; got != config.DefaultTorrServerURL {
-		t.Fatalf("an ftp address was saved (%q):\n%s", got, rr.Body.String())
-	}
-
-	rr = l.action(t, "/api/settings/sources/torrserver", `{"torrserverUrl":"`+fakeTorrServer.URL+`"}`, admin)
-	if got := l.store.State().TorrServer.URL; got != fakeTorrServer.URL || !strings.Contains(rr.Body.String(), "MatriX.145") {
-		t.Fatalf("working TorrServer not saved (%q):\n%s", got, rr.Body.String())
-	}
-	status := l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/status", nil), admin)
-	if !strings.Contains(status.Body.String(), "MatriX.145") {
-		t.Errorf("TorrServer status after switching does not use the new address:\n%s", status.Body.String())
-	}
-}
-
 func TestEnvironmentOverridesAreReadOnlyInSources(t *testing.T) {
 	l := newLocal(t, withAdmin(t), func(c *handlers.Config) { c.Env = config.Env{TMDBKey: "from-env"} })
 	admin := l.admin(t)
@@ -457,38 +432,6 @@ func TestTheStreamProxyReachesAnEngineThatRequiresCredentials(t *testing.T) {
 	if rr.Code != http.StatusOK || rr.Body.String() != "video bytes" {
 		t.Fatalf("proxied stream = %d %q, want 200 with the engine's bytes", rr.Code, rr.Body.String())
 	}
-}
-
-func freePort(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	defer func() { _ = ln.Close() }()
-	return ln.Addr().(*net.TCPAddr).Port
-}
-
-// freePeerPort returns a port TCP and UDP are both free on.
-func freePeerPort(t *testing.T) int {
-	t.Helper()
-	// Below Windows' dynamic range, where reserved (Hyper-V/WinNAT) blocks
-	// refuse UDP on ports TCP was just given, as the engine picks its own.
-	for range 50 {
-		port := 10000 + mathrand.IntN(49152-10000)             // #nosec G404 -- a port number, not a secret
-		tcp, err := net.Listen("tcp4", ":"+strconv.Itoa(port)) // #nosec G102 -- test: a peer port listens on every interface
-		if err != nil {
-			continue
-		}
-		udp, err := net.ListenPacket("udp4", ":"+strconv.Itoa(port)) // #nosec G102 -- as above
-		_ = tcp.Close()
-		if err == nil {
-			_ = udp.Close()
-			return port
-		}
-	}
-	t.Fatal("no port free for TCP and UDP")
-	return 0
 }
 
 // The settings check says when JacRed wants a key, and how many searches

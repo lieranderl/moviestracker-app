@@ -10,11 +10,9 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
 	"github.com/lieranderl/moviestracker-app/internal/config"
-	"github.com/lieranderl/moviestracker-app/internal/engine"
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
 	"github.com/lieranderl/moviestracker-app/internal/jacred"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 
 	"github.com/a-h/templ"
@@ -60,64 +58,18 @@ func (s *Server) sourcesView() views.SourcesView {
 		jacredEnv = envName(s.env.JacRedAPIKey != "", "JACRED_APIKEY")
 	}
 	return views.SourcesView{
-		TMDBKeySet:        eff.Sources.TMDBKey != "",
-		TMDBShared:        s.env.UsesSharedTMDBKey(st),
-		TMDBCanShare:      s.env.SharedTMDBKey != "",
-		TMDBEnv:           envName(s.env.TMDBKey != "", "TMDB_API_KEY"),
-		JacRedURL:         eff.Sources.JacRedURL,
-		JacRedKeySet:      st.Sources.JacRedAPIKey != "" || s.env.JacRedAPIKey != "",
-		JacRedShared:      s.env.UsesSharedJacRedKey(st),
-		JacRedCanShare:    s.env.SharedJacRedKey != "",
-		JacRedEnv:         jacredEnv,
-		IMDbOn:            !eff.Sources.IMDbOff,
-		IMDbEnv:           envName(s.env.IMDbURL != "", "IMDB_SERVICE_URL"),
-		TorrServerURL:     eff.TorrServer.URL,
-		TorrServerUser:    eff.TorrServer.User,
-		TorrServerPassSet: eff.TorrServer.Password != "",
-		TorrServerEnv:     s.torrServerEnv(),
-		Engine:            s.engineView(),
-		EngineKind:        s.engineKind(),
-		EngineKindEnv:     envName(s.env.Engine != "", "MT_ENGINE"),
-		Seedpipe:          s.seedpipeView(),
-	}
-}
-
-// torrServerEnv names the environment variable that fixes TorrServer's
-// settings, or "".
-func (s *Server) torrServerEnv() string {
-	switch {
-	case s.env.Engine == config.EngineSeedpipe:
-		return "MT_ENGINE"
-	case s.env.TorrServerURL != "":
-		return "TORRSERVER_URL"
-	}
-	return ""
-}
-
-// engineView describes the managed engine without its address or password.
-func (s *Server) engineView() views.EngineView {
-	v := views.EngineView{Name: "TorrServer", Available: s.engine != nil, Mode: s.engineMode()}
-	if s.engine == nil {
-		return v
-	}
-	st := s.engine.Status()
-	v.State, v.Version, v.Port, v.Restarts, v.LastError = string(st.State), st.Version, st.Port, st.Restarts, st.LastError
-	return v
-}
-
-// engineMode is where TorrServer runs: managed when chosen (or, before any
-// choice, when a TorrServer program is available), external otherwise.
-func (s *Server) engineMode() string {
-	if s.env.TorrServerURL != "" {
-		return config.EngineExternal
-	}
-	switch mode := s.store.State().TorrServer.Mode; {
-	case mode != "":
-		return mode
-	case s.engine != nil:
-		return config.EngineManaged
-	default:
-		return config.EngineExternal
+		TMDBKeySet:     eff.Sources.TMDBKey != "",
+		TMDBShared:     s.env.UsesSharedTMDBKey(st),
+		TMDBCanShare:   s.env.SharedTMDBKey != "",
+		TMDBEnv:        envName(s.env.TMDBKey != "", "TMDB_API_KEY"),
+		JacRedURL:      eff.Sources.JacRedURL,
+		JacRedKeySet:   st.Sources.JacRedAPIKey != "" || s.env.JacRedAPIKey != "",
+		JacRedShared:   s.env.UsesSharedJacRedKey(st),
+		JacRedCanShare: s.env.SharedJacRedKey != "",
+		JacRedEnv:      jacredEnv,
+		IMDbOn:         !eff.Sources.IMDbOff,
+		IMDbEnv:        envName(s.env.IMDbURL != "", "IMDB_SERVICE_URL"),
+		Seedpipe:       s.seedpipeView(),
 	}
 }
 
@@ -348,131 +300,4 @@ func (s *Server) handleSaveIMDb(w http.ResponseWriter, r *http.Request) {
 		st = succeeded("Saved. Title pages show IMDb ratings when the service answers.")
 	}
 	patchSource(w, r, views.IMDbSource(s.sourcesView(), st), nil)
-}
-
-func (s *Server) handleSaveTorrServer(w http.ResponseWriter, r *http.Request) {
-	var sig struct {
-		Mode     string `json:"torrserverMode"`
-		URL      string `json:"torrserverUrl"`
-		User     string `json:"torrserverUser"`
-		Password string `json:"torrserverPassword"`
-	}
-	if !s.sourceAction(w, r, s.sourcesView().TorrServerEnv, &sig) {
-		return
-	}
-	status := func(st views.SourceStatus) {
-		patchSource(w, r, views.EngineSource(s.sourcesView(), st), map[string]any{"torrserverPassword": ""})
-	}
-	if sig.Mode == config.EngineManaged {
-		status(s.useManagedEngine(r.Context()))
-		return
-	}
-	address, user, password, err := torrserver.ParseServerURL(sig.URL)
-	if err != nil {
-		status(failed("Enter the TorrServer address as http://host:port, e.g. http://127.0.0.1:8090."))
-		return
-	}
-	// A login typed in the fields wins over one typed in the address; an
-	// empty password keeps the saved one for the same TorrServer and user.
-	if u := strings.TrimSpace(sig.User); u != "" || sig.Password != "" {
-		user, password = u, sig.Password
-	}
-	if saved := s.store.State().TorrServer; password == "" && user != "" && user == saved.User && address == saved.URL {
-		password = saved.Password
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), sourceCheckTimeout)
-	defer cancel()
-	client := torrserver.NewClient(address, nil, torrserver.WithBasicAuth(user, password))
-	echo, err := client.Echo(ctx)
-	if err != nil || echo.Version == "" {
-		status(failed("No TorrServer answered at %s. Check that it is running and the address is right.", address))
-		return
-	}
-	// /echo answers without a login; the torrent list needs one when
-	// TorrServer runs with --httpauth.
-	if _, err := client.ListTorrents(ctx); errors.Is(err, torrserver.ErrUnauthorized) {
-		if user == "" {
-			status(failed("TorrServer %s at %s asks for a username and password: enter the ones set in its accs.db.", echo.Version, address))
-		} else {
-			status(failed("TorrServer %s at %s refused the username or password.", echo.Version, address))
-		}
-		return
-	}
-	if err := s.saveSources(func(st *config.State) {
-		st.Engine = config.EngineTorrServer
-		st.TorrServer.Mode, st.TorrServer.URL = config.EngineExternal, address
-		st.TorrServer.User, st.TorrServer.Password = user, password
-	}); err != nil {
-		slog.Error("save torrserver failed", "error", err)
-		status(failed(saveFailed))
-		return
-	}
-	if err := s.torrServer.SetEndpoint(address, user, password); err != nil {
-		status(failed("%v", err))
-		return
-	}
-	s.stopTorrServer()
-	s.stopSeedpipe()
-	s.useEngine(config.EngineTorrServer)
-	status(succeeded("Connected to TorrServer %s.", echo.Version))
-}
-
-// stopTorrServer stops the managed TorrServer, as when another TorrServer or
-// another engine is chosen.
-func (s *Server) stopTorrServer() {
-	if s.engine != nil {
-		_ = s.engine.Stop()
-	}
-}
-
-// useManagedEngine starts the managed engine (if needed), points the app at
-// it and saves the choice.
-func (s *Server) useManagedEngine(ctx context.Context) views.SourceStatus {
-	if s.engine == nil {
-		return failed("The TorrServer program was not found. Run `make torrserver`, put a torrserver program next to moviestracker, or set MT_TORRSERVER_BIN.")
-	}
-	if state := s.engine.Status().State; state != engine.Running && state != engine.Restarting {
-		ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-		defer cancel()
-		if err := s.engine.Start(ctx); err != nil {
-			slog.Warn("managed engine did not start", "error", err)
-			return failed("TorrServer did not start: %v", err)
-		}
-	}
-	url, user, password := s.engine.Endpoint()
-	if err := s.torrServer.SetEndpoint(url, user, password); err != nil {
-		return failed("%v", err)
-	}
-	if err := s.saveSources(func(st *config.State) {
-		st.Engine = config.EngineTorrServer
-		st.TorrServer.Mode = config.EngineManaged
-	}); err != nil {
-		slog.Error("save engine mode failed", "error", err)
-		return failed(saveFailed)
-	}
-	s.stopSeedpipe()
-	s.useEngine(config.EngineTorrServer)
-	return succeeded("Moviestracker is running TorrServer %s.", s.engine.Status().Version)
-}
-
-// handleRestartEngine restarts the managed engine.
-func (s *Server) handleRestartEngine(w http.ResponseWriter, r *http.Request) {
-	if s.adminAPI(w, r) == nil {
-		return
-	}
-	if s.engine == nil || s.engineMode() != config.EngineManaged {
-		http.Error(w, "No managed TorrServer to restart.", http.StatusNotFound)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-	defer cancel()
-	st := succeeded("TorrServer restarted.")
-	if err := s.engine.Restart(ctx); err != nil {
-		slog.Warn("engine restart failed", "error", err)
-		st = failed("TorrServer did not restart: %v", err)
-	} else {
-		url, user, password := s.engine.Endpoint()
-		_ = s.torrServer.SetEndpoint(url, user, password)
-	}
-	patchSource(w, r, views.EngineSource(s.sourcesView(), st), nil)
 }

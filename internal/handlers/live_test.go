@@ -81,20 +81,6 @@ func TestTheDownloadCardAsksTheEngineNothingOfItsOwn(t *testing.T) {
 	}
 }
 
-func TestThePlayerStreamKeepsTheGStreamerPipelineAliveItself(t *testing.T) {
-	engine := newFakeEngine(t, true)
-	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), fastLive)
-
-	body := openStreams(t, l, l.admin(t), 400*time.Millisecond,
-		"/api/torrents/player-stats?stream=true&gst=1&hash="+duneHash+"&index=1&audio=0")[0]
-	if !strings.Contains(body, `id="torr-player-stats"`) {
-		t.Errorf("player stream shows no stats:\n%s", body)
-	}
-	if beats := len(engine.asked("/gst/" + duneHash + "/heartbeat")); beats < 3 {
-		t.Errorf("%d GStreamer heartbeats in ~10 intervals, want the server to send them", beats)
-	}
-}
-
 func TestClosingThePlayerEndsItsStream(t *testing.T) {
 	engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe())
 	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL), fastLive)

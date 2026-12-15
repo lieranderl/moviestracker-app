@@ -32,7 +32,7 @@ func (s *Server) seedpipeMode() string {
 
 // seedpipeManaged reports whether Moviestracker runs the seedpipe in use.
 func (s *Server) seedpipeManaged() bool {
-	return !s.usingTorrServer() && s.spLauncher != nil && s.seedpipeMode() == config.EngineManaged
+	return s.spLauncher != nil && s.seedpipeMode() == config.EngineManaged
 }
 
 // seedpipeView describes seedpipe for Sources without its token.
@@ -53,16 +53,7 @@ func (s *Server) seedpipeView() views.SeedpipeView {
 	return v
 }
 
-// seedpipeEnv names the environment variable that fixes seedpipe's
-// settings, or "".
-func (s *Server) seedpipeEnv() string {
-	if s.env.Engine == config.EngineTorrServer {
-		return "MT_ENGINE"
-	}
-	return s.seedpipeView().Env
-}
-
-// handleSaveSeedpipe makes seedpipe the engine: the one Moviestracker runs,
+// handleSaveSeedpipe sets where seedpipe runs: the one Moviestracker runs,
 // or one at an address, checked before it is saved.
 func (s *Server) handleSaveSeedpipe(w http.ResponseWriter, r *http.Request) {
 	var sig struct {
@@ -70,7 +61,7 @@ func (s *Server) handleSaveSeedpipe(w http.ResponseWriter, r *http.Request) {
 		URL   string `json:"seedpipeUrl"`
 		Token string `json:"seedpipeToken"`
 	}
-	if !s.sourceAction(w, r, s.seedpipeEnv(), &sig) {
+	if !s.sourceAction(w, r, s.seedpipeView().Env, &sig) {
 		return
 	}
 	status := func(st views.SourceStatus) {
@@ -111,7 +102,6 @@ func (s *Server) handleSaveSeedpipe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.saveSources(func(st *config.State) {
-		st.Engine = config.EngineSeedpipe
 		st.Seedpipe = config.Seedpipe{Mode: config.EngineExternal, URL: address, Token: token}
 	}); err != nil {
 		slog.Error("save seedpipe failed", "error", err)
@@ -123,13 +113,11 @@ func (s *Server) handleSaveSeedpipe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.stopSeedpipe()
-	s.stopTorrServer()
-	s.useEngine(config.EngineSeedpipe)
 	status(succeeded("Connected to seedpipe %s.", info.Version))
 }
 
-// useManagedSeedpipe starts the managed seedpipe (if needed), stops
-// TorrServer, makes seedpipe the engine and saves the choice.
+// useManagedSeedpipe starts the managed seedpipe (if needed), points the
+// app at it and saves the choice.
 func (s *Server) useManagedSeedpipe(ctx context.Context) views.SourceStatus {
 	if s.spLauncher == nil {
 		return failed("The seedpipe program was not found. Run `make seedpipe`, put a seedpipe program next to moviestracker, or set MT_SEEDPIPE_BIN.")
@@ -146,18 +134,15 @@ func (s *Server) useManagedSeedpipe(ctx context.Context) views.SourceStatus {
 		return failed("%v", err)
 	}
 	if err := s.saveSources(func(st *config.State) {
-		st.Engine = config.EngineSeedpipe
 		st.Seedpipe.Mode = config.EngineManaged
 	}); err != nil {
 		slog.Error("save seedpipe mode failed", "error", err)
 		return failed(saveFailed)
 	}
-	s.stopTorrServer()
-	s.useEngine(config.EngineSeedpipe)
 	return succeeded("Moviestracker is running seedpipe %s.", s.spLauncher.Status().Version)
 }
 
-// stopSeedpipe stops the managed seedpipe, as when another engine is chosen.
+// stopSeedpipe stops the managed seedpipe, as when an external one is chosen.
 func (s *Server) stopSeedpipe() {
 	if s.spLauncher != nil {
 		_ = s.spLauncher.Stop()

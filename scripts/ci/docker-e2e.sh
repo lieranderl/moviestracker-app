@@ -3,10 +3,11 @@
 # shellcheck disable=SC2016
 
 # Builds the image and runs it with compose.yaml as a Linux server or NAS
-# would, then checks it end to end: health, the bundled TorrServer on
-# loopback with working GStreamer, non-root processes, only port 8095
-# published, first-run setup with the code from the log, persistence across a
-# restart, graceful shutdown, an external TorrServer, and the licences.
+# would, then checks it end to end: health, the bundled seedpipe on loopback
+# and no TorrServer running, working GStreamer, non-root processes, only port
+# 8095 published, first-run setup with the code from the log, persistence
+# across a restart, graceful shutdown, TorrServer's old variables ignored,
+# and the licences.
 #
 #   scripts/ci/docker-e2e.sh           (make docker-smoke)
 #
@@ -52,21 +53,26 @@ wait_healthy() {
   fail "the container did not become healthy (health: $(health))"
 }
 location() { curl -sS -o /dev/null -w '%{redirect_url}' "$base$1"; }
-# engine_get asks the bundled TorrServer, which only the container reaches,
-# with curl's own image from quay.io: Docker Hub's anonymous pull limit, which
-# GitHub's runners exhaust, does not apply there.
-engine_get() {
-  local password port
-  password="$(in_container cat /data/engine/accs.db | sed -E 's/.*"moviestracker":"([0-9a-f]+)".*/\1/')"
-  port="$(engine_port "$project")"
-  docker run --rm --network "container:$project" quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777 -fsS -u "moviestracker:$password" "http://127.0.0.1:$port$1"
-}
 # commands lists the command lines of the processes in container $1.
 commands() {
   docker exec "$1" bash -c 'for p in /proc/[0-9]*; do tr "\0" " " <"$p/cmdline" 2>/dev/null; echo; done'
 }
-# engine_port is the API port of the bundled TorrServer in container $1.
-engine_port() { commands "$1" | sed -n 's|^/usr/local/bin/torrserver .*--port \([0-9]*\).*|\1|p' | sed -n 1p; }
+# seedpipe_port is the API port of the seedpipe Moviestracker runs in
+# container $1, once it runs.
+seedpipe_port() { commands "$1" | sed -n 's|^/usr/local/bin/seedpipe serve --listen 127\.0\.0\.1:\([0-9]*\).*|\1|p' | sed -n 1p; }
+wait_seedpipe() {
+  for _ in $(seq 1 60); do
+    [ -n "$(seedpipe_port "$1")" ] && return 0
+    sleep 1
+  done
+  fail "seedpipe is not running in $1"
+}
+# no_torrserver fails when a TorrServer runs in container $1.
+no_torrserver() {
+  if commands "$1" | grep '^/usr/local/bin/torrserver' >/dev/null; then
+    fail "TorrServer runs in $1, but seedpipe is the only torrent engine"
+  fi
+}
 
 step "Build the image (the shared TMDB and JacRed keys as build secrets)"
 if [ -z "${IMAGE:-}" ]; then
@@ -105,22 +111,19 @@ wait_healthy
 published="$(docker port "$project" | sed 's/ ->.*//' | sort -u | tr '\n' ' ')"
 [ "$published" = "8095/tcp " ] || fail "published ports: $published (want 8095/tcp only)"
 
-step "Moviestracker runs the bundled TorrServer on loopback, all as uid 1000"
-port="$(engine_port "$project")"
-[ -n "$port" ] || fail "TorrServer is not running"
+step "Moviestracker runs the bundled seedpipe on loopback and no TorrServer, all as uid 1000"
+wait_seedpipe "$project"
+no_torrserver "$project"
+port="$(seedpipe_port "$project")"
 # /proc/net/tcp: local address:port in hex, state 0A is LISTEN.
 hexport="$(printf '%04X' "$port")"
 listen="$(in_container cat /proc/net/tcp /proc/net/tcp6 | awk -v p=":$hexport" '$4 == "0A" && $2 ~ p"$" {print $2}')"
-[ "$listen" = "0100007F:$hexport" ] || fail "TorrServer's API listens on ${listen:-nothing}, not only 127.0.0.1"
+[ "$listen" = "0100007F:$hexport" ] || fail "seedpipe's API listens on ${listen:-nothing}, not only 127.0.0.1"
 uids="$(in_container bash -c 'for p in /proc/[0-9]*; do awk "/^Uid:/{print \$2}" "$p/status"; done' | sort -u | tr '\n' ' ')"
 [ "$uids" = "1000 " ] || fail "processes run as uid(s) $uids, not only 1000"
 in_container bash -c 'tr "\0" " " </proc/1/cmdline' | grep '^/usr/bin/tini' >/dev/null || fail "PID 1 is not tini"
 
-step "TorrServer's GStreamer works, and converts MKV with AC3 for the browser"
-echo_json="$(engine_get /gst/echo)"
-echo "$echo_json"
-echo "$echo_json" | grep '"gstreamer":{"found":true,"available":true,"works":true' >/dev/null || fail "TorrServer has no working GStreamer"
-echo "$echo_json" | grep '"gst_discoverer":{"found":true,"available":true,"works":true' >/dev/null || fail "gst-discoverer does not work"
+step "The image's GStreamer converts MKV with AC3 for the browser"
 in_container bash -c '
   set -e
   gst-launch-1.0 -q videotestsrc num-buffers=60 ! video/x-raw,width=320,height=240,framerate=30/1 ! x264enc tune=zerolatency ! h264parse ! \
@@ -139,7 +142,6 @@ password="$(openssl rand -hex 16)"
 curl -fsS -X POST "$base/api/setup" -H 'Content-Type: application/json' -H 'Datastar-Request: true' \
   --data "{\"accepted\":true,\"username\":\"e2e\",\"password\":\"$password\",\"setupCode\":\"$code\"}" >/dev/null
 [ "$(location /setup)" = "$base/login" ] || fail "setup did not create the administrator"
-engine_password="$(in_container cat /data/engine/accs.db)"
 
 step "Other apps is gone: nothing listens on 8090 or 8091, and its page is not found"
 jar="$work/cookies"
@@ -161,29 +163,32 @@ took=$(( $(date +%s) - started ))
 [ "$(docker inspect -f '{{.State.ExitCode}}' "$project")" = 0 ] || fail "exit code $(docker inspect -f '{{.State.ExitCode}}' "$project")"
 docker logs "$project" 2>&1 | grep "server stopped cleanly" >/dev/null || fail "the server did not stop cleanly"
 
-step "Accounts, settings and TorrServer's state persist in the volume"
+step "Accounts, settings and seedpipe's state persist in the volume"
 "${compose[@]}" up -d
 wait_healthy
 [ "$(location /setup)" = "$base/login" ] || fail "the restart lost the administrator"
-[ "$(in_container cat /data/engine/accs.db)" = "$engine_password" ] || fail "TorrServer's credentials changed"
-in_container test -s /data/engine/config.db || fail "TorrServer's database is not in the volume"
+in_container test -s /data/seedpipe/config.json || fail "seedpipe's settings are not in the volume"
+wait_seedpipe "$project"
+no_torrserver "$project"
 "${compose[@]}" down
 "${compose[@]}" up -d
 wait_healthy
 [ "$(location /setup)" = "$base/login" ] || fail "down and up again lost the administrator"
 "${compose[@]}" down --volumes
 
-step "An external TorrServer replaces the bundled one"
-docker run -d --name "$project-external" -e TORRSERVER_URL=http://192.0.2.1:8090 "$image" >/dev/null
+step "TorrServer's variables are ignored with a warning, and seedpipe runs"
+docker run -d --name "$project-external" -e TORRSERVER_URL=http://192.0.2.1:8090 -e MT_ENGINE=torrserver "$image" >/dev/null
 for _ in $(seq 1 60); do
   docker logs "$project-external" 2>&1 | grep "Moviestracker running" >/dev/null && break
   sleep 1
 done
-if ! docker logs "$project-external" 2>&1 | grep 'torrserver=http://192.0.2.1:8090' >/dev/null; then
+if ! docker logs "$project-external" 2>&1 | grep 'environment variables are ignored: MT_ENGINE, TORRSERVER_URL' >/dev/null ||
+  ! docker logs "$project-external" 2>&1 | grep 'torrents were not brought over' >/dev/null; then
   docker logs --tail 40 "$project-external" >&2 2>&1 || true
-  fail "TORRSERVER_URL was not used"
+  fail "TorrServer's variables were not named as ignored"
 fi
-[ -z "$(engine_port "$project-external")" ] || fail "the bundled TorrServer runs although TORRSERVER_URL is set"
+wait_seedpipe "$project-external"
+no_torrserver "$project-external"
 docker rm -f "$project-external" >/dev/null
 
 step "A data folder it cannot write is explained"
@@ -192,4 +197,4 @@ if docker run --rm --tmpfs /data:uid=0,mode=0755 "$image" >"$work/denied.log" 2>
 fi
 grep -q "chown -R 1000:1000 /data" "$work/denied.log" || { cat "$work/denied.log"; fail "the error does not say how to fix the folder"; }
 
-printf '\nThe Docker image works: health, TorrServer with GStreamer, setup, persistence, shutdown, licences.\n'
+printf '\nThe Docker image works: health, seedpipe with GStreamer, setup, persistence, shutdown, licences.\n'

@@ -277,16 +277,6 @@ func TestTheAppPlayerIsToldWhyAConversionCannotRun(t *testing.T) {
 	}
 }
 
-func TestConversionsAreOnlyForEnginesThatRunThem(t *testing.T) {
-	server := newTestServer(t)
-	rec := hlsCall(t, server, http.MethodPost, "/api/torrents/hls?hash="+hlsTestHash+"&index=1", `{}`)
-	var answer struct{ Problem string }
-	_ = json.Unmarshal(rec.Body.Bytes(), &answer)
-	if rec.Code != http.StatusConflict || answer.Problem != "unavailable" {
-		t.Errorf("start on TorrServer = %d %s", rec.Code, rec.Body)
-	}
-}
-
 func TestTheSeedpipePlayerOffersTheAudioAndSubtitlesItCanConvert(t *testing.T) {
 	sp, _ := fakeHLSSeedpipe(t)
 	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)

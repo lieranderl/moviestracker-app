@@ -5,12 +5,15 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/lieranderl/moviestracker-app/internal/handlers"
 )
 
 // The app no longer manages a TorrServer certificate: its pages and API
-// answer plain 404, even while TorrServer is still the engine.
+// answer plain 404.
 func TestTheAppHasNoCertificatePagesAnyMore(t *testing.T) {
-	l, _, admin := managedLocal(t)
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, handlers.NewSeedpipeDouble(t).URL))
+	admin := l.admin(t)
 	for _, c := range []struct{ method, path string }{
 		{http.MethodGet, "/settings/https"},
 		{http.MethodPost, "/api/settings/engine/https"},

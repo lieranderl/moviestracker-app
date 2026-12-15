@@ -211,7 +211,7 @@ func TestStreamProxyOnlyForwardsMediaPaths(t *testing.T) {
 		}
 	}
 	before := len(sp.Asked("", "/"))
-	for _, api := range []string{"settings", "torrents", "echo", "shutdown", "streams/x", "gstx/y", "viewed", "api/v1/torrents", "api/v1/settings"} {
+	for _, api := range []string{"settings", "torrents", "echo", "shutdown", "streams/x", "gstx/y", "viewed", "api/v1/torrents", "api/v1/settings", "gst/" + duneHash + "/master.m3u8?index=1"} {
 		if code := get(api); code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404", api, code)
 		}

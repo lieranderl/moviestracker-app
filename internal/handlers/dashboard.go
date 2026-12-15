@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lieranderl/moviestracker-app/internal/engine"
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
 	"github.com/lieranderl/moviestracker-app/internal/live"
@@ -22,45 +21,34 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/stats"
 	playback "github.com/lieranderl/moviestracker-app/internal/streams"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 
 	"github.com/a-h/templ"
 	"github.com/starfederation/datastar-go/datastar"
 )
 
-// slowRefresh is how often the system topic re-reads TorrServer's storage
-// settings and walks the disk cache folder (a walk can be long).
+// slowRefresh is how often the system topic re-reads the engine's cache size.
 const slowRefresh = time.Minute
 
-// systemState is this machine plus what the engine's settings say about storage.
+// systemState is this machine plus the engine's cache size.
 type systemState struct {
 	System stats.System
 	// EngineElsewhere: the engine runs on another machine, so this one
 	// cannot measure it.
 	EngineElsewhere bool
 	DataDir         string
-	CacheSize       int64  // TorrServer's RAM cache, bytes
-	DiskCache       string // the disk cache folder, when disk caching is on
-	SegmentSeconds  int    // GStreamer HLS segment length
+	CacheSize       int64 // the engine's RAM cache, bytes
 	// The last few minutes, oldest first: CPU and memory in %, network in B/s.
 	CPUHist, MemHist, NetDownHist, NetUpHist []float64
 }
 
-// systemFetch samples the machine every call; TorrServer's storage settings
-// and the disk cache's size are refreshed at most every slowRefresh.
+// systemFetch samples the machine every call; the engine's cache size is
+// refreshed at most every slowRefresh.
 func (s *Server) systemFetch() func(context.Context) (any, error) {
 	var (
 		mu        sync.Mutex
 		readAt    time.Time
-		kind      string // the engine these were read from
 		cacheSize int64
-		diskCache string
-		segment   = 6
-		folderAt  time.Time
-		folder    int64
-		portAt    time.Time
-		portPID   int32
 		cpuH      = stats.NewHistory(sparkSamples)
 		memH      = stats.NewHistory(sparkSamples)
 		netDownH  = stats.NewHistory(sparkSamples)
@@ -69,12 +57,10 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 	return func(ctx context.Context) (any, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		now := s.engineKind()
-		if now != kind { // nothing read from the other engine is true any more
-			kind, readAt, cacheSize, diskCache, segment = now, time.Time{}, 0, "", 6
-		}
-		if time.Since(readAt) > slowRefresh && !s.usingTorrServer() {
-			// seedpipe keeps its cache in memory, and topicSeedpipe its figures.
+		if time.Since(readAt) > slowRefresh {
+			// Read in the background: the machine's figures never wait on a
+			// slow or unreachable engine. seedpipe keeps its cache in memory,
+			// and topicSeedpipe its figures.
 			readAt = time.Now()
 			eng := s.torrentEngine()
 			go func() {
@@ -83,70 +69,12 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 				if size, err := eng.CacheSize(ctx); err == nil {
 					mu.Lock()
 					defer mu.Unlock()
-					if kind == now {
-						cacheSize = size
-					}
-				}
-			}()
-		} else if time.Since(readAt) > slowRefresh {
-			// Read in the background: the machine's figures never wait on a
-			// slow or unreachable TorrServer.
-			readAt = time.Now()
-			client := s.torrServer.Client()
-			go func() {
-				ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-				defer cancel()
-				sets, setsErr := client.Settings(ctx)
-				gst, gstErr := client.GSTSettings(ctx)
-				mu.Lock()
-				defer mu.Unlock()
-				if kind != now {
-					return
-				}
-				if setsErr == nil {
-					cacheSize, diskCache = sets.Int64("CacheSize"), ""
-					if sets.Bool("UseDisk") {
-						diskCache = sets.String("TorrentsSavePath")
-					}
-				}
-				if gstErr == nil && gst.BuiltIn {
-					segment = max(gst.Config.Int("SegmentSeconds"), 1)
+					cacheSize = size
 				}
 			}()
 		}
-		watch := stats.Watch{Disks: []string{s.store.Dir()}}
-		elsewhere := false
-		switch port, local := engineLocalPort(s.engineURL()); {
-		case s.managed():
-			if st := s.engine.Status(); st.State == engine.Running {
-				watch.EnginePID = int32(st.PID) // #nosec G115 -- PIDs fit in int32
-			}
-		case !s.usingTorrServer():
-			elsewhere = !local // seedpipe measures itself, wherever it runs
-		case local:
-			// The user's own TorrServer on this machine: find it by its port,
-			// once a minute (the socket table is slow to read).
-			if time.Since(portAt) > slowRefresh {
-				portAt = time.Now()
-				portPID, _ = stats.ListeningPID(ctx, port)
-			}
-			watch.EnginePID = portPID
-		default:
-			elsewhere = true
-		}
-		if diskCache != "" {
-			watch.Disks = append(watch.Disks, diskCache)
-			if time.Since(folderAt) > slowRefresh {
-				watch.Folders = []string{diskCache}
-			}
-		}
-		sys := s.sampler.Sample(ctx, watch)
-		if size, ok := sys.Folders[diskCache]; ok {
-			folder, folderAt = size, time.Now()
-		}
-		if diskCache != "" {
-			sys.Folders = map[string]int64{diskCache: folder}
-		}
+		_, local := engineLocalPort(s.engineURL())
+		sys := s.sampler.Sample(ctx, stats.Watch{Disks: []string{s.store.Dir()}})
 		if sys.CPU.Cores > 0 {
 			cpuH.Add(sys.CPU.Percent)
 		}
@@ -158,7 +86,8 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 			netUpH.Add(sys.Net.Up)
 		}
 		return systemState{
-			System: sys, EngineElsewhere: elsewhere, DataDir: s.store.Dir(), CacheSize: cacheSize, DiskCache: diskCache, SegmentSeconds: segment,
+			// seedpipe measures itself, wherever it runs.
+			System: sys, EngineElsewhere: !local, DataDir: s.store.Dir(), CacheSize: cacheSize,
 			CPUHist: cpuH.Values(), MemHist: memH.Values(), NetDownHist: netDownH.Values(), NetUpHist: netUpH.Values(),
 		}, nil
 	}
@@ -319,13 +248,7 @@ func (s *Server) dashStreams(ctx context.Context, plays []playback.Session, list
 			row.Kind = "HLS"
 			row.Position = i18n.T(ctx, "starting")
 			if p.Segment >= 0 {
-				row.Position = formatDuration(p.Position(time.Duration(sys.SegmentSeconds) * time.Second))
-				if !s.usingTorrServer() {
-					row.Position = formatDuration(p.At) // its segments differ in length
-				}
-			}
-			if out, ok := s.hlsOutputs.load(hlsOutputKey{p.Hash, p.File, p.Audio}); ok {
-				row.Output = strings.TrimSpace(fmt.Sprintf("%s %s", codecName(out.VideoCodec), resolution(out.Width, out.Height)))
+				row.Position = formatDuration(p.At) // its segments differ in length
 			}
 		} else {
 			row.Kind = i18n.T(ctx, "Direct")
@@ -380,24 +303,18 @@ func (s *Server) dashSwarm(ctx context.Context, t torrentsState, plays []playbac
 		Downloaded: size(totals.Downloaded), Uploaded: size(totals.Uploaded),
 		DownSpark: t.Down, UpSpark: t.Up,
 	}
-	fromSeedpipe := !s.usingTorrServer()
-	if fromSeedpipe {
-		seedpipeTotals(ctx, &v, sp)
-	}
+	seedpipeTotals(ctx, &v, sp)
 	active := slices.DeleteFunc(slices.Clone(t.List), func(tr torrents.Torrent) bool { return !stats.Connected(tr) })
 	slices.SortStableFunc(active, func(a, b torrents.Torrent) int { return cmp.Compare(b.DownloadRate, a.DownloadRate) })
 	for _, tr := range active {
 		row := views.DashTorrent{
 			Title: tr.DisplayName(), Status: i18n.T(ctx, tr.StatusLabel()), StatusClass: tr.StatusBadgeClass(),
 			Size: size(tr.Size), Down: speed(tr.DownloadRate), Up: speed(tr.UploadRate),
-			Peers:      i18n.Tf(ctx, "%d of %d · %d seeders", tr.ActivePeers, tr.TotalPeers, tr.Seeders),
-			Downloaded: size(tr.Downloaded), Uploaded: size(tr.Uploaded),
 			Buffer: tr.BufferPercent(cacheSize),
 		}
-		if fromSeedpipe { // it lists connected peers only, and no totals
-			row.Peers = i18n.N(ctx, tr.ActivePeers, "%d peer", "%d peers") + " · " + i18n.N(ctx, tr.Seeders, "%d seeder", "%d seeders")
-			row.Downloaded, row.Uploaded = "", ""
-		}
+		// seedpipe lists connected peers only, and no totals.
+		row.Peers = i18n.N(ctx, tr.ActivePeers, "%d peer", "%d peers") + " · " + i18n.N(ctx, tr.Seeders, "%d seeder", "%d seeders")
+		row.Downloaded, row.Uploaded = "", ""
 		for _, p := range plays {
 			if p.Hash != strings.ToLower(tr.Hash) {
 				continue
@@ -438,7 +355,7 @@ func (s *Server) dashPeople(ctx context.Context, now time.Time) []views.DashPers
 const problemRows = 6
 
 // dashProblems lists recent warnings and errors, and what needs attention
-// now: the managed engine's restarts and seedpipe's state.
+// now: seedpipe's state.
 func (s *Server) dashProblems(ctx context.Context, sp seedpipeState) ([]views.DashProblem, []string) {
 	var rows []views.DashProblem
 	if s.events != nil {
@@ -449,21 +366,10 @@ func (s *Server) dashProblems(ctx context.Context, sp seedpipeState) ([]views.Da
 			rows = append(rows, views.DashProblem{Time: e.Time.Format("15:04"), Message: e.Message, Detail: e.Detail, Error: e.Level >= slog.LevelError})
 		}
 	}
-	var notes []string
-	if s.managed() {
-		st := s.engine.Status()
-		switch {
-		case st.State != engine.Running && st.LastError != "":
-			notes = append(notes, i18n.Tf(ctx, "TorrServer is not running: %s", st.LastError))
-		case st.Restarts > 0:
-			notes = append(notes, i18n.N(ctx, st.Restarts, "TorrServer restarted %d time since Moviestracker started.", "TorrServer restarted %d times since Moviestracker started."))
-		}
-	}
-	notes = append(notes, s.seedpipeNotes(ctx, sp)...)
-	return rows, notes
+	return rows, s.seedpipeNotes(ctx, sp)
 }
 
-// engineLocalPort is the port of a TorrServer address on this machine.
+// engineLocalPort is the port of an engine address on this machine.
 func engineLocalPort(address string) (int, bool) {
 	u, err := url.Parse(address)
 	if err != nil {
@@ -501,31 +407,22 @@ func dashMachine(ctx context.Context, sys systemState) views.DashSystem {
 	if n := sys.System.Net; n.Measured {
 		v.NetDown, v.NetUp = speed(n.Down), speed(n.Up)
 	}
-	dirs := []struct{ label, dir string }{{i18n.T(ctx, "Disk with the data folder"), sys.DataDir}}
-	if sys.DiskCache != "" {
-		dirs = append(dirs, struct{ label, dir string }{i18n.T(ctx, "Disk with the disk cache"), sys.DiskCache})
-	}
-	for _, d := range dirs {
-		if disk, ok := sys.System.Disks[d.dir]; ok && disk.Total > 0 {
-			v.Disks = append(v.Disks, views.DashDisk{
-				Label: d.label, Free: size(disk.Free), Total: size(disk.Total),
-				UsedPct: int(100 - disk.Free*100/disk.Total),
-			})
-		}
+	if disk, ok := sys.System.Disks[sys.DataDir]; ok && disk.Total > 0 {
+		v.Disks = append(v.Disks, views.DashDisk{
+			Label: i18n.T(ctx, "Disk with the data folder"), Free: size(disk.Free), Total: size(disk.Total),
+			UsedPct: int(100 - disk.Free*100/disk.Total),
+		})
 	}
 	return v
 }
 
-// dashApp is the app card: Moviestracker, the engine and its GStreamer, what
+// dashApp is the app card: Moviestracker, seedpipe and its GStreamer, what
 // they use together, and the engine's cache.
 func (s *Server) dashApp(ctx context.Context, sys systemState, echoSnap live.Snapshot, plays []playback.Session, sp seedpipeState) views.DashApp {
 	proc := func(p stats.Process) (string, string) {
 		return size(p.RSS), fmt.Sprintf("%.0f%%", p.CPU)
 	}
-	v := views.DashApp{RAMCache: size(sys.CacheSize), DiskCache: sys.DiskCache}
-	if sys.DiskCache != "" {
-		v.DiskCacheUsed = size(sys.System.Folders[sys.DiskCache])
-	}
+	v := views.DashApp{RAMCache: size(sys.CacheSize)}
 	if g := sys.System.Go; g.Version != "" {
 		v.Go, v.Goroutines, v.Heap = g.Version, fmt.Sprint(g.Goroutines), size(g.HeapInUse)
 		v.GC = i18n.Tf(ctx, "%d · last %s", g.GCs, g.LastPause.Round(time.Microsecond))
@@ -533,70 +430,11 @@ func (s *Server) dashApp(ctx context.Context, sys systemState, echoSnap live.Sna
 		v.LiveStreams = fmt.Sprint(s.live.Subscribers())
 		v.Patches = fmt.Sprintf("%d · %d", sent, skipped)
 	}
-	together := sys.System.Self
-	if e := sys.System.Engine; e != nil {
-		together.RSS += e.RSS
-		together.CPU += e.CPU
-		v.Memory, v.CPU = proc(together)
-	}
-
 	self := views.DashProc{Name: "Moviestracker", Detail: s.version + " · " + i18n.Tf(ctx, "up %s", humanDuration(ctx, time.Since(s.startedAt))), Known: true, Online: true}
 	self.Memory, self.CPU = proc(sys.System.Self)
-
 	info, _ := echoSnap.Value.(torrents.Info)
-	if !s.usingTorrServer() {
-		v.Procs = []views.DashProc{self}
-		s.seedpipeApp(ctx, &v, sys, info, echoSnap, plays, sp)
-		return v
-	}
-	echo := torrserver.EchoOf(info)
-	known := echoSnap.Version > 0
-	engineRow := views.DashProc{Name: "TorrServer", Known: known, Online: echoSnap.Err == nil && echo.Version != ""}
-	switch {
-	case !known:
-		engineRow.Detail = i18n.T(ctx, "checking…")
-	case engineRow.Online:
-		engineRow.Detail = echo.Version + " · " + s.engineOwner(ctx)
-	default:
-		engineRow.Detail = i18n.T(ctx, "not answering")
-	}
-	if sys.System.Engine != nil {
-		engineRow.Memory, engineRow.CPU = proc(*sys.System.Engine)
-	} else if sys.EngineElsewhere {
-		engineRow.Note = i18n.T(ctx, "runs on another machine: not measured here")
-	}
-
-	gst := views.DashProc{Name: "GStreamer", Nested: true, Known: known && engineRow.Online, Online: echo.GSTAvailable}
-	switch {
-	case !gst.Known:
-	case echo.GSTAvailable:
-		streams, outputs := 0, []string{}
-		for _, p := range plays {
-			if p.Kind != playback.HLS {
-				continue
-			}
-			streams++
-			if out, ok := s.hlsOutputs.load(hlsOutputKey{p.Hash, p.File, p.Audio}); ok {
-				if o := strings.TrimSpace(codecName(out.VideoCodec) + " " + resolution(out.Width, out.Height)); o != "" && !slices.Contains(outputs, o) {
-					outputs = append(outputs, o)
-				}
-			}
-		}
-		detail := []string{echo.GSTVersion, i18n.T(ctx, "idle")}
-		if streams > 0 {
-			detail[1] = i18n.N(ctx, streams, "%d HLS stream", "%d HLS streams")
-		}
-		detail = append(detail, outputs...)
-		if echo.HDRTonemap {
-			detail = append(detail, i18n.T(ctx, "HDR tone mapping"))
-		}
-		gst.Detail = strings.Join(detail, " · ")
-		gst.Note = i18n.T(ctx, "part of TorrServer: its CPU and memory are counted there")
-	default:
-		gst.Detail = i18n.T(ctx, "not installed")
-		gst.Note = i18n.T(ctx, "MKV files play in VLC, on TVs and in other players, not in the browser")
-	}
-	v.Procs = []views.DashProc{self, engineRow, gst}
+	v.Procs = []views.DashProc{self}
+	s.seedpipeApp(ctx, &v, sys, info, echoSnap, plays, sp)
 	return v
 }
 
@@ -698,26 +536,4 @@ func formatDuration(d time.Duration) string {
 		return fmt.Sprintf("%d:%02d:%02d", h, m, sec)
 	}
 	return fmt.Sprintf("%d:%02d", m, sec)
-}
-
-// codecName names an RFC 6381 video codec string (hvc1.2.4…, avc1.64…).
-func codecName(codec string) string {
-	switch {
-	case strings.HasPrefix(codec, "hvc1"), strings.HasPrefix(codec, "hev1"):
-		return "HEVC"
-	case strings.HasPrefix(codec, "avc"):
-		return "H.264"
-	case strings.HasPrefix(codec, "av01"):
-		return "AV1"
-	case strings.HasPrefix(codec, "vp09"):
-		return "VP9"
-	}
-	return codec
-}
-
-func resolution(w, h int) string {
-	if w == 0 || h == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%d×%d", w, h)
 }

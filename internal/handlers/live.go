@@ -2,25 +2,21 @@ package handlers
 
 import (
 	"context"
-	playback "github.com/lieranderl/moviestracker-app/internal/streams"
 	"net/http"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/live"
 	"github.com/lieranderl/moviestracker-app/internal/sources"
 	"github.com/lieranderl/moviestracker-app/internal/stats"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 
 	"github.com/a-h/templ"
 	"github.com/starfederation/datastar-go/datastar"
 )
 
-// Live topics. A player topic is "player:<hash>", or "player:<hash>:gst"
-// when the player plays GStreamer HLS and its pipeline must be kept alive.
+// Live topics. A player topic is "player:<hash>".
 const (
 	topicEngine   = "engine"
 	topicTorrents = "torrents"
@@ -47,17 +43,10 @@ type playerState struct {
 }
 
 // playerTopic names the live topic of a torrent being played.
-func playerTopic(hash string, gst bool) string {
-	topic := playerPrefix + hash
-	if gst {
-		topic += ":gst"
-	}
-	return topic
-}
+func playerTopic(hash string) string { return playerPrefix + hash }
 
-// liveTopic resolves live topics to their pollers. Each reads the engine in
-// use at the time of the poll, so switching engines needs no restart. The
-// engine topic holds torrents.Info.
+// liveTopic resolves live topics to their pollers. The engine topic holds
+// torrents.Info.
 func (s *Server) liveTopic(every LivePolling) live.Source {
 	return func(topic string) (live.Poller, bool) {
 		switch topic {
@@ -101,15 +90,12 @@ func (s *Server) liveTopic(every LivePolling) live.Source {
 		if !ok {
 			return live.Poller{}, false
 		}
-		hash, gst := strings.CutSuffix(rest, ":gst")
+		hash := rest
 		if !isHexHash(hash) {
 			return live.Poller{}, false
 		}
 		return live.Poller{Interval: every.Player, Fetch: func(ctx context.Context) (any, error) {
 			engine := s.torrentEngine()
-			if client, ok := s.torrServerClient(); ok && gst {
-				_ = client.Heartbeat(ctx, hash) // keeps TorrServer's pipeline for this stream alive
-			}
 			stats, err := engine.Torrent(ctx, hash)
 			if err != nil {
 				return nil, err
@@ -127,12 +113,8 @@ func liveValue[T any](sub *live.Subscription, topic string) T {
 	return v
 }
 
-// probeRetry is how long the player stream waits before asking TorrServer
-// again for media info it could not give yet (the file is still buffering).
-const probeRetry = 5 * time.Second
-
-// streamPlayerStats keeps the player's stats row, and with gst=1 its media
-// info, current until the player closes.
+// streamPlayerStats keeps the player's stats row current until the player
+// closes.
 func (s *Server) streamPlayerStats(w http.ResponseWriter, r *http.Request, hash string) {
 	if !isHexHash(hash) {
 		http.Error(w, "Bad Request", http.StatusBadRequest)
@@ -144,26 +126,14 @@ func (s *Server) streamPlayerStats(w http.ResponseWriter, r *http.Request, hash 
 		return
 	}
 	defer s.releaseSSE()
-	q := r.URL.Query()
-	gst := q.Get("gst") == "1"
-	index, audio, ok := playback.HLSTrack(q)
-	if !ok {
-		http.Error(w, "Bad Request", http.StatusBadRequest)
-		return
-	}
-
 	sse := datastar.NewSSE(w, r)
 	ctx, cancel := s.streamContext(r)
 	defer cancel()
-	topic := playerTopic(hash, gst)
+	topic := playerTopic(hash)
 	sub := s.live.Subscribe(topic)
 	defer sub.Close()
 
-	var (
-		lastStats, lastInfo string
-		probe               *torrserver.ProbeResult
-		probedAt            time.Time
-	)
+	var lastStats string
 	for {
 		select {
 		case <-ctx.Done():
@@ -173,23 +143,6 @@ func (s *Server) streamPlayerStats(w http.ResponseWriter, r *http.Request, hash 
 		state := liveValue[playerState](sub, topic)
 		if err := patchIfChanged(ctx, sse, views.TorrPlayerStats(state.Stats, state.CacheSize), &lastStats); err != nil {
 			logSSEError(r, "patch player stats", err)
-			return
-		}
-		if !gst {
-			continue
-		}
-		if probe == nil && time.Since(probedAt) > probeRetry {
-			probedAt = time.Now()
-			probeCtx, probeCancel := context.WithTimeout(ctx, 10*time.Second)
-			probe, _ = s.probe(probeCtx, hash, index)
-			probeCancel()
-		}
-		var output *torrserver.HLSOutput
-		if out, ok := s.hlsOutputs.load(hlsOutputKey{hash, index, audio}); ok {
-			output = &out
-		}
-		if err := patchIfChanged(ctx, sse, views.TorrMediaInfo(probe, audio, output), &lastInfo); err != nil {
-			logSSEError(r, "patch media info", err)
 			return
 		}
 	}

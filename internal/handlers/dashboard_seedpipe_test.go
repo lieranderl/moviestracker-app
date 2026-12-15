@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lieranderl/moviestracker-app/internal/config"
 	playback "github.com/lieranderl/moviestracker-app/internal/streams"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
@@ -183,42 +182,6 @@ func TestASeedpipeWithoutAPeerPortOnPurposeIsNoTrouble(t *testing.T) {
 	wantTexts(t, "app", cards["app"], "closed")
 	if strings.Contains(cards["problems"], "peer port") {
 		t.Errorf("a port closed on purpose is reported:\n%s", cards["problems"])
-	}
-}
-
-func TestChoosingSeedpipeClearsTorrServersFiguresAtOnce(t *testing.T) {
-	f := newSettingsSeedpipe(nil)
-	f.metrics = dashMetrics
-	server := f.server(t, quickPolls)
-	diskCache := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/settings" {
-			_, _ = w.Write([]byte(`{"UseDisk":true,"TorrentsSavePath":"/srv/torrents"}`))
-			return
-		}
-		_, _ = w.Write([]byte("{}"))
-	}))
-	t.Cleanup(diskCache.Close)
-	if err := server.torrServer.SetURL(diskCache.URL); err != nil {
-		t.Fatal(err)
-	}
-	fetch := server.systemFetch()
-	read := func() systemState {
-		state, err := fetch(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return state.(systemState)
-	}
-	server.useEngine(config.EngineTorrServer)
-	for end := time.Now().Add(5 * time.Second); read().DiskCache == ""; {
-		if time.Now().After(end) {
-			t.Fatal("TorrServer's disk cache was never read")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	server.useEngine(config.EngineSeedpipe)
-	if state := read(); state.DiskCache != "" {
-		t.Errorf("the dashboard still shows TorrServer's disk cache: %+v", state)
 	}
 }
 

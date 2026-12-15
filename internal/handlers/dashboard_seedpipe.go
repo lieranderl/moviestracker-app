@@ -31,7 +31,7 @@ type seedpipeState struct {
 // seedpipeMetricsTimeout bounds a poll of seedpipe's figures.
 const seedpipeMetricsTimeout = 5 * time.Second
 
-// seedpipeFetch reads seedpipe's figures while it is the engine.
+// seedpipeFetch reads seedpipe's figures.
 func (s *Server) seedpipeFetch() func(context.Context) (any, error) {
 	var (
 		mu   sync.Mutex
@@ -40,9 +40,6 @@ func (s *Server) seedpipeFetch() func(context.Context) (any, error) {
 		at   time.Time
 	)
 	return func(ctx context.Context) (any, error) {
-		if s.usingTorrServer() {
-			return seedpipeState{}, nil
-		}
 		ctx, cancel := context.WithTimeout(ctx, seedpipeMetricsTimeout)
 		defer cancel()
 		address, _ := s.spEngine.Endpoint()

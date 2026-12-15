@@ -18,43 +18,6 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/streams"
 )
 
-// playingEngine is a TorrServer with Dune downloading, whose /stream answers
-// hold until the test lets them go.
-func playingEngine(t *testing.T) (*httptest.Server, chan struct{}) {
-	t.Helper()
-	release := make(chan struct{})
-	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/echo":
-			_, _ = w.Write([]byte("MatriX.145"))
-		case r.URL.Path == "/torrents":
-			_, _ = w.Write([]byte(`[{"hash":"` + duneHash + `","title":"Dune","stat":3,"download_speed":5242880,"upload_speed":1048576,` +
-				`"connected_seeders":7,"active_peers":21,"total_peers":40,"torrent_size":10000000000,"loaded_size":1048576,"bytes_read_data":1073741824,"bytes_written_data":104857600,` +
-				`"file_stats":[{"id":1,"path":"Dune (2021)/Dune.2021.mkv","length":10000000000}]},` +
-				`{"hash":"` + strings.Repeat("b", 40) + `","title":"Heat","stat":5}]`))
-		case r.URL.Path == "/stream" || strings.HasPrefix(r.URL.Path, "/stream/"):
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("video"))
-			w.(http.Flusher).Flush()
-			select {
-			case <-release:
-			case <-r.Context().Done():
-			}
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(func() {
-		select {
-		case <-release:
-		default:
-			close(release)
-		}
-		engine.Close()
-	})
-	return engine, release
-}
-
 // playingSeedpipe is a seedpipe with Dune downloading, whose streams hold
 // until the test lets them go.
 func playingSeedpipe(t *testing.T) (*handlers.SeedpipeDouble, chan struct{}) {
@@ -204,9 +167,9 @@ func TestTheDashboardShowsWhatIsPlayingAndWhereFrom(t *testing.T) {
 }
 
 func TestTheDashboardShowsWhoPlaysOnWhichDeviceAndEachActiveTorrent(t *testing.T) {
-	engine, _ := playingEngine(t)
+	engine, _ := playingSeedpipe(t)
 	plays := streams.New(time.Minute)
-	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), fastLive, func(c *handlers.Config) { c.Plays = plays })
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL), fastLive, func(c *handlers.Config) { c.Plays = plays })
 	admin := l.admin(t)
 	// Anna plays Dune on the TV, halfway in.
 	plays.Observe(streams.Request{Client: "192.168.1.40", Viewer: "anna", Hash: duneHash, File: 1, Kind: streams.Direct, Segment: -1, Offset: 5_000_000_000, Bytes: 1 << 20})
@@ -231,8 +194,8 @@ func TestTheDashboardShowsWhoPlaysOnWhichDeviceAndEachActiveTorrent(t *testing.T
 		{"dash-pulse", []string{"1 in the app"}},
 		{"dash-streams", []string{"Dune", "Dune.2021.mkv", "anna", "192.168.1.40", "50%"}},
 		{"dash-swarm", []string{
-			"Dune", "Working", "9.31 GB", // title, status, size
-			"5.00 MB/s", "1.00 MB/s", "21 of 40 · 7 seeders", "↓ 1.00 GB", "↑ 100 MB",
+			"Dune", "9.31 GB", // title, size
+			"5.00 MB/s", "1.00 MB/s", "21 peers · 7 seeders",
 			"Dune.2021.mkv", "anna", // what of it plays, and who
 		}},
 	} {
@@ -256,33 +219,6 @@ func TestTheDashboardNeedsSigningIn(t *testing.T) {
 	}
 	if rr := l.do(t, httptest.NewRequest(http.MethodGet, "/api/dashboard?stream=true", nil), nil); rr.Code != http.StatusUnauthorized {
 		t.Errorf("signed-out dashboard stream: %d, want 401", rr.Code)
-	}
-}
-
-func TestTheDashboardShowsWhatGStreamerIsDoing(t *testing.T) {
-	engine := newFakeEngine(t, true)
-	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), quickDashboard)
-	admin := l.admin(t)
-	// The browser player asks GStreamer for Dune as HLS.
-	l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/stream/gst/"+duneHash+"/master.m3u8?index=1", nil), admin)
-	l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/stream/gst/"+duneHash+"/seg/0.m4s?audio=0&index=1", nil), admin)
-
-	body := openStreams(t, l, admin, 300*time.Millisecond, "/api/dashboard?stream=true")[0]
-	for _, want := range []string{
-		"GStreamer", "1.28.7", "1 HLS stream", "H.264", "part of TorrServer",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("dashboard lacks %q", want)
-		}
-	}
-}
-
-func TestWithoutGStreamerTheDashboardSaysWhereMKVPlays(t *testing.T) {
-	engine := newFakeEngine(t, false)
-	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), quickDashboard)
-	body := openStreams(t, l, l.admin(t), 300*time.Millisecond, "/api/dashboard?stream=true")[0]
-	if !strings.Contains(body, "not installed") {
-		t.Error("the System card does not say GStreamer is missing")
 	}
 }
 
@@ -334,14 +270,6 @@ func TestTheDashboardKeepsTheAppApartFromTheMachine(t *testing.T) {
 	}
 	if pulse := section(t, body, "dash-pulse"); strings.Contains(pulse, "CPU") || strings.Contains(pulse, "Memory") {
 		t.Error("the app's headline figures mix in the machine's CPU and memory")
-	}
-}
-
-func TestATorrServerOnAnotherMachineIsNamedNotMeasured(t *testing.T) {
-	l := newLocal(t, withAdmin(t), withEngineAt("http://192.0.2.10:8090"), quickDashboard)
-	body := dashboardUntil(t, l, l.admin(t), "runs on another machine")
-	if !strings.Contains(body, "runs on another machine") {
-		t.Error("the System card does not say where a remote TorrServer runs")
 	}
 }
 

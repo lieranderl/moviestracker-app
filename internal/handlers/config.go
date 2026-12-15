@@ -8,7 +8,6 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
 	"github.com/lieranderl/moviestracker-app/internal/config"
-	"github.com/lieranderl/moviestracker-app/internal/engine"
 	"github.com/lieranderl/moviestracker-app/internal/events"
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
 	"github.com/lieranderl/moviestracker-app/internal/imdb"
@@ -16,7 +15,6 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
 	"github.com/lieranderl/moviestracker-app/internal/sources"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/update"
 )
 
@@ -25,7 +23,7 @@ type Config struct {
 	Sessions *auth.SessionManager
 	// Accounts are the local user accounts; none means setup is pending.
 	Accounts *auth.Accounts
-	// Store keeps the sources and TorrServer address set in the UI.
+	// Store keeps the sources and torrent engine set in the UI.
 	Store *config.Store
 	// Env are the environment overrides; overridden settings are read-only.
 	Env config.Env
@@ -41,23 +39,19 @@ type Config struct {
 	CatalogTimeout    time.Duration
 	// TMDB, Details, Torrents and IMDb are the clients the server starts
 	// with; saving Sources replaces them.
-	TMDB       tmdb.CatalogProvider
-	Details    tmdb.DetailsProvider
-	Torrents   jacred.Searcher
-	IMDb       imdb.RatingProvider
-	TorrServer *torrserver.Manager
-	// Engine runs TorrServer for managed mode; nil when no TorrServer
-	// program is available.
-	Engine *engine.Supervisor
-	// Seedpipe is the seedpipe engine; nil builds one from the saved
+	TMDB     tmdb.CatalogProvider
+	Details  tmdb.DetailsProvider
+	Torrents jacred.Searcher
+	IMDb     imdb.RatingProvider
+	// Seedpipe is the torrent engine; nil builds one from the saved
 	// Sources. SeedpipeLauncher runs seedpipe for managed mode; nil when no
 	// seedpipe program is available.
 	Seedpipe         *seedpipe.Engine
 	SeedpipeLauncher *seedpipe.Launcher
-	// GStreamer downloads GStreamer for the managed TorrServer (the macOS
-	// app); nil where Moviestracker cannot.
+	// GStreamer downloads GStreamer for the managed seedpipe's HLS worker
+	// (the macOS and Windows apps); nil where Moviestracker cannot.
 	GStreamer *gstinstall.Installer
-	// LivePolling sets how often the live topics poll TorrServer; zero
+	// LivePolling sets how often the live topics poll the engine; zero
 	// fields use the defaults.
 	LivePolling LivePolling
 	// StreamIdle is how long a playback session lasts after its player's
@@ -84,7 +78,7 @@ type Config struct {
 	Events *events.Recorder
 }
 
-// LivePolling is how often each live topic polls TorrServer while a page
+// LivePolling is how often each live topic polls the engine while a page
 // shows it. One poll serves every open page.
 type LivePolling struct {
 	Engine   time.Duration // version and GStreamer support (default 5s)

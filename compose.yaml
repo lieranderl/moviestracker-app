@@ -25,8 +25,9 @@ services:
       MT_LAN_ADDRESS: "off"
       # Names besides IP addresses it answers to, such as your NAS's name.
       # MT_HOSTNAMES: "nas.local,nas"
-      # Use your own TorrServer instead of the bundled one (advanced).
-      # TORRSERVER_URL: "http://192.168.1.30:8090"
+      # Use your own seedpipe instead of the bundled one (advanced).
+      # SEEDPIPE_URL: "http://192.168.1.30:8092"
+      # SEEDPIPE_TOKEN: "its token"
     # user: "1000:1000"
     read_only: true
     tmpfs:
@@ -35,7 +36,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # Moviestracker closes open pages, then stops TorrServer.
+    # Moviestracker closes open pages, then stops seedpipe.
     stop_grace_period: 30s
 
 volumes:

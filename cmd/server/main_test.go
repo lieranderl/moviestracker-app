@@ -15,15 +15,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/config"
-	"github.com/lieranderl/moviestracker-app/internal/engine"
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
 	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
 func TestEnvBool(t *testing.T) {
@@ -63,34 +60,6 @@ func TestEnvList(t *testing.T) {
 			t.Setenv("DATASTAR_TEST_LIST", tt.value)
 			if got := envList("DATASTAR_TEST_LIST"); !slices.Equal(got, tt.want) {
 				t.Fatalf("envList() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestAnInstallThatAlreadyHasAccountsKeepsItsTorrServer(t *testing.T) {
-	sup := engine.New(engine.Config{Binary: "/bin/sh", Dir: t.TempDir()}) // a TorrServer program is available
-	for _, tc := range []struct {
-		name     string
-		accounts []config.User
-		want     string
-	}{
-		{"fresh install", nil, config.EngineManaged},
-		{"install from before engine modes", []config.User{{Username: "test"}}, config.EngineExternal},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			store, err := config.Open(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := store.Update(func(st *config.State) error { st.Users = tc.accounts; return nil }); err != nil {
-				t.Fatal(err)
-			}
-			if err := settleEngineMode(store, sup); err != nil {
-				t.Fatal(err)
-			}
-			if got := store.State().TorrServer.Mode; got != tc.want {
-				t.Errorf("mode = %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -222,68 +191,44 @@ func TestTheSetupCodeIsEightUnambiguousCharactersFromEntropy(t *testing.T) {
 	}
 }
 
-func TestADownloadedGStreamerGoesToTheEngineInUse(t *testing.T) {
-	kind := config.EngineSeedpipe
+func TestADownloadedGStreamerRestartsTheSeedpipeMoviestrackerRuns(t *testing.T) {
+	managed, ready := true, false
 	var used []string
-	engine := func(name string, ready bool) gstEngine {
-		return gstEngine{
-			use:     func(context.Context, string) error { used = append(used, name); return nil },
-			running: func(context.Context) bool { return ready },
-		}
+	e := gstEngine{
+		managed: func() bool { return managed },
+		start:   func(context.Context, string) error { used = append(used, "seedpipe"); return nil },
+		ready:   func(context.Context) bool { return ready },
 	}
-	e := gstEngines{managed: func() string { return kind }, torrServer: engine("torrserver", false), seedpipe: engine("seedpipe", true)}
-
 	if err := e.use(t.Context(), "/gst"); err != nil || !slices.Equal(used, []string{"seedpipe"}) {
-		t.Errorf("with seedpipe in use, the download restarted %v (%v), want only seedpipe", used, err)
+		t.Errorf("the download restarted %v (%v), want seedpipe", used, err)
 	}
+	if e.running(t.Context()) {
+		t.Error("seedpipe's HLS worker has not passed its check, but the download is ready")
+	}
+	ready = true
 	if !e.running(t.Context()) {
 		t.Error("seedpipe converts with GStreamer, but the download waits on")
 	}
-	kind, used = config.EngineTorrServer, nil
-	if err := e.use(t.Context(), "/gst"); err != nil || !slices.Equal(used, []string{"torrserver"}) {
-		t.Errorf("with TorrServer in use, the download restarted %v (%v), want only TorrServer", used, err)
-	}
-	if e.running(t.Context()) {
-		t.Error("TorrServer has no GStreamer yet, but the download is ready")
+	managed, used = false, nil
+	if err := e.use(t.Context(), "/gst"); !errors.Is(err, gstinstall.ErrNoEngine) || len(used) != 0 {
+		t.Errorf("with the admin's own seedpipe, use = %v and restarted %v, want nothing to do", err, used)
 	}
 }
 
-// The Windows app's download holds only what seedpipe needs, and its
-// TorrServer carries a GStreamer of its own.
-func TestTorrServerGetsOnlyTheMacAppsDownloadedGStreamer(t *testing.T) {
-	root := t.TempDir()
-	if dir, ok := torrServerGStreamer(root); ok {
-		t.Errorf("nothing was downloaded, yet TorrServer gets %s", dir)
-	}
-	for _, f := range []string{"1.28.7/lib/libgstreamer-1.0.0.dylib", "1.28.9/bin/gstreamer-1.0-0.dll"} {
-		f = filepath.Join(root, filepath.FromSlash(f))
-		if err := os.MkdirAll(filepath.Dir(f), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(f, nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		dir, ok := torrServerGStreamer(root)
-		if mac := filepath.Ext(f) == ".dylib"; ok != mac || mac && filepath.Base(dir) != "1.28.7" {
-			t.Errorf("with %s downloaded, TorrServer gets %q", f, dir)
-		}
-	}
-}
-
-func TestAnEngineSwitchedWhileGStreamerInstallsGetsIt(t *testing.T) {
-	kind := config.EngineSeedpipe
+func TestAnExternalSeedpipeChosenDuringTheRestartIsLeftInUse(t *testing.T) {
+	managed := true
 	var used []string
-	e := gstEngines{
-		managed: func() string { return kind },
-		seedpipe: gstEngine{stop: func() { used = append(used, "seedpipe stopped") }, use: func(context.Context, string) error {
+	e := gstEngine{
+		managed: func() bool { return managed },
+		start: func(context.Context, string) error {
 			used = append(used, "seedpipe")
-			kind = config.EngineTorrServer // meanwhile, in Sources
+			managed = false // meanwhile, in Sources
 			return errors.New("seedpipe was stopped")
-		}},
-		torrServer: gstEngine{use: func(context.Context, string) error { used = append(used, "torrserver"); return nil }},
+		},
+		stop: func() { used = append(used, "seedpipe stopped") },
 	}
-	if err := e.use(t.Context(), "/gst"); err != nil || !slices.Equal(used, []string{"seedpipe", "seedpipe stopped", "torrserver"}) {
-		t.Errorf("the download went to %v (%v), want it to follow the switch", used, err)
+	if err := e.use(t.Context(), "/gst"); !errors.Is(err, gstinstall.ErrNoEngine) || !slices.Equal(used, []string{"seedpipe", "seedpipe stopped"}) {
+		t.Errorf("use = %v after %v, want the restart undone and nothing left to do", err, used)
 	}
 }
 
@@ -300,26 +245,6 @@ func openStore(t *testing.T, change func(*config.State)) *config.Store {
 	return store
 }
 
-func TestATorrServerMoviestrackerDoesNotRunKeepsItsGStreamer(t *testing.T) {
-	var asked atomic.Int32
-	external := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked.Add(1) }))
-	defer external.Close()
-	store := openStore(t, func(st *config.State) {
-		st.Engine = config.EngineTorrServer
-		st.TorrServer.Mode, st.TorrServer.URL = config.EngineExternal, external.URL
-	})
-	mgr := torrserver.NewManagerFor(store.State().TorrServer)
-	sup := engine.New(engine.Config{Binary: filepath.Join(t.TempDir(), "torrserver"), Dir: t.TempDir()})
-	e := newGSTEngines(t.TempDir(), config.Env{}, store, mgr, sup, seedpipe.NewEngine("", ""), nil)
-
-	if err := e.use(t.Context(), "/gst"); !errors.Is(err, gstinstall.ErrNoEngine) {
-		t.Errorf("use = %v, want nothing to do", err)
-	}
-	if asked.Load() != 0 || mgr.ActiveURL() != external.URL {
-		t.Errorf("the external TorrServer was asked %d times and %s is in use", asked.Load(), mgr.ActiveURL())
-	}
-}
-
 // An admin saves an external seedpipe while GStreamer loads for the first
 // time, which can take minutes.
 func TestAnExternalSeedpipeChosenMeanwhileStaysInUse(t *testing.T) {
@@ -334,9 +259,7 @@ func TestAnExternalSeedpipeChosenMeanwhileStaysInUse(t *testing.T) {
 		}
 		return path
 	}
-	store := openStore(t, func(st *config.State) {
-		st.Engine, st.Seedpipe.Mode = config.EngineSeedpipe, config.EngineManaged
-	})
+	store := openStore(t, func(st *config.State) { st.Seedpipe.Mode = config.EngineManaged })
 	eng := seedpipe.NewEngine("", "")
 	l := seedpipe.NewLauncher(seedpipe.LaunchConfig{
 		Binary: program("seedpipe", "touch '"+dir+"/started'; exit 1"), Dir: dir,
@@ -344,7 +267,7 @@ func TestAnExternalSeedpipeChosenMeanwhileStaysInUse(t *testing.T) {
 		MinBackoff: time.Millisecond, MaxBackoff: time.Millisecond,
 	})
 	t.Cleanup(func() { _ = l.Stop() })
-	e := newGSTEngines(dir, config.Env{}, store, torrserver.NewManager(""), nil, eng, l)
+	e := newGSTEngine(config.Env{}, store, eng, l)
 
 	done := make(chan error, 1)
 	go func() { done <- e.use(t.Context(), dir) }()

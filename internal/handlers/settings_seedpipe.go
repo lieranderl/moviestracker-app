@@ -139,7 +139,7 @@ func (s *Server) handleSaveSeedpipeSettings(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	sec, ok := seedpipeSectionByID(r.PathValue("section"))
-	if !ok || s.usingTorrServer() {
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}

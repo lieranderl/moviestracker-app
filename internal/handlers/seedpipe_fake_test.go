@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/lieranderl/moviestracker-app/internal/config"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
 const seedpipeTestToken = "sp-token"
@@ -60,7 +59,6 @@ func fakeSeedpipe(t *testing.T) (*httptest.Server, *[]map[string]string) {
 func UseSeedpipeAt(tb testing.TB, store *config.Store, url string) {
 	tb.Helper()
 	if err := store.Update(func(st *config.State) error {
-		st.Engine = config.EngineSeedpipe
 		st.Seedpipe = config.Seedpipe{Mode: config.EngineExternal, URL: url, Token: seedpipeTestToken}
 		return nil
 	}); err != nil {
@@ -69,12 +67,10 @@ func UseSeedpipeAt(tb testing.TB, store *config.Store, url string) {
 }
 
 // WithSeedpipeAt makes the seedpipe at url the engine of the server cfg
-// opens. Nothing answers at the TorrServer address it leaves, so a request
-// that wrongly goes to TorrServer fails.
+// opens.
 func WithSeedpipeAt(tb testing.TB, cfg *Config, url string) {
 	tb.Helper()
 	UseSeedpipeAt(tb, cfg.Store, url)
-	cfg.TorrServer = torrserver.NewManager("http://127.0.0.1:1")
 }
 
 // newSeedpipeServer is a server whose saved engine is the seedpipe at url.

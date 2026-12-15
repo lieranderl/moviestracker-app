@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -386,32 +385,6 @@ func TestTorrentSearchRequiresSignIn(t *testing.T) {
 	if rec := get(t, server, "/api/torrents?type=movie&id=27205", false); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", rec.Code)
 	}
-}
-
-// fakeTorrServer records add requests made to a TorrServer.
-func fakeTorrServer(t *testing.T) (*httptest.Server, *[]map[string]any) {
-	t.Helper()
-	var mu sync.Mutex
-	var adds []map[string]any
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/echo":
-			_, _ = w.Write([]byte("MatriX.136"))
-		case "/torrents":
-			var body map[string]any
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			if body["action"] == "add" {
-				mu.Lock()
-				adds = append(adds, body)
-				mu.Unlock()
-			}
-			_, _ = w.Write([]byte(`{}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(ts.Close)
-	return ts, &adds
 }
 
 func postSignals(t *testing.T, server *Server, path, signals string) *httptest.ResponseRecorder {
