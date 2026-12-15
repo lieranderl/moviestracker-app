@@ -16,7 +16,29 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/config"
 	"github.com/lieranderl/moviestracker-app/internal/engine"
+	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
+
+// managedLocal is a Moviestracker running its own (fake) TorrServer.
+func managedLocal(t *testing.T) (*local, *engine.Supervisor, *http.Cookie) {
+	t.Helper()
+	opt, sup := withEngine(t)
+	l := newLocal(t, withAdmin(t), opt)
+	admin := l.admin(t)
+	l.action(t, "/api/settings/sources/torrserver", `{"torrserverMode":"managed"}`, admin)
+	return l, sup, admin
+}
+
+// engineSettings reads the managed engine's BTSets.
+func engineSettings(t *testing.T, sup *engine.Supervisor) torrserver.Fields {
+	t.Helper()
+	url, user, password := sup.Endpoint()
+	sets, err := torrserver.NewClient(url, nil, torrserver.WithBasicAuth(user, password)).Settings(context.Background())
+	if err != nil {
+		t.Fatalf("read engine settings: %v", err)
+	}
+	return sets
+}
 
 // settingsEngine is a TorrServer whose settings the test controls and inspects.
 type settingsEngine struct {
@@ -29,10 +51,6 @@ type settingsEngine struct {
 	gstDefs int
 	hold    chan struct{} // when set, /stream blocks until closed
 	toneMap bool          // GStreamer has the hdrtonemap element
-	// ssl is the JSON /ssl answers with (MatriX.146 on); empty: an older
-	// TorrServer without that API.
-	ssl      string
-	sslCalls []string
 }
 
 func newSettingsEngine(t *testing.T, gst bool) *settingsEngine {
@@ -54,11 +72,6 @@ func newSettingsEngine(t *testing.T, gst bool) *settingsEngine {
 		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		if strings.HasPrefix(r.URL.Path, "/ssl/") && e.ssl != "" {
-			e.sslCalls = append(e.sslCalls, r.Method+" "+r.URL.Path)
-			_, _ = w.Write([]byte(e.ssl))
-			return
-		}
 		var req map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		switch r.URL.Path {

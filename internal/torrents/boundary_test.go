@@ -21,10 +21,9 @@ var torrServerOnly = []string{
 	"cmd/server/main.go",                    // managed TorrServer process, GStreamer install
 	"internal/handlers/browser_settings.go", // TorrServer settings in the web app
 	"internal/handlers/config.go",           // the TorrServer Manager
-	"internal/handlers/dashboard.go",        // TorrServer, GStreamer and HTTPS rows
+	"internal/handlers/dashboard.go",        // TorrServer and GStreamer rows
 	"internal/handlers/gstreamer.go",        // GStreamer
 	"internal/handlers/handlers.go",         // builds the TorrServer engine
-	"internal/handlers/https.go",            // TorrServer's certificate
 	"internal/handlers/live.go",             // GStreamer probe on the player topic
 	"internal/handlers/settings.go",         // TorrServer settings pages
 	"internal/handlers/sources.go",          // TorrServer address and login

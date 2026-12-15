@@ -190,15 +190,15 @@ func TestChoosingSeedpipeClearsTorrServersFiguresAtOnce(t *testing.T) {
 	f := newSettingsSeedpipe(nil)
 	f.metrics = dashMetrics
 	server := f.server(t, quickPolls)
-	certificate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.URL.Path, "ssl") {
-			_, _ = w.Write([]byte(`{"enabled":true,"port":"8091","cert":{"dns_names":["ts.example"],"not_after":"2020-01-01T00:00:00Z"}}`))
+	diskCache := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/settings" {
+			_, _ = w.Write([]byte(`{"UseDisk":true,"TorrentsSavePath":"/srv/torrents"}`))
 			return
 		}
 		_, _ = w.Write([]byte("{}"))
 	}))
-	t.Cleanup(certificate.Close)
-	if err := server.torrServer.SetURL(certificate.URL); err != nil {
+	t.Cleanup(diskCache.Close)
+	if err := server.torrServer.SetURL(diskCache.URL); err != nil {
 		t.Fatal(err)
 	}
 	fetch := server.systemFetch()
@@ -210,15 +210,15 @@ func TestChoosingSeedpipeClearsTorrServersFiguresAtOnce(t *testing.T) {
 		return state.(systemState)
 	}
 	server.useEngine(config.EngineTorrServer)
-	for end := time.Now().Add(5 * time.Second); read().HTTPS == nil; {
+	for end := time.Now().Add(5 * time.Second); read().DiskCache == ""; {
 		if time.Now().After(end) {
-			t.Fatal("TorrServer's certificate was never read")
+			t.Fatal("TorrServer's disk cache was never read")
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	server.useEngine(config.EngineSeedpipe)
-	if state := read(); state.HTTPS != nil || state.DiskCache != "" {
-		t.Errorf("the dashboard still shows TorrServer's certificate or disk cache: %+v", state)
+	if state := read(); state.DiskCache != "" {
+		t.Errorf("the dashboard still shows TorrServer's disk cache: %+v", state)
 	}
 }
 

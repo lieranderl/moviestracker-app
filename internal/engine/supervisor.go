@@ -87,8 +87,6 @@ type Supervisor struct {
 	password string
 	http     *http.Client
 
-	certMu sync.Mutex // serializes removing the old certificate
-
 	mu     sync.Mutex
 	status Status
 	run    *run // the current launch; nil when stopped

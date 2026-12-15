@@ -43,8 +43,6 @@ type systemState struct {
 	CacheSize       int64  // TorrServer's RAM cache, bytes
 	DiskCache       string // the disk cache folder, when disk caching is on
 	SegmentSeconds  int    // GStreamer HLS segment length
-	// HTTPS is TorrServer's certificate status; nil before MatriX.146.
-	HTTPS *torrserver.SSLStatus
 	// The last few minutes, oldest first: CPU and memory in %, network in B/s.
 	CPUHist, MemHist, NetDownHist, NetUpHist []float64
 }
@@ -59,7 +57,6 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 		cacheSize int64
 		diskCache string
 		segment   = 6
-		https     *torrserver.SSLStatus
 		folderAt  time.Time
 		folder    int64
 		portAt    time.Time
@@ -74,7 +71,7 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 		defer mu.Unlock()
 		now := s.engineKind()
 		if now != kind { // nothing read from the other engine is true any more
-			kind, readAt, cacheSize, https, diskCache, segment = now, time.Time{}, 0, nil, "", 6
+			kind, readAt, cacheSize, diskCache, segment = now, time.Time{}, 0, "", 6
 		}
 		if time.Since(readAt) > slowRefresh && !s.usingTorrServer() {
 			// seedpipe keeps its cache in memory, and topicSeedpipe its figures.
@@ -101,13 +98,11 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 				defer cancel()
 				sets, setsErr := client.Settings(ctx)
 				gst, gstErr := client.GSTSettings(ctx)
-				ssl := s.shownSSL(sslStatus(ctx, client))
 				mu.Lock()
 				defer mu.Unlock()
 				if kind != now {
 					return
 				}
-				https = ssl
 				if setsErr == nil {
 					cacheSize, diskCache = sets.Int64("CacheSize"), ""
 					if sets.Bool("UseDisk") {
@@ -163,7 +158,7 @@ func (s *Server) systemFetch() func(context.Context) (any, error) {
 			netUpH.Add(sys.Net.Up)
 		}
 		return systemState{
-			System: sys, EngineElsewhere: elsewhere, DataDir: s.store.Dir(), CacheSize: cacheSize, DiskCache: diskCache, SegmentSeconds: segment, HTTPS: https,
+			System: sys, EngineElsewhere: elsewhere, DataDir: s.store.Dir(), CacheSize: cacheSize, DiskCache: diskCache, SegmentSeconds: segment,
 			CPUHist: cpuH.Values(), MemHist: memH.Values(), NetDownHist: netDownH.Values(), NetUpHist: netUpH.Values(),
 		}, nil
 	}
@@ -224,7 +219,7 @@ func (s *Server) handleDashboardStream(w http.ResponseWriter, r *http.Request) {
 		people := s.dashPeople(ctx, now)
 		played := s.dashPlayed(ctx, now, tState.List)
 		sp := liveValue[seedpipeState](sub, topicSeedpipe)
-		problems, notes := s.dashProblems(ctx, system, sp, now)
+		problems, notes := s.dashProblems(ctx, sp)
 		for _, card := range []struct {
 			id string
 			c  templ.Component
@@ -443,8 +438,8 @@ func (s *Server) dashPeople(ctx context.Context, now time.Time) []views.DashPers
 const problemRows = 6
 
 // dashProblems lists recent warnings and errors, and what needs attention
-// now: the managed engine's restarts and TorrServer's HTTPS certificate.
-func (s *Server) dashProblems(ctx context.Context, sys systemState, sp seedpipeState, now time.Time) ([]views.DashProblem, []string) {
+// now: the managed engine's restarts and seedpipe's state.
+func (s *Server) dashProblems(ctx context.Context, sp seedpipeState) ([]views.DashProblem, []string) {
 	var rows []views.DashProblem
 	if s.events != nil {
 		for _, e := range s.events.Recent() {
@@ -465,51 +460,7 @@ func (s *Server) dashProblems(ctx context.Context, sys systemState, sp seedpipeS
 		}
 	}
 	notes = append(notes, s.seedpipeNotes(ctx, sp)...)
-	if h := sys.HTTPS; h != nil && h.Enabled {
-		switch c := h.Cert; {
-		case c.Error != "":
-			notes = append(notes, i18n.Tf(ctx, "TorrServer cannot load its HTTPS certificate: %s", c.Error))
-		case c.Expired(now):
-			notes = append(notes, i18n.Tf(ctx, "TorrServer's HTTPS certificate expired on %s.", c.NotAfter.UTC().Format(time.DateOnly)))
-		case c.ExpiresSoon(now):
-			notes = append(notes, i18n.N(ctx, c.DaysLeft(now), "TorrServer's HTTPS certificate expires in %d day.", "TorrServer's HTTPS certificate expires in %d days."))
-		}
-	}
 	return rows, notes
-}
-
-// dashHTTPS is TorrServer's HTTPS row: its port, certificate and expiry.
-func dashHTTPS(ctx context.Context, h *torrserver.SSLStatus, now time.Time) (views.DashProc, bool) {
-	if h == nil || !h.Enabled {
-		return views.DashProc{}, false
-	}
-	c := h.Cert
-	row := views.DashProc{Name: "HTTPS", Nested: true, Known: true, Online: c.Error == "" && !c.Expired(now) && !c.NotAfter.IsZero()}
-	var detail []string
-	if h.Port != "" {
-		detail = append(detail, ":"+h.Port)
-	}
-	if names := append(append([]string{}, c.DNSNames...), c.IPs...); len(names) > 0 {
-		detail = append(detail, names[0])
-	}
-	if c.Issuer != "" {
-		detail = append(detail, views.IssuerName(c.Issuer))
-	}
-	row.Detail = strings.Join(detail, " · ")
-	switch {
-	case c.Error != "":
-		row.Note = i18n.T(ctx, "the certificate does not load")
-	case c.NotAfter.IsZero():
-		row.Note = i18n.T(ctx, "no certificate yet")
-	default:
-		// Checked against the TorrServer machine's roots, not a browser's.
-		trust := i18n.T(ctx, "trusted by the TorrServer machine")
-		if !c.Trusted {
-			trust = i18n.T(ctx, "not trusted by the TorrServer machine")
-		}
-		row.Note = trust + " · " + i18n.Tf(ctx, "valid until %s", c.NotAfter.UTC().Format(time.DateOnly))
-	}
-	return row, true
 }
 
 // engineLocalPort is the port of a TorrServer address on this machine.
@@ -646,9 +597,6 @@ func (s *Server) dashApp(ctx context.Context, sys systemState, echoSnap live.Sna
 		gst.Note = i18n.T(ctx, "MKV files play in VLC, on TVs and in other players, not in the browser")
 	}
 	v.Procs = []views.DashProc{self, engineRow, gst}
-	if row, ok := dashHTTPS(ctx, sys.HTTPS, time.Now()); ok && engineRow.Online {
-		v.Procs = append(v.Procs, row)
-	}
 	return v
 }
 

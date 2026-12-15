@@ -7,53 +7,8 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
-// HTTPSView is TorrServer's HTTPS: for the engine Moviestracker runs,
-// whether it serves it; for any TorrServer, its certificate.
-type HTTPSView struct {
-	// Managed: Moviestracker runs TorrServer, on this computer only.
-	Managed bool
-	Serving bool
-	// SSL is TorrServer's certificate API answer; nil when it predates MatriX.146.
-	SSL *torrserver.SSLStatus
-	Now time.Time
-	// PlainHTTP: this page came over the network unencrypted, and so would a key.
-	PlainHTTP bool
-	Status    SourceStatus
-}
-
-// HTTPSCard shows how other devices reach TorrServer over HTTPS and manages
-// the certificate it serves.
-templ HTTPSCard(v HTTPSView) {
-	<section id="https-certificate" class="card bg-base-200/60 border border-base-content/10">
-		<div class="card-body gap-4">
-			<h2 class="card-title">
-				@Icon("shield-check", "size-5 text-primary")
-				{ tr(ctx, "Certificate and addresses") }
-			</h2>
-			if v.Managed {
-				<p class="text-sm text-base-content/70">{ tr(ctx, "TorrServer listens on this computer only: other devices do not reach it.") }</p>
-				if !v.Serving {
-					<p class="text-sm text-base-content/70">{ tr(ctx, "Turn on Serve HTTPS below to use the certificate.") }</p>
-				}
-			}
-			switch {
-				case v.SSL == nil:
-					<p class="text-sm text-base-content/70">{ tr(ctx, "This TorrServer cannot show or change its certificate here: MatriX.146 or later can.") }</p>
-				case !v.SSL.Enabled:
-					if !v.Managed {
-						<p class="text-sm text-base-content/70">{ tr(ctx, "TorrServer serves HTTPS only when started with --ssl.") }</p>
-					}
-				default:
-					@CertificateDetails(*v.SSL, v.Now)
-					@CertificateActions(*v.SSL, v.PlainHTTP, localCertificateTransport())
-			}
-			@sourceStatus(v.Status)
-		</div>
-	</section>
-}
-
 // CertificateDetails describes the certificate TorrServer serves HTTPS with.
-// The app's settings and the web app's TorrServer page both show it.
+// The web app's TorrServer page shows it.
 templ CertificateDetails(st torrserver.SSLStatus, now time.Time) {
 	{{ c := st.Cert }}
 	<div class="space-y-3">
@@ -115,7 +70,6 @@ templ CertificateDetails(st torrserver.SSLStatus, now time.Time) {
 }
 
 // CertificateTransport is how the certificate actions reach TorrServer: the
-// app's settings post to its server, which calls the TorrServer it runs; the
 // web app calls the visitor's TorrServer from their browser (tsSSLChange), so
 // a private key never passes through Moviestracker.
 type CertificateTransport struct {
@@ -127,26 +81,6 @@ type CertificateTransport struct {
 	SelfSigned, Regenerate string
 	// Download are the download link's attributes.
 	Download templ.Attributes
-}
-
-func localCertificateTransport() CertificateTransport {
-	return CertificateTransport{
-		Upload: templ.Attributes{
-			"data-signals:https-uploading": "false",
-			"data-indicator":               "httpsUploading",
-			"data-on:submit":               "@post('/api/settings/https/certificate', {contentType: 'form'})",
-		},
-		Files: templ.Attributes{
-			"data-signals:https-using-files": "false",
-			"data-indicator":                 "httpsUsingFiles",
-			"data-on:submit":                 "@post('/api/settings/https/certificate/files', {filterSignals: {include: /^https(Cert|Key)File$/}})",
-		},
-		UploadBusy: "$httpsUploading",
-		FilesBusy:  "$httpsUsingFiles",
-		SelfSigned: "@post('/api/settings/https/certificate/self-signed', {filterSignals: {include: /^$/}})",
-		Regenerate: "@post('/api/settings/https/certificate/regenerate', {filterSignals: {include: /^$/}})",
-		Download:   templ.Attributes{"href": "/api/settings/https/certificate", "download": true},
-	}
 }
 
 // CertificateActions change the certificate: upload one, use files on the

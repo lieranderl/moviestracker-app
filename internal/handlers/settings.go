@@ -50,7 +50,7 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 	if id != "security" && id != "users" && !s.usingTorrServer() {
 		sec, ok := seedpipeSectionByID(id)
 		if !ok {
-			http.NotFound(w, r) // GStreamer, HTTPS: TorrServer's
+			http.NotFound(w, r) // GStreamer: TorrServer's
 			return
 		}
 		templ.Handler(views.SettingsPage(user, s.seedpipeSectionView(ctx, sec))).ServeHTTP(w, r)
@@ -64,13 +64,22 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 	case "users":
 		templ.Handler(views.UsersPage(user, s.usersView(r.Context(), user))).ServeHTTP(w, r)
 	default:
-		sec, ok := sectionByID(id)
+		sec, ok := appSectionByID(id)
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		templ.Handler(views.SettingsPage(user, s.engineSectionView(ctx, r, sec))).ServeHTTP(w, r)
+		templ.Handler(views.SettingsPage(user, s.engineSectionView(ctx, sec))).ServeHTTP(w, r)
 	}
+}
+
+// appSectionByID finds a TorrServer section the app's settings offer: all but
+// HTTPS, whose certificate only the web app manages (from the browser).
+func appSectionByID(id string) (settingsSection, bool) {
+	if id == "https" {
+		return settingsSection{}, false
+	}
+	return sectionByID(id)
 }
 
 // managed reports whether Moviestracker runs the engine (startup options apply).
@@ -79,7 +88,7 @@ func (s *Server) managed() bool {
 }
 
 // engineSectionView shows a section with TorrServer's current values.
-func (s *Server) engineSectionView(ctx context.Context, r *http.Request, sec settingsSection) views.SettingsSection {
+func (s *Server) engineSectionView(ctx context.Context, sec settingsSection) views.SettingsSection {
 	if s.managed() {
 		sec.Fields = slices.DeleteFunc(slices.Clone(sec.Fields), func(f settingField) bool { return f.External })
 	}
@@ -100,14 +109,6 @@ func (s *Server) engineSectionView(ctx context.Context, r *http.Request, sec set
 			continue
 		}
 		v.Values[f.Key] = shownValue(sets, f)
-	}
-	if sec.ID == "https" {
-		ssl := s.shownSSL(sslStatus(ctx, s.torrServer.Client()))
-		v.Header = views.HTTPSCard(s.httpsView(r, ssl, views.SourceStatus{}))
-		if ssl != nil {
-			// The card sets these, with TorrServer checking the pair first.
-			v.Fields = slices.DeleteFunc(v.Fields, func(f views.SettingField) bool { return f.Key == "SslCert" || f.Key == "SslKey" })
-		}
 	}
 	return v
 }
@@ -261,7 +262,7 @@ func (s *Server) handleSaveEngineSettings(w http.ResponseWriter, r *http.Request
 	if s.adminAPI(w, r) == nil {
 		return
 	}
-	sec, ok := sectionByID(r.PathValue("section"))
+	sec, ok := appSectionByID(r.PathValue("section"))
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -275,7 +276,7 @@ func (s *Server) handleSaveEngineSettings(w http.ResponseWriter, r *http.Request
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	status := func(st views.SourceStatus) {
-		patchSource(w, r, views.SettingsForm(s.engineSectionView(ctx, r, sec), st), nil)
+		patchSource(w, r, views.SettingsForm(s.engineSectionView(ctx, sec), st), nil)
 	}
 
 	// Check everything before changing anything.

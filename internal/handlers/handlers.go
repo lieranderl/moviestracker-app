@@ -224,7 +224,7 @@ func NewServer(cfg Config) (*Server, error) {
 }
 
 // torrServerClient is the TorrServer client behind the engine, for what only
-// TorrServer does (GStreamer, probes, its settings, HTTPS); false for another
+// TorrServer does (GStreamer, probes, its settings); false for another
 // engine.
 func (s *Server) torrServerClient() (*torrserver.Client, bool) {
 	return torrserver.ClientOf(s.torrentEngine())
@@ -336,11 +336,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/settings/sources/engine", s.handleChooseEngine)
 	s.mux.HandleFunc("POST /api/settings/seedpipe/restart", s.handleRestartSeedpipe)
 	s.mux.HandleFunc("POST /api/settings/engine/restart", s.torrServerOnly(s.handleRestartEngine))
-	s.mux.HandleFunc("POST /api/settings/https/certificate", s.torrServerOnly(s.handleUploadCertificate))
-	s.mux.HandleFunc("POST /api/settings/https/certificate/files", s.torrServerOnly(s.handleCertificateFiles))
-	s.mux.HandleFunc("POST /api/settings/https/certificate/self-signed", s.torrServerOnly(s.handleSelfSignedCertificate))
-	s.mux.HandleFunc("POST /api/settings/https/certificate/regenerate", s.torrServerOnly(s.handleRegenerateCertificate))
-	s.mux.HandleFunc("GET /api/settings/https/certificate", s.torrServerOnly(s.handleDownloadCertificate))
 	s.mux.HandleFunc("POST /api/settings/engine/{section}", s.torrServerOnly(s.handleSaveEngineSettings))
 	s.mux.HandleFunc("POST /api/settings/seedpipe/{section}", s.handleSaveSeedpipeSettings)
 	s.mux.HandleFunc("POST /api/settings/gstreamer", s.torrServerOnly(s.handleSaveGStreamer))
