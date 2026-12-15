@@ -244,6 +244,7 @@ func TestAStateFileFromTheTorrServerDaysStillOpens(t *testing.T) {
 		{"TorrServer chosen, run by Moviestracker", "torrserver", "managed", config.Legacy{TorrServer: true, Reachable: true}},
 		{"no engine saved, run by Moviestracker", "", "managed", config.Legacy{TorrServer: true, Reachable: true}},
 		{"the admin's own TorrServer", "torrserver", "external", config.Legacy{TorrServer: true, ExternalTorrServer: true, Reachable: true}},
+		{"no mode saved, from before modes, with accounts", "torrserver", "", config.Legacy{TorrServer: true, ExternalTorrServer: true, Reachable: true}},
 		{"seedpipe already chosen", "seedpipe", "external", config.Legacy{Reachable: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

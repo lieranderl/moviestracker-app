@@ -42,7 +42,7 @@ func sayTorrServerIsGone(log *slog.Logger, legacy config.Legacy, getenv func(str
 		log.Warn("seedpipe is the only torrent engine now, so these environment variables are ignored: "+strings.Join(names, ", "), "variables", strings.Join(names, ","))
 	}
 	if legacy.ExternalTorrServer || strings.TrimSpace(getenv("TORRSERVER_URL")) != "" {
-		log.Warn("Moviestracker now streams with the seedpipe it runs, not the TorrServer you set up: that TorrServer's torrents were not brought over, so add them again")
+		log.Warn("Moviestracker now streams with seedpipe, not the TorrServer you set up: that TorrServer's torrents were not brought over, so add them again")
 	}
 }
 

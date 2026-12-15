@@ -133,7 +133,8 @@ type Legacy struct {
 
 // legacyState is the part of an old state file Legacy is read from.
 type legacyState struct {
-	Engine     string `json:"engine"`
+	Engine     string            `json:"engine"`
+	Users      []json.RawMessage `json:"users"`
 	TorrServer *struct {
 		Mode    string `json:"mode"`
 		Startup struct {
@@ -149,9 +150,16 @@ func (l legacyState) legacy() Legacy {
 	era := l.Engine != EngineSeedpipe
 	return Legacy{
 		TorrServer:         era,
-		ExternalTorrServer: era && l.TorrServer.Mode == EngineExternal,
+		ExternalTorrServer: era && l.external(),
 		Reachable:          l.TorrServer.Startup.Reachable,
 	}
+}
+
+// external reports whether the TorrServer was the admin's own. An install
+// with accounts that never saved a mode predates modes, when Moviestracker
+// used the TorrServer at its URL.
+func (l legacyState) external() bool {
+	return l.TorrServer.Mode == EngineExternal || (l.TorrServer.Mode == "" && len(l.Users) > 0)
 }
 
 // Store is the state file of one data directory. It is safe for concurrent use.
