@@ -203,13 +203,13 @@ func TestTheDashboardShowsWhatIsPlayingAndWhereFrom(t *testing.T) {
 	}
 }
 
-func TestTheDashboardShowsWhatOtherAppsPlayAndEachActiveTorrent(t *testing.T) {
+func TestTheDashboardShowsWhoPlaysOnWhichDeviceAndEachActiveTorrent(t *testing.T) {
 	engine, _ := playingEngine(t)
 	plays := streams.New(time.Minute)
 	l := newLocal(t, withAdmin(t), withEngineAt(engine.URL), fastLive, func(c *handlers.Config) { c.Plays = plays })
 	admin := l.admin(t)
-	// Lampa on the TV plays Dune through the port for other apps, halfway in.
-	plays.Observe(streams.Request{Client: "192.168.1.40", Viewer: "Lampa", OtherApp: true, Hash: duneHash, File: 1, Kind: streams.Direct, Segment: -1, Offset: 5_000_000_000, Bytes: 1 << 20})
+	// Anna plays Dune on the TV, halfway in.
+	plays.Observe(streams.Request{Client: "192.168.1.40", Viewer: "anna", Hash: duneHash, File: 1, Kind: streams.Direct, Segment: -1, Offset: 5_000_000_000, Bytes: 1 << 20})
 
 	body := openStreams(t, l, admin, 300*time.Millisecond, "/api/dashboard?stream=true")[0]
 	// card is the latest patch of a card: its SSE event.
@@ -228,12 +228,12 @@ func TestTheDashboardShowsWhatOtherAppsPlayAndEachActiveTorrent(t *testing.T) {
 		id   string
 		want []string
 	}{
-		{"dash-pulse", []string{"1 in another app"}},
-		{"dash-streams", []string{"Dune", "Dune.2021.mkv", "Lampa", "Other app", "192.168.1.40", "50%"}},
+		{"dash-pulse", []string{"1 in the app"}},
+		{"dash-streams", []string{"Dune", "Dune.2021.mkv", "anna", "192.168.1.40", "50%"}},
 		{"dash-swarm", []string{
 			"Dune", "Working", "9.31 GB", // title, status, size
 			"5.00 MB/s", "1.00 MB/s", "21 of 40 · 7 seeders", "↓ 1.00 GB", "↑ 100 MB",
-			"Dune.2021.mkv", "Lampa", // what of it plays, and who
+			"Dune.2021.mkv", "anna", // what of it plays, and who
 		}},
 	} {
 		got := card(c.id)

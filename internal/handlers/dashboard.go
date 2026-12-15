@@ -250,12 +250,9 @@ func (s *Server) handleDashboardStream(w http.ResponseWriter, r *http.Request) {
 
 // dashPulse is the headline strip.
 func dashPulse(ctx context.Context, plays []playback.Session, people []views.DashPerson, t torrentsState, sys systemState) views.DashPulse {
-	shared, other := 0, 0
+	shared := 0
 	for _, p := range plays {
-		switch {
-		case p.OtherApp:
-			other++
-		case p.Viewer == sharedViewer:
+		if p.Viewer == sharedViewer {
 			shared++
 		}
 	}
@@ -273,14 +270,11 @@ func dashPulse(ctx context.Context, plays []playback.Session, people []views.Das
 		DownSpark: t.Down, UpSpark: t.Up,
 	}
 	var where []string
-	if inApp := len(plays) - shared - other; inApp > 0 {
+	if inApp := len(plays) - shared; inApp > 0 {
 		where = append(where, i18n.Tf(ctx, "%d in the app", inApp))
 	}
 	if shared > 0 {
 		where = append(where, i18n.N(ctx, shared, "%d shared link", "%d shared links"))
-	}
-	if other > 0 {
-		where = append(where, i18n.N(ctx, other, "%d in another app", "%d in other apps"))
 	}
 	v.PlayingNote = strings.Join(where, " · ")
 	if len(plays) == 0 {
@@ -311,7 +305,6 @@ func (s *Server) dashStreams(ctx context.Context, plays []playback.Session, list
 			Title:    t.DisplayName(),
 			Poster:   t.Poster,
 			Viewer:   viewerName(ctx, p.Viewer),
-			OtherApp: p.OtherApp,
 			Client:   p.Client,
 			Since:    humanDuration(ctx, time.Since(p.Started)),
 			Sent:     size(p.Bytes),
@@ -378,22 +371,10 @@ func (s *Server) dashPlayed(ctx context.Context, now time.Time, list []torrents.
 		}
 		rows = append(rows, views.DashPlayed{
 			When: p.Started.Format("15:04"), Duration: humanDuration(ctx, p.Ended.Sub(p.Started)),
-			Title: title, Viewer: viewerOf(ctx, p), Device: p.Client, Kind: kind, Sent: size(p.Bytes),
+			Title: title, Viewer: viewerName(ctx, p.Viewer), Device: p.Client, Kind: kind, Sent: size(p.Bytes),
 		})
 	}
 	return rows
-}
-
-// viewerOf names who played p in a line of text: an other app says so.
-func viewerOf(ctx context.Context, p playback.Session) string {
-	switch {
-	case !p.OtherApp:
-		return viewerName(ctx, p.Viewer)
-	case p.Viewer == "":
-		return i18n.T(ctx, "Other app")
-	default:
-		return i18n.Tf(ctx, "%s (other app)", p.Viewer)
-	}
 }
 
 func (s *Server) dashSwarm(ctx context.Context, t torrentsState, plays []playback.Session, cacheSize int64, sp seedpipeState) views.DashSwarm {
@@ -430,7 +411,7 @@ func (s *Server) dashSwarm(ctx context.Context, t torrentsState, plays []playbac
 			if f, ok := tr.File(p.File); ok {
 				file = torrents.StreamFileName(p.Hash, f)
 			}
-			row.Playing = append(row.Playing, views.DashTorrentPlay{File: file, Viewer: viewerName(ctx, p.Viewer), OtherApp: p.OtherApp})
+			row.Playing = append(row.Playing, views.DashTorrentPlay{File: file, Viewer: viewerName(ctx, p.Viewer)})
 		}
 		v.Rows = append(v.Rows, row)
 	}

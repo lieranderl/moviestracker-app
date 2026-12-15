@@ -30,7 +30,7 @@ const (
 )
 
 // httpsView describes TorrServer's HTTPS: for the managed engine, whether it
-// serves it (other devices reach it through Other apps); for any TorrServer,
+// serves it (on this computer only); for any TorrServer,
 // the certificate it serves (ssl is nil when it predates MatriX.146).
 func (s *Server) httpsView(r *http.Request, ssl *torrserver.SSLStatus, st views.SourceStatus) views.HTTPSView {
 	v := views.HTTPSView{Managed: s.managed(), SSL: ssl, Now: time.Now(), PlainHTTP: plainHTTPFromElsewhere(r), Status: st}
@@ -51,17 +51,14 @@ func sslStatus(ctx context.Context, client *torrserver.Client) *torrserver.SSLSt
 }
 
 // shownSSL is TorrServer's certificate status as other devices see it: the
-// TorrServer Moviestracker runs listens on this computer only, so its
-// ports are Other apps' (none while Other apps is off).
+// TorrServer Moviestracker runs listens on this computer only, so no port
+// of it is theirs.
 func (s *Server) shownSSL(st *torrserver.SSLStatus) *torrserver.SSLStatus {
 	if st == nil || !s.managed() {
 		return st
 	}
 	shown := *st
 	shown.Port, shown.HTTPPort, shown.HTTPEnabled = "", "", false
-	if s.appsPort != nil && s.appsPort.Addr() != "" {
-		shown.Port, shown.HTTPPort, shown.HTTPEnabled = s.appsHTTPSPort(), s.appsPort.Number(), true
-	}
 	return &shown
 }
 

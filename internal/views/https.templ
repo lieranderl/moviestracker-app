@@ -31,11 +31,7 @@ templ HTTPSCard(v HTTPSView) {
 				{ tr(ctx, "Certificate and addresses") }
 			</h2>
 			if v.Managed {
-				<p class="text-sm text-base-content/70">
-					{ tr(ctx, "TorrServer listens on this computer only. Other devices and the web app reach it through") }
-					<a href="/settings/apps" class="link link-primary">{ tr(ctx, "Other apps") }</a>
-					{ tr(ctx, "with logins of their own, over HTTP or HTTPS with this certificate.") }
-				</p>
+				<p class="text-sm text-base-content/70">{ tr(ctx, "TorrServer listens on this computer only: other devices do not reach it.") }</p>
 				if !v.Serving {
 					<p class="text-sm text-base-content/70">{ tr(ctx, "Turn on Serve HTTPS below to use the certificate.") }</p>
 				}

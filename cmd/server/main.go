@@ -24,7 +24,6 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/config"
 	"github.com/lieranderl/moviestracker-app/internal/engine"
 	"github.com/lieranderl/moviestracker-app/internal/events"
-	"github.com/lieranderl/moviestracker-app/internal/gateway"
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
 	"github.com/lieranderl/moviestracker-app/internal/handlers"
 	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
@@ -149,23 +148,8 @@ func main() {
 		}
 	}
 
-	// What plays, in Moviestracker and in other apps, for the dashboard.
+	// What plays in Moviestracker, for the dashboard.
 	plays := streams.New(30 * time.Second)
-
-	// Other apps (TorrServe, Lampa) reach TorrServer here once an admin
-	// turns it on in Settings → Other apps; nothing listens until then.
-	// Both ports serve the same gateway: HTTP, and HTTPS with the certificate
-	// TorrServer serves (Settings → HTTPS).
-	apps := gateway.New(gateway.Config{
-		Store: store,
-		Plays: plays,
-		Upstream: func() gateway.Upstream {
-			url, user, password := torrMgr.Endpoint()
-			return gateway.Upstream{URL: url, User: user, Password: password}
-		},
-	})
-	appsPort := gateway.NewPort(appsListenAddr(), apps)
-	appsTLSPort := gateway.NewPort(appsTLSListenAddr(), apps).WithTLS(gateway.NewCertificates(torrMgr.CertificateFiles).Get)
 
 	// Once a day, unless an admin turned it off, ask GitHub whether a newer
 	// Moviestracker is out, to tell admins and the menu bar and tray apps.
@@ -202,8 +186,6 @@ func main() {
 		Events:            problems,
 		SetupCode:         setupCode,
 		LANAddress:        lanAddressFrom(os.Getenv("MT_LAN_ADDRESS")),
-		AppsPort:          appsPort,
-		AppsTLSPort:       appsTLSPort,
 	})
 	if err != nil {
 		slog.Error("server configuration failed", "error", err)
@@ -271,8 +253,6 @@ func main() {
 		}
 
 		stopReleases()
-		_ = appsPort.Close()
-		_ = appsTLSPort.Close()
 		// Close background stores cleanly
 		server.Close()
 		if gst != nil {
@@ -650,30 +630,6 @@ func listenAddr() string {
 		return ":" + port
 	}
 	return defaultListen
-}
-
-// defaultAppsListen is where other apps find TorrServer: 8090 is the port
-// TorrServe and Lampa suggest.
-const defaultAppsListen = ":8090"
-
-// appsListenAddr is MT_TORRSERVER_LISTEN (host:port), else :8090.
-func appsListenAddr() string {
-	if addr := strings.TrimSpace(os.Getenv("MT_TORRSERVER_LISTEN")); addr != "" {
-		return addr
-	}
-	return defaultAppsListen
-}
-
-// defaultAppsTLSListen is where other apps find TorrServer over HTTPS: 8091,
-// TorrServer's own HTTPS port.
-const defaultAppsTLSListen = ":8091"
-
-// appsTLSListenAddr is MT_TORRSERVER_TLS_LISTEN (host:port), else :8091.
-func appsTLSListenAddr() string {
-	if addr := strings.TrimSpace(os.Getenv("MT_TORRSERVER_TLS_LISTEN")); addr != "" {
-		return addr
-	}
-	return defaultAppsTLSListen
 }
 
 // checkWritable makes sure this user can write to dir, and says how to fix

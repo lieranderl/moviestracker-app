@@ -10,7 +10,6 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/config"
 	"github.com/lieranderl/moviestracker-app/internal/engine"
 	"github.com/lieranderl/moviestracker-app/internal/events"
-	"github.com/lieranderl/moviestracker-app/internal/gateway"
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
 	"github.com/lieranderl/moviestracker-app/internal/imdb"
 	"github.com/lieranderl/moviestracker-app/internal/jacred"
@@ -64,20 +63,14 @@ type Config struct {
 	// StreamIdle is how long a playback session lasts after its player's
 	// last request (30s when zero).
 	StreamIdle time.Duration
-	// Plays follows what plays, shared with the port for other apps so the
-	// dashboard shows their streams too; nil makes one, with StreamIdle.
+	// Plays follows what plays, for the dashboard; nil makes one, with
+	// StreamIdle.
 	Plays *playback.Tracker
 	// Version is Moviestracker's version, shown on the dashboard.
 	Version string
 	// Updates tells whether a newer Moviestracker has been released; nil
 	// never tells.
 	Updates *update.Checker
-	// AppsPort is the gateway's port, where other apps (TorrServe, Lampa)
-	// reach TorrServer once an admin turns it on; nil hides Other apps.
-	AppsPort *gateway.Port
-	// AppsTLSPort is the gateway's HTTPS port, opened and shut with AppsPort;
-	// it serves the certificate TorrServer serves. Nil without one.
-	AppsTLSPort *gateway.Port
 	// LANAddress returns this machine's address on the local network, used in
 	// links copied while browsing via localhost; nil finds it from the
 	// default route.

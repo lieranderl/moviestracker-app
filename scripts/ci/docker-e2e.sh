@@ -28,9 +28,6 @@ services:
   moviestracker:
     image: $image
     container_name: $project
-    ports:
-      - "8090:8090"
-      - "8091:8091"
 EOF
 cleanup() {
   "${compose[@]}" down --volumes >/dev/null 2>&1 || true
@@ -106,11 +103,7 @@ step "Start with compose.yaml"
 wait_healthy
 [ "$(in_container moviestracker --health && echo ok)" = ok ] || fail "moviestracker --health fails"
 published="$(docker port "$project" | sed 's/ ->.*//' | sort -u | tr '\n' ' ')"
-[ "$published" = "8090/tcp 8091/tcp 8095/tcp " ] || fail "published ports: $published (want 8095/tcp, and 8090/tcp and 8091/tcp from the test's override)"
-[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/echo)" = 000 ] ||
-  fail "TorrServer for other apps answers before anyone switched it on"
-[ "$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:8091/echo)" = 000 ] ||
-  fail "TorrServer for other apps answers over HTTPS before anyone switched it on"
+[ "$published" = "8095/tcp " ] || fail "published ports: $published (want 8095/tcp only)"
 
 step "Moviestracker runs the bundled TorrServer on loopback, all as uid 1000"
 port="$(engine_port "$project")"
@@ -148,25 +141,17 @@ curl -fsS -X POST "$base/api/setup" -H 'Content-Type: application/json' -H 'Data
 [ "$(location /setup)" = "$base/login" ] || fail "setup did not create the administrator"
 engine_password="$(in_container cat /data/engine/accs.db)"
 
-step "TorrServe and Lampa reach TorrServer on port 8090 with a login of their own"
+step "Other apps is gone: nothing listens on 8090 or 8091, and its page is not found"
 jar="$work/cookies"
 action() { curl -fsS -b "$jar" -c "$jar" -X POST "$base$1" -H 'Content-Type: application/json' -H 'Datastar-Request: true' --data "$2"; }
 # As on the sign-in page: accept the disclaimer, then sign in.
 action /api/consent '{"accepted":true}' >/dev/null
 action /api/login "{\"username\":\"e2e\",\"password\":\"$password\"}" >/dev/null
 grep -q datastar_session "$jar" || fail "the administrator could not sign in"
-action /api/settings/apps '{"appsOn":true,"appsInternet":false}' | grep "is open" >/dev/null || fail "Other apps did not switch on"
-created="$(action /api/settings/apps/logins '{"appName":"Living room TV"}')"
-app_password="$(printf '%s' "$created" | grep -oE '[2-9a-hj-km-np-z]{4}-[2-9a-hj-km-np-z]{4}-[2-9a-hj-km-np-z]{4}' | sed -n 1p)"
-[ -n "$app_password" ] || fail "no password for the new app login"
-apps=http://127.0.0.1:8090
-[ "$(curl -fsS -u "livingroomtv:$app_password" $apps/echo)" = "$(awk '$1 == "version" {print $2}' "$root/scripts/torrserver.lock")" ] ||
-  fail "an app with its login does not reach the bundled TorrServer"
-[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST $apps/torrents --data '{"action":"list"}')" = 401 ] ||
-  fail "TorrServer answers apps without a login"
-[ "$(curl -s -o /dev/null -w '%{http_code}' -u "livingroomtv:$app_password" $apps/shutdown)" = 403 ] ||
-  fail "an app can stop TorrServer"
-engine_get /echo >/dev/null || fail "TorrServer stopped"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" "$base/settings/apps")" = 404 ] || fail "/settings/apps is still there"
+# /proc/net/tcp: local port 8090 is 1F9A, 8091 is 1F9B; state 0A is LISTEN.
+gateway_listen="$(in_container cat /proc/net/tcp /proc/net/tcp6 | awk '$4 == "0A" && $2 ~ /:1F9[AB]$/ {print $2}')"
+[ -z "$gateway_listen" ] || fail "something listens on the old ports for other apps: $gateway_listen"
 
 step "Stopping is graceful and quick"
 started=$(date +%s)

@@ -516,3 +516,6 @@ func TestTheJacRedCheckExplainsKeysAndTheDailyLimit(t *testing.T) {
 		t.Errorf("the check should say how many searches are left:\n%s", body)
 	}
 }
+
+// httpGet is a GET request for path.
+func httpGet(path string) *http.Request { return httptest.NewRequest(http.MethodGet, path, nil) }

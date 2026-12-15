@@ -731,7 +731,7 @@ func (m *Manager) SetEndpoint(raw, user, password string) error {
 }
 
 // Endpoint is the current TorrServer's address and login, for requests
-// passed on to it (the gateway for other apps).
+// passed on to it.
 func (m *Manager) Endpoint() (url, user, password string) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

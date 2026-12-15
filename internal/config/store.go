@@ -47,7 +47,8 @@ type State struct {
 	// Titles are the movies and series TorrServer's torrents belong to, by
 	// lowercase info hash, so the TorrServer page links to their pages.
 	Titles map[string]TitleRef `json:"titles,omitempty"`
-	// Gateway opens TorrServer to other apps (TorrServe, Lampa).
+	// Gateway is what is left of Other apps, the removed door for TorrServe
+	// and Lampa: read once at startup to tell an admin who had it on.
 	Gateway Gateway `json:"gateway,omitzero"`
 	// Updates is whether Moviestracker looks for new releases.
 	Updates Updates `json:"updates,omitzero"`
@@ -59,21 +60,10 @@ type Updates struct {
 	Off bool `json:"off,omitempty"`
 }
 
-// Gateway is TorrServer's door for other apps: off until an admin turns it
-// on, and then for the home network unless Internet is on too.
+// Gateway is the saved state of Other apps, which was removed: only whether
+// it was on is read, and the apps' logins are dropped on the next save.
 type Gateway struct {
-	Enabled  bool       `json:"enabled,omitempty"`
-	Internet bool       `json:"internet,omitempty"`
-	Logins   []AppLogin `json:"logins,omitempty"`
-}
-
-// AppLogin is the login one app uses. Only the bcrypt hash of its random
-// password is kept.
-type AppLogin struct {
-	Name         string    `json:"name"`
-	User         string    `json:"user"`
-	PasswordHash string    `json:"passwordHash"`
-	CreatedAt    time.Time `json:"createdAt"`
+	Enabled bool `json:"enabled,omitempty"`
 }
 
 // TitleRef names a TMDB title: Kind is "movie" or "tv".
@@ -163,8 +153,8 @@ type EngineStartup struct {
 	MaxSize     int64  `json:"maxSize,omitempty"`
 	TorrentsDir string `json:"torrentsDir,omitempty"`
 	HTTPS       bool   `json:"https,omitempty"`
-	// Reachable is read only to move an install that opened TorrServer to
-	// other devices to Other apps (the gateway), its only way in now.
+	// Reachable is read only to tell an install that opened TorrServer to
+	// other devices that Other apps, which took that over, was removed.
 	Reachable bool `json:"reachable,omitempty"`
 }
 
@@ -268,7 +258,6 @@ func (st State) clone() State {
 	c := st
 	c.Users = append([]User(nil), st.Users...)
 	c.Sessions = append([]Session(nil), st.Sessions...)
-	c.Gateway.Logins = append([]AppLogin(nil), st.Gateway.Logins...)
 	c.Titles = maps.Clone(st.Titles)
 	return c
 }

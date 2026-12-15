@@ -50,7 +50,7 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 	if id != "security" && id != "users" && !s.usingTorrServer() {
 		sec, ok := seedpipeSectionByID(id)
 		if !ok {
-			http.NotFound(w, r) // GStreamer, HTTPS, other apps: TorrServer's
+			http.NotFound(w, r) // GStreamer, HTTPS: TorrServer's
 			return
 		}
 		templ.Handler(views.SettingsPage(user, s.seedpipeSectionView(ctx, sec))).ServeHTTP(w, r)
@@ -61,12 +61,6 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 		templ.Handler(views.SettingsPage(user, s.gstreamerView(ctx))).ServeHTTP(w, r)
 	case "security":
 		templ.Handler(views.SecurityPage(user, views.SourceStatus{})).ServeHTTP(w, r)
-	case "apps":
-		if s.appsPort == nil {
-			http.NotFound(w, r)
-			return
-		}
-		templ.Handler(views.AppsPage(user, s.appsView(r), views.SourceStatus{})).ServeHTTP(w, r)
 	case "users":
 		templ.Handler(views.UsersPage(user, s.usersView(r.Context(), user))).ServeHTTP(w, r)
 	default:

@@ -24,7 +24,7 @@ func (s *Server) torrentEngine() torrents.Engine { return s.active.Load().engine
 func (s *Server) engineKind() string { return s.active.Load().kind }
 
 // usingTorrServer reports whether TorrServer is the engine in use: what only
-// TorrServer does (GStreamer, its settings, HTTPS, other apps) is offered
+// TorrServer does (GStreamer, its settings, HTTPS) is offered
 // only then.
 func (s *Server) usingTorrServer() bool { return s.engineKind() == config.EngineTorrServer }
 
@@ -41,11 +41,6 @@ func (s *Server) useEngine(kind string) {
 	// What was read from the old engine is no longer true; the live topics
 	// read the new one on their next poll.
 	s.hlsOutputs.clear()
-	if next.kind == config.EngineTorrServer {
-		s.openAppsPort()
-	} else {
-		s.shutAppsPorts()
-	}
 }
 
 // engineName names the engine in use for people.
@@ -57,7 +52,7 @@ func (s *Server) engineName() string {
 }
 
 // torrServerOnly serves h only while TorrServer is the engine: its settings,
-// GStreamer, HTTPS and other apps do not exist for another engine.
+// GStreamer and HTTPS do not exist for another engine.
 func (s *Server) torrServerOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.usingTorrServer() {

@@ -13,7 +13,7 @@ import (
 const torrServerImport = `"github.com/lieranderl/moviestracker-app/internal/torrserver"`
 
 // torrServerOnly are the files outside internal/torrserver that may import
-// it: what only TorrServer does (GStreamer, its settings, HTTPS, the gateway),
+// it: what only TorrServer does (GStreamer, its settings, HTTPS),
 // its address and process, and the web app's reading of the TorrServer JSON
 // the browser posts. Dropping TorrServer means deleting or rewriting exactly
 // these; everything else talks to an engine through internal/torrents.
