@@ -126,7 +126,8 @@ container-stop:
 	container rm -f $(CONTAINER_NAME) 2>/dev/null || true
 
 # Development keeps its accounts and keys apart from a real install, and runs
-# the pinned seedpipe (bin/seedpipe), fetched again when the lock changes.
+# the pinned seedpipe (bin/seedpipe), fetched again when its lock
+# (internal/seedpipe/seedpipe.lock) changes.
 DEV_DATA_DIR ?= .devdata
 DEV_ENV = MT_DATA_DIR=$(DEV_DATA_DIR) MT_SEEDPIPE_BIN=$(CURDIR)/bin/seedpipe
 
@@ -143,7 +144,7 @@ winapp:
 	scripts/winapp.sh $(VERSION)
 
 # One download yields both: seedpipe, and seedpipe-hls-worker beside it.
-bin/seedpipe: scripts/seedpipe.lock
+bin/seedpipe: internal/seedpipe/seedpipe.lock
 	scripts/fetch-seedpipe.sh $@
 
 bin/seedpipe-hls-worker: bin/seedpipe

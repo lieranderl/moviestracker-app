@@ -302,3 +302,49 @@ func TestAnExternalSeedpipeChosenMeanwhileStaysInUse(t *testing.T) {
 		t.Errorf("%s is in use, want the external seedpipe", url)
 	}
 }
+
+// A seedpipe version still pending at start was being switched to when
+// Moviestracker stopped, so it is not trusted again.
+func TestASeedpipeVersionInterruptedMidSwitchIsNotRunAgain(t *testing.T) {
+	t.Setenv("MT_SEEDPIPE_BIN", "")
+	dataDir := t.TempDir()
+	if err := seedpipe.SetPending(dataDir, "1.9.0"); err != nil {
+		t.Fatal(err)
+	}
+	executable := filepath.Join(t.TempDir(), "moviestracker")
+	if p := seedpipeProgram(os.Getenv, executable, dataDir); p.Binary != "" {
+		t.Errorf("chose %q with no seedpipe installed", p.Binary)
+	}
+	if bad, err := seedpipe.BadVersions(dataDir); err != nil || bad["1.9.0"] != "interrupted" {
+		t.Errorf("the interrupted version is marked %q (%v), want %q", bad["1.9.0"], err, "interrupted")
+	}
+	if got := seedpipe.Pending(dataDir); got != "" {
+		t.Errorf("version %q is still pending", got)
+	}
+}
+
+// Moviestracker stopped during the switch, after the new version may have
+// changed the state: the previous version runs on the state of before.
+func TestTheStateOfBeforeAnInterruptedSwitchIsPutBack(t *testing.T) {
+	t.Setenv("MT_SEEDPIPE_BIN", "")
+	dataDir := t.TempDir()
+	if err := seedpipe.SetPending(dataDir, "1.9.0"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(dataDir, "seedpipe")
+	for name, content := range map[string]string{"state": "new", "state.previous": "old"} {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name, "torrents.db"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedpipeProgram(os.Getenv, filepath.Join(t.TempDir(), "moviestracker"), dataDir)
+	if db, err := os.ReadFile(filepath.Join(dir, "state", "torrents.db")); err != nil || string(db) != "old" { // #nosec G304 -- the test's temporary directory
+		t.Errorf("state = %q, %v, want the state of before the switch", db, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "state.previous")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the copy of the state is still there: %v", err)
+	}
+}

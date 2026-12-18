@@ -93,7 +93,7 @@ fi
 step "The image carries the pinned seedpipe, and no TorrServer"
 docker run --rm --entrypoint test "$image" ! -e /usr/local/bin/torrserver ||
   fail "the image still carries /usr/local/bin/torrserver"
-[ "$(docker run --rm --entrypoint /usr/local/bin/seedpipe "$image" --version | awk '{print $2}')" = "$(awk '$1 == "version" {print $2}' "$root/scripts/seedpipe.lock")" ] ||
+[ "$(docker run --rm --entrypoint /usr/local/bin/seedpipe "$image" --version | awk '{print $2}')" = "$(awk '$1 == "version" {print $2}' "$root/internal/seedpipe/seedpipe.lock")" ] ||
   fail "/usr/local/bin/seedpipe is not the pinned seedpipe"
 docker run --rm --entrypoint /usr/local/bin/seedpipe-hls-worker "$image" --check >/dev/null ||
   fail "seedpipe's HLS worker cannot run with the image's GStreamer"
