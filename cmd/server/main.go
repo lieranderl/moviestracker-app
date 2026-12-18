@@ -311,20 +311,23 @@ func newSeedpipe(dataDir string, eng *seedpipe.Engine, oldTorrents importer) *se
 
 // seedpipeProgram is the seedpipe to run (seedpipe.Choose). A version still
 // pending was being switched to when Moviestracker stopped, so the state of
-// before is put back and it is marked bad first, not to be run again. It
-// stays pending until the state is back.
+// before is put back and it is marked bad first, not to be run again. Until
+// the state is back no seedpipe runs, MT_SEEDPIPE_BIN aside: the previous
+// version must not run on the new one's state, or on none. The version stays
+// pending, so the next start tries again.
 func seedpipeProgram(getenv func(string) string, executable, dataDir string) seedpipe.Program {
 	if v := seedpipe.Pending(dataDir); v != "" {
-		recovered := seedpipe.RecoverInterruptedSwitch(filepath.Join(dataDir, "seedpipe"))
-		if recovered != nil {
-			slog.Error("cannot put back the seedpipe state of before the interrupted switch", "version", v, "error", recovered)
-		}
-		switch err := seedpipe.MarkBad(dataDir, v, "interrupted"); {
-		case err != nil:
+		if err := seedpipe.MarkBad(dataDir, v, "interrupted"); err != nil {
 			slog.Warn("cannot mark the interrupted seedpipe version bad", "version", v, "error", err)
-		case recovered != nil:
-			// Still pending, so the next start puts the state back.
-		default:
+		}
+		if err := seedpipe.RecoverInterruptedSwitch(filepath.Join(dataDir, "seedpipe")); err != nil {
+			slog.Error("cannot put back the seedpipe state of before the interrupted switch; seedpipe does not start", "version", v, "error", err)
+			if p := seedpipe.Choose(getenv, executable, dataDir); p.Override {
+				return p
+			}
+			return seedpipe.Program{}
+		}
+		if bad, err := seedpipe.BadVersions(dataDir); err == nil && bad[v] != "" {
 			if err := seedpipe.ClearPending(dataDir); err != nil {
 				slog.Warn("cannot clear the pending seedpipe version", "version", v, "error", err)
 			}

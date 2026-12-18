@@ -23,8 +23,11 @@ var errSwitchStopped = errors.New("seedpipe was stopped during the switch")
 // The HLS worker of to must pass its check first; when it fails, nothing is
 // stopped. Then seedpipe stops, its state is copied to state.previous and to
 // starts. It must keep running, as to.Version when that is known, for the
-// whole health window, and then pass verify (when not nil). When any of that
-// fails, the previous seedpipe is put back with the state of before and
+// whole health window, and then pass verify (when not nil). Then commit (when
+// not nil) records that to is kept, such as by clearing its pending version,
+// while the copy of the state still exists; only then is the copy removed. So
+// a stop between the two leaves the copy an interrupted switch needs. When
+// any of that fails, the previous seedpipe is put back with the state of before and
 // started again, and the error wraps ErrRolledBack and the cause. When the
 // state cannot be put back the previous seedpipe is not started, so it does
 // not run on a damaged state; when it does not start, the error tells that
@@ -36,7 +39,7 @@ var errSwitchStopped = errors.New("seedpipe was stopped during the switch")
 // the health window and verify (through its context) stop, the previous
 // version and its state are put back, and nothing is started again. A
 // Switch while another is under way is refused.
-func (l *Launcher) Switch(ctx context.Context, to Program, health time.Duration, verify func(context.Context) error) error {
+func (l *Launcher) Switch(ctx context.Context, to Program, health time.Duration, verify func(context.Context) error, commit func() error) error {
 	l.mu.Lock()
 	if l.endSwitch != nil {
 		l.mu.Unlock()
@@ -105,6 +108,9 @@ func (l *Launcher) Switch(ctx context.Context, to Program, health time.Duration,
 	}
 	if cause == nil && verify != nil {
 		cause = verify(ctx)
+	}
+	if cause == nil && commit != nil {
+		cause = commit()
 	}
 	if cause == nil {
 		// The copy is gone once to is kept: one left behind tells of a

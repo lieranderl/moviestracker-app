@@ -116,7 +116,7 @@ func TestSwitchingSeedpipeRunsTheNewVersionWithItsWorker(t *testing.T) {
 	root := t.TempDir()
 	old, next := versioned(t, root, "1.0.0"), versioned(t, root, "1.1.0")
 	l := startProgram(t, t.TempDir(), old)
-	if err := l.Switch(t.Context(), next, 300*time.Millisecond, nil); err != nil {
+	if err := l.Switch(t.Context(), next, 300*time.Millisecond, nil, nil); err != nil {
 		t.Fatalf("switch: %v", err)
 	}
 	runs(t, l, next)
@@ -126,7 +126,7 @@ func TestASeedpipeThatCrashesAfterTheSwitchIsRolledBack(t *testing.T) {
 	root := t.TempDir()
 	old, next := versioned(t, root, "1.0.0"), versioned(t, root, "1.1.0", crashMark)
 	l := startProgram(t, t.TempDir(), old)
-	err := l.Switch(t.Context(), next, time.Second, nil)
+	err := l.Switch(t.Context(), next, time.Second, nil, nil)
 	if !errors.Is(err, seedpipe.ErrRolledBack) {
 		t.Fatalf("switch to a crashing seedpipe: %v, want it rolled back", err)
 	}
@@ -152,11 +152,11 @@ func TestASwitchThatEndsLeavesNoCopyOfTheState(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "state"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Switch(t.Context(), next, 100*time.Millisecond, nil); err != nil {
+	if err := l.Switch(t.Context(), next, 100*time.Millisecond, nil, nil); err != nil {
 		t.Fatalf("switch: %v", err)
 	}
 	previousGone(t, dir)
-	if err := l.Switch(t.Context(), broken, time.Second, nil); !errors.Is(err, seedpipe.ErrRolledBack) {
+	if err := l.Switch(t.Context(), broken, time.Second, nil, nil); !errors.Is(err, seedpipe.ErrRolledBack) {
 		t.Fatalf("switch to a crashing seedpipe: %v, want it rolled back", err)
 	}
 	previousGone(t, dir)
@@ -184,7 +184,7 @@ func TestAFailedVerifyRollsBackAndRestoresTheState(t *testing.T) {
 		}
 		return refused
 	}
-	err := l.Switch(t.Context(), next, 100*time.Millisecond, verify)
+	err := l.Switch(t.Context(), next, 100*time.Millisecond, verify, nil)
 	if !errors.Is(err, seedpipe.ErrRolledBack) || !errors.Is(err, refused) {
 		t.Fatalf("switch = %v, want it rolled back because of the verify", err)
 	}
@@ -202,7 +202,7 @@ func TestABrokenWorkerStopsTheSwitchBeforeAnythingStops(t *testing.T) {
 	old, next := versioned(t, root, "1.0.0"), versioned(t, root, "1.1.0", badWorkerMark)
 	l := startProgram(t, t.TempDir(), old)
 	pid := l.Status().PID
-	err := l.Switch(t.Context(), next, 300*time.Millisecond, nil)
+	err := l.Switch(t.Context(), next, 300*time.Millisecond, nil, nil)
 	if err == nil || errors.Is(err, seedpipe.ErrRolledBack) {
 		t.Fatalf("switch to a broken worker = %v, want it refused before a rollback was needed", err)
 	}
@@ -217,7 +217,7 @@ func TestARestartWaitsForASwitch(t *testing.T) {
 	old, next := versioned(t, root, "1.0.0"), versioned(t, root, "1.1.0")
 	l := startProgram(t, t.TempDir(), old)
 	switched := make(chan error, 1)
-	go func() { switched <- l.Switch(context.Background(), next, 500*time.Millisecond, nil) }()
+	go func() { switched <- l.Switch(context.Background(), next, 500*time.Millisecond, nil, nil) }()
 	for deadline := time.Now().Add(10 * time.Second); l.Program().Version != next.Version; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the switch did not begin")
@@ -280,7 +280,7 @@ func TestAStopDuringTheWorkerCheckOfASwitchLeavesSeedpipeStopped(t *testing.T) {
 	l := startProgram(t, dir, old)
 	url, token := l.Endpoint()
 	switched := make(chan error, 1)
-	go func() { switched <- l.Switch(context.Background(), next, 100*time.Millisecond, nil) }()
+	go func() { switched <- l.Switch(context.Background(), next, 100*time.Millisecond, nil, nil) }()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
 		if _, err := os.Stat(filepath.Join(dir, "checking")); err == nil {
 			break
@@ -301,7 +301,7 @@ func TestAStopDuringTheHealthWindowOfASwitchEndsItAtOnce(t *testing.T) {
 	old, next := versioned(t, root, "1.0.0"), versioned(t, root, "1.1.0")
 	l := startProgram(t, dir, old)
 	switched := make(chan error, 1)
-	go func() { switched <- l.Switch(context.Background(), next, time.Minute, nil) }()
+	go func() { switched <- l.Switch(context.Background(), next, time.Minute, nil, nil) }()
 	for deadline := time.Now().Add(10 * time.Second); l.Program().Version != next.Version || l.Status().State != seedpipe.Running; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the new seedpipe did not start")
@@ -324,7 +324,7 @@ func TestASwitchStartsTheNewSeedpipeWithTheWorkerItChecked(t *testing.T) {
 	slowCheck(t, next, 300*time.Millisecond)
 	l := startProgram(t, dir, old, func(c *seedpipe.LaunchConfig) { c.WorkerWait = 50 * time.Millisecond })
 	switched := make(chan error, 1)
-	go func() { switched <- l.Switch(context.Background(), next, time.Second, nil) }()
+	go func() { switched <- l.Switch(context.Background(), next, time.Second, nil, nil) }()
 	// Every process the new version runs as, while the switch goes on.
 	pids := map[int]bool{}
 	for {
@@ -355,7 +355,7 @@ func TestASeedpipeAnsweringAsAnotherVersionIsRolledBack(t *testing.T) {
 	old, next := versioned(t, root, "1.0.0"), versioned(t, root, "1.1.0")
 	next.Version = "1.2.0" // a folder holding another version than it is named for
 	l := startProgram(t, t.TempDir(), old)
-	err := l.Switch(t.Context(), next, 300*time.Millisecond, nil)
+	err := l.Switch(t.Context(), next, 300*time.Millisecond, nil, nil)
 	if !errors.Is(err, seedpipe.ErrRolledBack) {
 		t.Fatalf("switch to a mislabelled seedpipe = %v, want it rolled back", err)
 	}
@@ -381,7 +381,7 @@ func TestAStateThatCannotBePutBackLeavesSeedpipeStopped(t *testing.T) {
 		}
 		return refused
 	}
-	err := l.Switch(t.Context(), next, 100*time.Millisecond, verify)
+	err := l.Switch(t.Context(), next, 100*time.Millisecond, verify, nil)
 	if err == nil || errors.Is(err, seedpipe.ErrRolledBack) || !errors.Is(err, refused) {
 		t.Fatalf("switch = %v, want it failed without a rollback", err)
 	}
@@ -391,4 +391,46 @@ func TestAStateThatCannotBePutBackLeavesSeedpipeStopped(t *testing.T) {
 	if got := l.Program(); got.Version != old.Version {
 		t.Errorf("the next start runs %+v, want the previous version %s", got, old.Version)
 	}
+}
+
+// The caller commits the switch (clears its pending version) while the copy
+// of the state of before still exists, so a stop between the two never
+// leaves the new state without the copy that an interrupted switch needs.
+func TestTheSwitchIsCommittedWhileTheCopyOfTheStateStillExists(t *testing.T) {
+	root, dir := t.TempDir(), t.TempDir()
+	old, next := versioned(t, root, "1.0.0"), versioned(t, root, "1.1.0")
+	l := startProgram(t, dir, old)
+	if err := os.MkdirAll(filepath.Join(dir, "state"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	committed := false
+	commit := func() error {
+		if _, err := os.Stat(filepath.Join(dir, "state.previous")); err != nil {
+			t.Errorf("committed without the copy of the state: %v", err)
+		}
+		committed = true
+		return nil
+	}
+	if err := l.Switch(t.Context(), next, 100*time.Millisecond, nil, commit); err != nil {
+		t.Fatalf("switch: %v", err)
+	}
+	if !committed {
+		t.Error("the switch was never committed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "state.previous")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the copy of the state outlives the commit: %v", err)
+	}
+	runs(t, l, next)
+}
+
+func TestASwitchThatCannotBeCommittedIsRolledBack(t *testing.T) {
+	root := t.TempDir()
+	old, next := versioned(t, root, "1.0.0"), versioned(t, root, "1.1.0")
+	l := startProgram(t, t.TempDir(), old)
+	refused := errors.New("cannot clear the pending version")
+	err := l.Switch(t.Context(), next, 100*time.Millisecond, nil, func() error { return refused })
+	if !errors.Is(err, seedpipe.ErrRolledBack) || !errors.Is(err, refused) {
+		t.Fatalf("switch = %v, want a rollback for %v", err, refused)
+	}
+	runs(t, l, old)
 }

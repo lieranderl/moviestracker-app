@@ -348,3 +348,36 @@ func TestTheStateOfBeforeAnInterruptedSwitchIsPutBack(t *testing.T) {
 		t.Errorf("the copy of the state is still there: %v", err)
 	}
 }
+
+// When the state of before an interrupted switch cannot be put back, no
+// seedpipe runs: the previous version must not run on the new version's
+// state, or on none.
+func TestNoSeedpipeRunsWhileTheStateOfBeforeCannotBePutBack(t *testing.T) {
+	t.Setenv("MT_SEEDPIPE_BIN", "")
+	dataDir, app := t.TempDir(), t.TempDir()
+	for _, name := range []string{"seedpipe", "seedpipe-hls-worker"} {
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		if err := os.WriteFile(filepath.Join(app, name), []byte("#!/bin/sh\n"), 0o700); err != nil { // #nosec G306 -- a program
+			t.Fatal(err)
+		}
+	}
+	if err := seedpipe.SetPending(dataDir, "1.9.0"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(dataDir, "seedpipe")
+	if err := os.MkdirAll(filepath.Join(dir, "state"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A copy that cannot be put back: a file, not a folder.
+	if err := os.WriteFile(filepath.Join(dir, "state.previous"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p := seedpipeProgram(os.Getenv, filepath.Join(app, "moviestracker"), dataDir); p.Binary != "" {
+		t.Errorf("chose %q although the state of before was not put back", p.Binary)
+	}
+	if got := seedpipe.Pending(dataDir); got != "1.9.0" {
+		t.Errorf("pending = %q, want 1.9.0 kept for the next start", got)
+	}
+}
