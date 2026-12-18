@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Downloads the pinned seedpipe archive (its HLS build), refuses it unless
-# its SHA-256 matches seedpipe.lock, and installs its program to dest and
-# its HLS worker beside it (seedpipe-hls-worker, .exe on Windows).
+# its SHA-256 matches internal/seedpipe/seedpipe.lock, and installs its
+# program to dest and its HLS worker beside it (seedpipe-hls-worker, .exe on
+# Windows).
 #
 #   fetch-seedpipe.sh [dest] [licenses-dir]    seedpipe for this machine
 #   SP_TARGET=linux/arm64 fetch-seedpipe.sh dest …   for another platform
@@ -11,7 +12,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-lock="$here/seedpipe.lock"
+lock="$here/../internal/seedpipe/seedpipe.lock"
 version="$(awk '$1 == "version" {print $2}' "$lock")"
 dest="${1:-$here/../bin/seedpipe}"
 licenses="${2:-}"

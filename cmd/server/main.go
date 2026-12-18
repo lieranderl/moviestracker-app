@@ -274,16 +274,17 @@ func platform() update.Platform {
 // when the worker's check passes.
 func newSeedpipe(dataDir string, eng *seedpipe.Engine, oldTorrents importer) *seedpipe.Launcher {
 	executable, _ := os.Executable()
-	binary := seedpipe.FindBinary(os.Getenv, executable, dataDir)
-	if binary == "" {
+	program := seedpipeProgram(os.Getenv, executable, dataDir)
+	if program.Binary == "" {
 		slog.Info("no seedpipe program found; managed seedpipe is unavailable")
 		return nil
 	}
-	worker := seedpipe.FindWorker(binary)
-	slog.Info("seedpipe program", "path", binary, "hls_worker", worker)
+	slog.Info("seedpipe program", "path", program.Binary, "hls_worker", program.Worker,
+		"version", program.Version, "downloaded", downloaded(program, dataDir), "override", program.Override)
 	return seedpipe.NewLauncher(seedpipe.LaunchConfig{
-		Binary:    binary,
-		HLSWorker: worker,
+		Binary:    program.Binary,
+		HLSWorker: program.Worker,
+		Version:   program.Version,
 		// The HLS worker uses the GStreamer the app downloaded, even since
 		// start, or else the one its own installer put on the computer (on
 		// Windows, the official MSVC runtime's bin added to PATH).
@@ -306,6 +307,40 @@ func newSeedpipe(dataDir string, eng *seedpipe.Engine, oldTorrents importer) *se
 			oldTorrents.Ready(seedpipe.NewEngine(url, token))
 		},
 	})
+}
+
+// seedpipeProgram is the seedpipe to run (seedpipe.Choose). A version still
+// pending was being switched to when Moviestracker stopped, so the state of
+// before is put back and it is marked bad first, not to be run again. Until
+// the state is back no seedpipe runs, MT_SEEDPIPE_BIN aside: the previous
+// version must not run on the new one's state, or on none. The version stays
+// pending, so the next start tries again.
+func seedpipeProgram(getenv func(string) string, executable, dataDir string) seedpipe.Program {
+	if v := seedpipe.Pending(dataDir); v != "" {
+		if err := seedpipe.MarkBad(dataDir, v, "interrupted"); err != nil {
+			slog.Warn("cannot mark the interrupted seedpipe version bad", "version", v, "error", err)
+		}
+		if err := seedpipe.RecoverInterruptedSwitch(filepath.Join(dataDir, "seedpipe")); err != nil {
+			slog.Error("cannot put back the seedpipe state of before the interrupted switch; seedpipe does not start", "version", v, "error", err)
+			if p := seedpipe.Choose(getenv, executable, dataDir); p.Override {
+				return p
+			}
+			return seedpipe.Program{}
+		}
+		if bad, err := seedpipe.BadVersions(dataDir); err == nil && bad[v] != "" {
+			if err := seedpipe.ClearPending(dataDir); err != nil {
+				slog.Warn("cannot clear the pending seedpipe version", "version", v, "error", err)
+			}
+		}
+	}
+	return seedpipe.Choose(getenv, executable, dataDir)
+}
+
+// downloaded reports whether p is a seedpipe the app downloaded, in
+// <dataDir>/seedpipe/bin/<version>/, rather than the one it came with.
+func downloaded(p seedpipe.Program, dataDir string) bool {
+	bin, err := filepath.Abs(filepath.Join(dataDir, "seedpipe", "bin"))
+	return err == nil && p.Version != "" && filepath.Dir(p.Binary) == filepath.Join(bin, p.Version)
 }
 
 // importer takes the torrents of the TorrServer that ran here, once
