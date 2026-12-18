@@ -210,10 +210,20 @@ func RecoverInterruptedSwitch(dir string) error {
 // the copy.
 func restoreState(dir string) error {
 	state, previous := filepath.Join(dir, "state"), filepath.Join(dir, "state.previous")
+	// Checked first, so a damaged copy leaves the state as it is. A copy
+	// that is not a folder is damaged: copying from it fails on some
+	// systems and copies nothing on others (Windows).
+	info, err := os.Stat(previous)
+	switch {
+	case err == nil && !info.IsDir():
+		return fmt.Errorf("the copy of the seedpipe state is damaged: %s is not a folder", previous)
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("read the copy of the seedpipe state: %w", err)
+	}
 	if err := os.RemoveAll(state); err != nil {
 		return fmt.Errorf("remove the seedpipe state of the new version: %w", err)
 	}
-	if _, err := os.Stat(previous); errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err := copyDir(previous, state); err != nil {
