@@ -311,7 +311,7 @@ directive signs the uninstaller too.
 
 - Go modules and tools are pinned in `go.mod`; `go tool` runs the tools.
 - seedpipe and its HLS worker are pinned by version and SHA-256 in
-  `scripts/seedpipe.lock` (the Docker image too).
+  `internal/seedpipe/seedpipe.lock` (the Docker image too).
 - The Docker base images are pinned by tag and digest in the `Dockerfile`;
   GStreamer in the image is Debian 13's.
 - GStreamer for the Mac app is pinned in `macos/install-gstreamer.sh`. On
@@ -326,7 +326,7 @@ at least a week old (`scripts/update-pins.sh`, which you can also run
 yourself: it takes the `.sha256sum` beside GStreamer's installer and the one
 PyPI publishes for each Windows package (once all of them are uploaded), and
 skips GStreamer's odd, development minor versions). CI builds and tests the apps and the image with
-it; before merging, play an MKV (HLS) and an MP4 (Direct) in the Mac app. seedpipe is moved by hand (`scripts/seedpipe.lock`, with its `-hls` archives); a bump needs the same check, and an MKV played as HLS in the web app against `seedpipe-hls serve --web-hls`. The
+it; before merging, play an MKV (HLS) and an MP4 (Direct) in the Mac app. seedpipe is moved by hand (`internal/seedpipe/seedpipe.lock`, with its `-hls` archives); a bump needs the same check, and an MKV played as HLS in the web app against `seedpipe-hls serve --web-hls`. The
 next release carries the new versions to everyone; nothing updates them in
 installed apps on its own.
 

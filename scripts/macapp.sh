@@ -21,7 +21,7 @@ set -euo pipefail
 version="${1:?usage: macapp.sh <version>}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dist="${DIST:-$root/dist}"
-sp_version="$(awk '$1 == "version" {print $2}' "$root/scripts/seedpipe.lock")"
+sp_version="$(awk '$1 == "version" {print $2}' "$root/internal/seedpipe/seedpipe.lock")"
 # shellcheck source=scripts/shared-keys.sh
 . "$root/scripts/shared-keys.sh"
 

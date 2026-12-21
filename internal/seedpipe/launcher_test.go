@@ -22,7 +22,11 @@ import (
 // fakeEnv makes the test binary a stand-in seedpipe: `serve --listen
 // IP:PORT` answering /healthz, /api/v1/status and /api/v1/shutdown behind
 // SEEDPIPE_TOKEN, and exiting on POST /crash. It writes its command line to
-// args in its working directory.
+// args in its working directory. It reports the name of its folder as its
+// version when that is one (else 0.2.0), and exits soon after it answers
+// when a crash file sits beside it. Run as `--check`, it is the HLS worker,
+// failing when a badworker file sits beside it, and taking as long as a
+// slowworker file beside it says.
 const fakeEnv = "SEEDPIPE_TEST_FAKE"
 
 func TestMain(m *testing.M) {
@@ -34,6 +38,27 @@ func TestMain(m *testing.M) {
 }
 
 func runFake() {
+	beside := func(name string) bool {
+		_, err := os.Stat(filepath.Join(filepath.Dir(os.Args[0]), name)) // #nosec G703 -- a marker beside the stand-in itself
+		return err == nil
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--check" {
+		if beside(badWorkerMark) {
+			os.Exit(1)
+		}
+		// A worker slow to check says so in its working directory first.
+		if slow, err := os.ReadFile(filepath.Join(filepath.Dir(os.Args[0]), slowWorkerMark)); err == nil { // #nosec G304 G703 -- a marker beside the stand-in itself
+			if d, err := time.ParseDuration(strings.TrimSpace(string(slow))); err == nil {
+				_ = os.WriteFile("checking", nil, 0o600)
+				time.Sleep(d)
+			}
+		}
+		return
+	}
+	version := "0.2.0"
+	if v, ok := seedpipe.ParseVersion(filepath.Base(filepath.Dir(os.Args[0]))); ok {
+		version = v.String()
+	}
 	_ = os.WriteFile("args", []byte(strings.Join(os.Args[1:], "\n")), 0o600) // #nosec G703 -- the stand-in's own working directory
 	listen := ""
 	for i, a := range os.Args {
@@ -52,6 +77,9 @@ func runFake() {
 	if err != nil {
 		os.Exit(2)
 	}
+	if beside(crashMark) {
+		time.AfterFunc(150*time.Millisecond, func() { os.Exit(3) })
+	}
 	mux := http.NewServeMux()
 	authed := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +92,7 @@ func runFake() {
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /api/v1/status", authed(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"version":"0.2.0","cache":{"configured_bytes":67108864}}`))
+		_, _ = w.Write([]byte(`{"version":"` + version + `","cache":{"configured_bytes":67108864}}`)) // #nosec G705 -- a test stand-in; the version is its own folder name
 	}))
 	mux.HandleFunc("POST /api/v1/shutdown", authed(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusAccepted)

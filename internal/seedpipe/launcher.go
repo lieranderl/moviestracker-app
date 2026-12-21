@@ -42,6 +42,8 @@ const (
 type LaunchConfig struct {
 	// Binary is the seedpipe program.
 	Binary string
+	// Version is the version of Binary when it is known ("" otherwise).
+	Version string
 	// Dir holds everything of this seedpipe: its token, config, state and
 	// logs (<data>/seedpipe).
 	Dir string
@@ -86,12 +88,19 @@ type Launcher struct {
 	cfg  LaunchConfig
 	http *http.Client
 
+	// op lets one Start, Stop, Restart or Switch work at a time.
+	op sync.Mutex
+
 	mu       sync.Mutex
+	program  Program // the seedpipe and worker to run; a Switch changes it
 	token    string
 	status   LaunchStatus
 	run      *run
 	starting *startJob // a Start under way: one at a time, and Stop ends it
-	webHLS   string    // the --web-hls flag the last worker check allowed, or ""
+	stops    uint64    // how many times Stop was called: a Switch it came during gives up
+	// endSwitch ends the context of a Switch under way, or is nil.
+	endSwitch context.CancelFunc
+	webHLS    string // the --web-hls flag the last worker check allowed, or ""
 }
 
 // startJob is a Start under way: Stop closes cancel and waits for done.
@@ -128,7 +137,19 @@ func NewLauncher(cfg LaunchConfig) *Launcher {
 	if dir, err := filepath.Abs(cfg.Dir); err == nil {
 		cfg.Dir = dir
 	}
-	return &Launcher{cfg: cfg, http: &http.Client{Timeout: 3 * time.Second}, status: LaunchStatus{State: Stopped}}
+	return &Launcher{
+		cfg:     cfg,
+		http:    &http.Client{Timeout: 3 * time.Second},
+		program: Program{Binary: cfg.Binary, Worker: cfg.HLSWorker, Version: cfg.Version},
+		status:  LaunchStatus{State: Stopped},
+	}
+}
+
+// Program returns the seedpipe and HLS worker the launcher runs.
+func (l *Launcher) Program() Program {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.program
 }
 
 // Status returns a snapshot of seedpipe.
@@ -157,6 +178,14 @@ var (
 // Start launches seedpipe and returns once it answers. A crash after that is
 // handled by restarting it until Stop.
 func (l *Launcher) Start(ctx context.Context) error {
+	l.op.Lock()
+	defer l.op.Unlock()
+	return l.start(ctx, "")
+}
+
+// start launches seedpipe. checked is the --web-hls flag of a worker whose
+// check has just passed, or "" to check the worker now.
+func (l *Launcher) start(ctx context.Context, checked string) error {
 	l.mu.Lock()
 	switch {
 	case l.run != nil:
@@ -169,6 +198,7 @@ func (l *Launcher) Start(ctx context.Context) error {
 	job := &startJob{cancel: make(chan struct{}), done: make(chan struct{})}
 	l.starting = job
 	l.status = LaunchStatus{State: Starting}
+	program := l.program
 	l.mu.Unlock()
 	defer close(job.done)
 	defer func() {
@@ -185,7 +215,7 @@ func (l *Launcher) Start(ctx context.Context) error {
 		l.mu.Unlock()
 		return err
 	}
-	if _, err := os.Stat(l.cfg.Binary); err != nil {
+	if _, err := os.Stat(program.Binary); err != nil {
 		return fail(fmt.Errorf("seedpipe program not found: %w", err))
 	}
 	if err := os.MkdirAll(l.cfg.Dir, 0o700); err != nil {
@@ -200,7 +230,10 @@ func (l *Launcher) Start(ctx context.Context) error {
 	if err := writeIfMissing(filepath.Join(l.cfg.Dir, "config.json"), "{}\n"); err != nil {
 		return fail(err)
 	}
-	check := l.checkWorker()
+	check := passedCheck(checked)
+	if checked == "" {
+		check = l.checkWorker(program.Worker)
+	}
 	started := false
 	defer func() {
 		if !started {
@@ -255,18 +288,29 @@ func (l *Launcher) Start(ctx context.Context) error {
 }
 
 // Stop ends seedpipe, or a Start under way: SIGTERM (a shutdown request on
-// Windows), then a kill after 10 seconds.
+// Windows), then a kill after 10 seconds. A Switch under way ends too,
+// starting nothing more, and Stop waits until it has.
 func (l *Launcher) Stop() error {
 	l.mu.Lock()
-	r, job := l.run, l.starting
-	l.run, l.starting = nil, nil
-	if job != nil {
+	l.stops++
+	if job := l.starting; job != nil {
+		l.starting = nil
 		close(job.cancel)
 	}
-	l.mu.Unlock()
-	if job != nil {
-		<-job.done
+	if l.endSwitch != nil {
+		l.endSwitch()
 	}
+	l.mu.Unlock()
+	l.op.Lock()
+	defer l.op.Unlock()
+	return l.stop()
+}
+
+func (l *Launcher) stop() error {
+	l.mu.Lock()
+	r := l.run
+	l.run = nil
+	l.mu.Unlock()
 	if r == nil {
 		return nil
 	}
@@ -280,10 +324,12 @@ func (l *Launcher) Stop() error {
 
 // Restart stops seedpipe and starts it again.
 func (l *Launcher) Restart(ctx context.Context) error {
-	if err := l.Stop(); err != nil {
+	l.op.Lock()
+	defer l.op.Unlock()
+	if err := l.stop(); err != nil {
 		return err
 	}
-	return l.Start(ctx)
+	return l.start(ctx, "")
 }
 
 func (l *Launcher) launch(ctx context.Context, stop <-chan struct{}) (*run, error) {
@@ -308,8 +354,9 @@ func (l *Launcher) launch(ctx context.Context, stop <-chan struct{}) (*run, erro
 	if l.webHLS != "" {
 		args = append(args, l.webHLS)
 	}
+	binary := l.program.Binary
 	l.mu.Unlock()
-	cmd := exec.Command(l.cfg.Binary, args...) // #nosec G204 -- the configured seedpipe program; fixed flags
+	cmd := exec.Command(binary, args...) // #nosec G204 -- the configured seedpipe program; fixed flags
 	cmd.Dir = l.cfg.Dir
 	cmd.Env = append(l.env(), "SEEDPIPE_TOKEN="+l.token)
 	cmd.Stdout, cmd.Stderr = out, out
@@ -374,6 +421,14 @@ func (c *workerCheck) result() <-chan string {
 	return c.flag
 }
 
+// passedCheck is a worker check that has passed with flag.
+func passedCheck(flag string) *workerCheck {
+	c := &workerCheck{flag: make(chan string, 1), cancel: func() {}}
+	c.flag <- flag
+	close(c.flag)
+	return c
+}
+
 // end stops c and waits until its program is gone.
 func (c *workerCheck) end() {
 	if c != nil {
@@ -382,42 +437,43 @@ func (c *workerCheck) end() {
 	}
 }
 
-// checkWorker starts the HLS worker's check: seedpipe refuses to start with
-// a worker that fails it.
-func (l *Launcher) checkWorker() *workerCheck {
+// checkWorker starts the check of the HLS worker: seedpipe refuses to
+// start with a worker that fails it.
+func (l *Launcher) checkWorker(worker string) *workerCheck {
 	ctx, cancel := context.WithTimeout(context.Background(), workerCheckTimeout)
 	c := &workerCheck{flag: make(chan string, 1), cancel: cancel}
 	go func() {
 		defer close(c.flag)
 		defer cancel()
-		if l.cfg.HLSWorker == "" {
+		if worker == "" {
 			return
 		}
-		if out, err := l.runWorkerCheck(ctx); err != nil {
+		if out, err := l.runWorkerCheck(ctx, worker); err != nil {
 			if !errors.Is(ctx.Err(), context.Canceled) {
 				slog.Info("seedpipe HLS is off: its worker check failed", "error", err, "output", out)
 			}
 			return
 		}
-		c.flag <- "--web-hls=" + l.cfg.HLSWorker
+		c.flag <- "--web-hls=" + worker
 	}()
 	return c
 }
 
 // HasWorker reports whether seedpipe has an HLS worker beside it.
-func (l *Launcher) HasWorker() bool { return l.cfg.HLSWorker != "" }
+func (l *Launcher) HasWorker() bool { return l.Program().Worker != "" }
 
 // PrepareWorker runs the HLS worker's check once, waiting up to timeout. The
 // first load of a GStreamer just downloaded is slow (macOS checks each new
 // library, and GStreamer scans its plugins); afterwards the check at the
 // next start passes at once, and seedpipe starts with the worker.
 func (l *Launcher) PrepareWorker(ctx context.Context, timeout time.Duration) error {
-	if l.cfg.HLSWorker == "" {
+	worker := l.Program().Worker
+	if worker == "" {
 		return errors.New("seedpipe has no HLS worker")
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if out, err := l.runWorkerCheck(ctx); err != nil {
+	if out, err := l.runWorkerCheck(ctx, worker); err != nil {
 		if out != "" {
 			return fmt.Errorf("seedpipe's HLS worker cannot use GStreamer: %s", lastLine(out))
 		}
@@ -426,10 +482,10 @@ func (l *Launcher) PrepareWorker(ctx context.Context, timeout time.Duration) err
 	return nil
 }
 
-// runWorkerCheck runs the worker's --check with seedpipe's environment and
+// runWorkerCheck runs the --check of worker with seedpipe's environment and
 // returns its output.
-func (l *Launcher) runWorkerCheck(ctx context.Context) (string, error) {
-	cmd := exec.CommandContext(ctx, l.cfg.HLSWorker, "--check") // #nosec G204 -- the configured worker program; a fixed flag
+func (l *Launcher) runWorkerCheck(ctx context.Context, worker string) (string, error) {
+	cmd := exec.CommandContext(ctx, worker, "--check") // #nosec G204 -- the configured worker program; a fixed flag
 	cmd.Dir = l.cfg.Dir
 	cmd.Env = l.env()
 	cmd.SysProcAttr = childproc.SysProcAttr()
