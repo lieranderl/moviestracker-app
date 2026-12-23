@@ -50,7 +50,7 @@ func webTorrentServerSaveFailed(ctx context.Context) string {
 
 // webTorrentServerKeepToken keeps the form's token in this browser for the
 // address just saved.
-const webTorrentServerKeepToken = `if ($_tsSaved) { tsEditToken($tsEditUrl, $_tsSaved, $_tsToken); $_tsSaved = '' }`
+const webTorrentServerKeepToken = `if ($_tsSaved) { tsEditToken($tsEditUrl, $_tsSaved, $_tsToken); $_tsSaved = '' }` // #nosec G101 -- a page expression, not a credential
 
 // webTorrentServerLeaveEdit empties the form when it holds an edit, so the next
 // Add server starts afresh; what was typed to add a server stays.

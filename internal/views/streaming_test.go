@@ -96,7 +96,8 @@ func TestPlayerStatsStreamOnlyWhileThePlayerIsOpen(t *testing.T) {
 	if !strings.Contains(out, `data-effect="$playerOpen && $activeHash`) ||
 		!strings.Contains(out, `@get('/api/torrents/player-stats?stop=1'`) {
 		t.Errorf("the stats stream should run only while the player is open and end when it closes")
-	}	// Datastar ends an earlier stream to another address only when asked to:
+	}
+	// Datastar ends an earlier stream to another address only when asked to:
 	// without it the file played before keeps patching this one's stats.
 	if n := strings.Count(out, "requestCancellation: 'cleanup'"); n != 2 {
 		t.Errorf("the stats stream should end when the file changes and when the player closes; %d of 2 requests ask for it", n)
