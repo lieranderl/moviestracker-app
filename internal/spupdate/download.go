@@ -15,7 +15,6 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -209,13 +208,19 @@ func programName(name string) string {
 
 // wanted is the file name an archive entry installs as: seedpipe, its HLS
 // worker and the licenses, from the archive's one top folder. Everything
-// else is left out, so nothing lands outside the install.
+// else is left out. The name is this list's, never the archive's, so nothing
+// lands outside the install.
 func wanted(entry string) (string, bool) {
 	dir, base := path.Split(entry)
 	if dir = strings.TrimSuffix(dir, "/"); dir == "" || dir == ".." || dir == "." || strings.ContainsAny(dir, `/\`) {
 		return "", false
 	}
-	return base, slices.Contains([]string{programName("seedpipe"), programName("seedpipe-hls-worker"), "LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.txt"}, base)
+	for _, name := range []string{programName("seedpipe"), programName("seedpipe-hls-worker"), "LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.txt"} {
+		if base == name {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 // unpack writes the wanted files of archive into out.

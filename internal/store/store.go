@@ -22,7 +22,9 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -325,6 +327,11 @@ type ProgressStore interface {
 	// record so another player's timecode does not restore its resume offer.
 	// Missing files are harmless; other progress and watch history stay intact.
 	ResetProgress(ctx context.Context, uid, hash string, index int) error
+	// RenumberProgress moves the user's records of the torrent hash to where
+	// locate finds their files, all at once, keeping when each was watched:
+	// files may have swapped numbers. Files locate does not know stay as they
+	// are.
+	RenumberProgress(ctx context.Context, uid, hash string, locate Locate) error
 	// Progress is where the user stopped in a torrent's file, if anywhere.
 	Progress(ctx context.Context, uid, hash string, index int) (Progress, bool, error)
 	// RecentProgress is up to limit files the user has not finished,
@@ -410,6 +417,16 @@ func titleID(kind string, tmdbID int) (string, error) {
 		return "", fmt.Errorf("title TMDB ID %d is not positive", tmdbID)
 	}
 	return fmt.Sprintf("%s-%d", kind, tmdbID), nil
+}
+
+// FileTag tells p's file from the torrent's others in a link, "" when p does
+// not name it. It is of the file's name alone, so it outlives a move to other
+// numbers and paths (RenumberProgress), which the link's number does not.
+func (p Progress) FileTag() string {
+	if p.File == "" {
+		return ""
+	}
+	return fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(path.Base(p.File))))
 }
 
 // Finished reports whether p is watched to the end: 92% of it, or all but

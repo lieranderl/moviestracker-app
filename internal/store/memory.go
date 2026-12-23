@@ -239,6 +239,20 @@ func (m *Memory) ResetProgress(ctx context.Context, uid, hash string, index int)
 	return nil
 }
 
+// RenumberProgress implements Store.
+func (m *Memory) RenumberProgress(ctx context.Context, uid, hash string, locate Locate) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.checkAccountSession(ctx, uid); err != nil {
+		return err
+	}
+	u := m.user(uid)
+	if files, changed := renumbered(u.progress, hash, locate, progressFile, moveProgress, laterProgress); changed {
+		u.progress = files
+	}
+	return nil
+}
+
 // Progress implements Store.
 func (m *Memory) Progress(_ context.Context, uid, hash string, index int) (Progress, bool, error) {
 	id, err := progressID(hash, index)

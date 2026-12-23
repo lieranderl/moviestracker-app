@@ -319,6 +319,14 @@ func TestTorrentsArePlayedFromTheirFiles(t *testing.T) {
 	}
 }
 
+// The web player's playlist comes from the user's own server, by its address.
+func TestTheWebPlayerDownloadsThePlaylistFromTheChosenServer(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, nil)))
+	if want := `data-on:click__prevent="tsDownloadPlaylist($tsSelected, $activeHash)"`; !strings.Contains(out, want) {
+		t.Errorf("the player lacks %q", want)
+	}
+}
+
 // With one video there is nothing to put in a playlist; with several, the
 // playlists of all files download and the browser can play them in a row.
 func TestSeveralVideosCanBePlayedInARowOrAsAPlaylist(t *testing.T) {

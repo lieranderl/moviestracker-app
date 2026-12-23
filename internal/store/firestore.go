@@ -308,10 +308,8 @@ func (f *Firestore) SaveProgress(ctx context.Context, uid string, p Progress) er
 	if err != nil {
 		return err
 	}
-	rec := progressRecord{
-		Hash: p.Hash, Index: p.Index, File: p.File, Title: p.Title, Poster: p.Poster, Kind: p.Kind, TMDBID: p.TMDBID,
-		Position: int64(p.Position / time.Second), Duration: int64(p.Duration / time.Second), UpdatedAt: f.opts.now().UTC(),
-	}
+	p.UpdatedAt = f.opts.now().UTC()
+	rec := recordOf(p)
 	if err := f.accountTransaction(ctx, uid, func(_ context.Context, tx *firestore.Transaction) error { return tx.Set(f.progress(uid).Doc(id), rec) }); err != nil {
 		return fmt.Errorf("save progress: %w", err)
 	}
@@ -336,6 +334,55 @@ func (f *Firestore) ResetProgress(ctx context.Context, uid, hash string, index i
 		return fmt.Errorf("reset progress: %w", err)
 	}
 	return nil
+}
+
+// RenumberProgress implements Store.
+func (f *Firestore) RenumberProgress(ctx context.Context, uid, hash string, locate Locate) error {
+	keep := func(p Progress) any { return recordOf(p) }
+	if err := renumberDocs(ctx, f, uid, f.progress(uid), hash, locate, readProgress, keep, progressFile, moveProgress, laterProgress); err != nil {
+		return fmt.Errorf("renumber progress: %w", err)
+	}
+	return nil
+}
+
+// renumberDocs is renumbered for the documents of one of an account's
+// collections, in one transaction.
+func renumberDocs[T comparable](ctx context.Context, f *Firestore, uid string, in *firestore.CollectionRef, hash string, locate Locate,
+	read func(*firestore.DocumentSnapshot) (T, error), keep func(T) any,
+	saved func(T) (int, string), move func(T, int, string) T, better func(a, b T) bool,
+) error {
+	return f.accountTransaction(ctx, uid, func(_ context.Context, tx *firestore.Transaction) error {
+		docs, err := tx.Documents(in.Where("hash", "==", hash)).GetAll()
+		if err != nil {
+			return err
+		}
+		kept := make(map[string]T, len(docs))
+		for _, doc := range docs {
+			if kept[doc.Ref.ID], err = read(doc); err != nil {
+				return err
+			}
+		}
+		files, changed := renumbered(kept, hash, locate, saved, move, better)
+		if !changed {
+			return nil
+		}
+		for id := range kept {
+			if _, stays := files[id]; !stays {
+				if err := tx.Delete(in.Doc(id)); err != nil {
+					return err
+				}
+			}
+		}
+		for id, r := range files {
+			if r == kept[id] {
+				continue
+			}
+			if err := tx.Set(in.Doc(id), keep(r)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // Progress implements Store.
@@ -370,6 +417,13 @@ func (f *Firestore) RecentProgress(ctx context.Context, uid string, limit int) (
 		all = append(all, p)
 	}
 	return unfinished(all, limit), nil
+}
+
+func recordOf(p Progress) progressRecord {
+	return progressRecord{
+		Hash: p.Hash, Index: p.Index, File: p.File, Title: p.Title, Poster: p.Poster, Kind: p.Kind, TMDBID: p.TMDBID,
+		Position: int64(p.Position / time.Second), Duration: int64(p.Duration / time.Second), UpdatedAt: p.UpdatedAt,
+	}
 }
 
 func readProgress(snap *firestore.DocumentSnapshot) (Progress, error) {

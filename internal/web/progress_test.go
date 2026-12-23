@@ -57,7 +57,7 @@ func TestProgressIsSavedOnlyForSignedInUsersAndPlausibleTimes(t *testing.T) {
 func TestTheWebPlayerReportsProgressWithTheRelayedTorrentAndOffersToResume(t *testing.T) {
 	h, session, _ := torrentServers(t)
 	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
-	for _, want := range []string{"@post('/api/progress'", "torrent: $_progressTorrent", "/api/progress/resume?hash=", `id="torr-resume"`} {
+	for _, want := range []string{"@post('/api/progress'", "torrent: $_progressTorrent", "@post('/api/progress/resume'", `id="torr-resume"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("player lacks %q", want)
 		}
@@ -76,7 +76,7 @@ func TestTheHomePageListsWhatAUserIsWatching(t *testing.T) {
 	}
 	postPlayer(t, h, "/api/progress", duneProgress, session)
 	page := html.UnescapeString(getWith(t, h, "/", session).Body.String())
-	for _, want := range []string{`id="continue-watching"`, "Up next", `href="/torrents?play=aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111&file=2"`, `value="27"`, "Dune", "1:53:50 left"} {
+	for _, want := range []string{`id="continue-watching"`, "Up next", `href="/torrents?play=aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111&file=2&as=0a004c5c"`, `value="27"`, "Dune", "1:53:50 left"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("home page lacks %q", want)
 		}
@@ -109,12 +109,12 @@ func TestAWebTitlePageAsksWhereTheUserStopped(t *testing.T) {
 func TestTheWebPlayerSharesTimecodesWithTheUsersServer(t *testing.T) {
 	h, session, _ := torrentServers(t)
 	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
-	for _, want := range []string{"tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time)", "tsTimecode($tsSelected, $activeHash, +$activeFileIndex).then(at =>", "&at=' + (@peek(() => ", " || at)"} {
+	for _, want := range []string{"tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time)", "tsTimecode($tsSelected, d.hash, d.index).then(at =>"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("player lacks %q", want)
 		}
 	}
-	res := send(t, h, http.MethodGet, "/api/progress/resume?hash=aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111&index=1&at=600", session)
+	res := postPlayer(t, h, "/api/progress/resume", inSeedpipe(1, `"at":600.4`), session)
 	if !strings.Contains(res.Body.String(), "Resume from 10:00") {
 		t.Errorf("resume = %s, want the server's 10:00 when Moviestracker has none", res.Body)
 	}
@@ -258,32 +258,154 @@ func TestProgressRemovalFailuresExplainHowToRetry(t *testing.T) {
 	}
 }
 
-// A file last watched on a TorrServer had another number there: once it is
-// found by its path and plays, only its new record is left to resume.
-func TestAFileFoundUnderAnotherNumberIsListedOnce(t *testing.T) {
-	h, session, users := torrentServers(t)
-	ctx := context.Background()
-	if err := users.SaveProgress(ctx, "1098765", store.Progress{
-		Hash: "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111", Index: 1, File: "Dune/Dune.2021.2160p.mkv", Title: "Dune",
-		Position: 40 * time.Minute, Duration: 156 * time.Minute,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	page := html.UnescapeString(getWith(t, h, "/torrents?play=aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111&file=1", session).Body.String())
-	for _, want := range []string{
-		`tsFindFile($tsSelected, 'aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111', 1, "Dune/Dune.2021.2160p.mkv")`,
-		"$_movedFrom = 1; $_movedAt = 2400",
+const swapped = "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111"
+
+// inSeedpipe is a request about a file of a torrent whose two episodes the
+// user watched on a TorrServer, which numbered them the other way round.
+func inSeedpipe(index int, more string) string {
+	return fmt.Sprintf(`{"engine":"seedpipe","hash":%q,"index":%d,%s,"torrent":{"info_hash":%[1]q,"name":"Show","files":[{"index":0,"path":["E2.mkv"]},{"index":1,"path":["E1.mkv"]}]}}`, swapped, index, more)
+}
+
+func watchedInTorrServer(t *testing.T, users store.Store) {
+	t.Helper()
+	for _, p := range []store.Progress{
+		{Hash: swapped, Index: 1, File: "Show/E1.mkv", Title: "Show", Position: 40 * time.Minute, Duration: time.Hour},
+		{Hash: swapped, Index: 2, File: "Show/E2.mkv", Title: "Show", Position: 10 * time.Minute, Duration: time.Hour},
 	} {
+		if err := users.SaveProgress(t.Context(), "1098765", p); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Another torrent server may number a torrent's files differently: each file
+// is resumed where it was left, even when two swapped their numbers.
+func TestFilesThatSwappedNumbersKeepWhereTheyWereLeft(t *testing.T) {
+	h, session, users := torrentServers(t)
+	watchedInTorrServer(t, users)
+	page := html.UnescapeString(getWith(t, h, "/torrents?play="+swapped+"&file=1", session).Body.String())
+	for _, want := range []string{`tsFindFile($tsSelected, '` + swapped + `', 1, "Show/E1.mkv").then(at => {`, "$activeFileIndex = at"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("continuing the file lacks %q", want)
 		}
 	}
-	moved := strings.Replace(duneProgress, `"index":2`, `"index":2,"from":1`, 1)
-	if res := postPlayer(t, h, "/api/progress", moved, session); res.Code != http.StatusNoContent {
+	for index, want := range map[int]string{2: "Resume from 40:00", 1: "Resume from 10:00"} {
+		if res := postPlayer(t, h, "/api/progress/resume", inSeedpipe(index, `"at":0`), session); !strings.Contains(res.Body.String(), want) {
+			t.Errorf("file %d = %d %s, want %q", index, res.Code, res.Body, want)
+		}
+	}
+	left, err := users.RecentProgress(t.Context(), "1098765", 10)
+	if err != nil || len(left) != 2 {
+		t.Errorf("Up next = %+v (%v), want each file once", left, err)
+	}
+}
+
+func TestSavingAFileNeverReplacesAnotherOnesProgress(t *testing.T) {
+	h, session, users := torrentServers(t)
+	watchedInTorrServer(t, users)
+	// The player's offer to resume was not answered: nothing has moved yet.
+	if res := postPlayer(t, h, "/api/progress", inSeedpipe(2, `"position":2700,"duration":3600`), session); res.Code != http.StatusNoContent {
 		t.Fatalf("saving progress = %d %s, want 204", res.Code, res.Body)
 	}
-	left, err := users.RecentProgress(ctx, "1098765", 10)
-	if err != nil || len(left) != 1 || left[0].Index != 2 {
-		t.Errorf("Up next = %+v (%v), want the file once, as number 2", left, err)
+	for index, want := range map[int]store.Progress{1: {File: "E2.mkv", Position: 10 * time.Minute}, 2: {File: "E1.mkv", Position: 45 * time.Minute}} {
+		got, found, err := users.Progress(t.Context(), "1098765", swapped, index)
+		if err != nil || !found || got.File != want.File || got.Position != want.Position {
+			t.Errorf("file %d = %+v (%v), want %s at %v", index, got, err, want.File, want.Position)
+		}
+	}
+}
+
+// Without the torrent's file list there is no telling whose record a number
+// is: nothing is offered or saved.
+func TestARelayedTorrentWithoutFilesNeitherOffersNorReplacesProgress(t *testing.T) {
+	h, session, users := torrentServers(t)
+	watchedInTorrServer(t, users)
+	bare := func(more string) string {
+		body := inSeedpipe(2, more)
+		return body[:strings.Index(body, `,"files"`)] + "}}"
+	}
+	if res := postPlayer(t, h, "/api/progress/resume", bare(`"at":0`), session); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"_resume":""`) {
+		t.Errorf("resume = %d %s, want no offer", res.Code, res.Body)
+	}
+	if res := postPlayer(t, h, "/api/progress", bare(`"position":2700,"duration":3600`), session); res.Code != http.StatusUnprocessableEntity {
+		t.Errorf("save = %d %s, want 422", res.Code, res.Body)
+	}
+	got, _, err := users.Progress(t.Context(), "1098765", swapped, 2)
+	if err != nil || got.File != "Show/E2.mkv" || got.Position != 10*time.Minute {
+		t.Errorf("file 2 = %+v (%v), want E2 untouched at 10:00", got, err)
+	}
+}
+
+type stuckProgressStore struct{ store.Store }
+
+func (stuckProgressStore) RenumberProgress(context.Context, string, string, store.Locate) error {
+	return errors.New("database unavailable")
+}
+
+// A pending offer holds back saving, so the file before's must not outlive a
+// failure for this one.
+func TestAFailedMoveClearsTheOfferOfTheFileBefore(t *testing.T) {
+	users := store.NewMemory()
+	watchedInTorrServer(t, users)
+	cfg := withTMDB(t, newGoogle(t).config())
+	cfg.Store = stuckProgressStore{users}
+	h := web.New(cfg)
+	res := postPlayer(t, h, "/api/progress/resume", inSeedpipe(2, `"at":0`), signIn(t, h))
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"_resume":""`) {
+		t.Errorf("resume = %d %s, want the offer cleared", res.Code, res.Body)
+	}
+}
+
+// Links made before the files moved still name their file: on a reload, or on
+// Up next in another tab.
+func TestLinksMadeBeforeFilesMovedStillMeanTheirFile(t *testing.T) {
+	h, session, users := torrentServers(t)
+	watchedInTorrServer(t, users)
+	tag := store.Progress{File: "Show/E1.mkv"}.FileTag()
+	if res := postPlayer(t, h, "/api/progress/resume", inSeedpipe(2, `"at":0`), session); res.Code != http.StatusOK {
+		t.Fatalf("resume = %d %s", res.Code, res.Body)
+	}
+	page := html.UnescapeString(getWith(t, h, "/torrents?play="+swapped+"&file=1&as="+tag, session).Body.String())
+	if want := `tsFindFile($tsSelected, '` + swapped + `', 2, "E1.mkv")`; !strings.Contains(page, want) {
+		t.Errorf("the old link lacks %q", want)
+	}
+	if res := send(t, h, http.MethodDelete, "/api/progress?hash="+swapped+"&index=1&as="+tag, session); res.Code != http.StatusOK {
+		t.Fatalf("remove = %d %s", res.Code, res.Body)
+	}
+	left, err := users.RecentProgress(t.Context(), "1098765", 10)
+	if err != nil || len(left) != 1 || left[0].File != "E2.mkv" {
+		t.Errorf("Up next = %+v (%v), want only E2 left", left, err)
+	}
+}
+
+func TestConfirmedEpisodesFollowTheirFiles(t *testing.T) {
+	h, session, users := torrentServers(t)
+	mapping := store.EpisodeMapping{Hash: swapped, Index: 1, File: "Show/E1.mkv", TMDBID: 95396, Season: 2, First: 3, Last: 3}
+	if err := users.SaveEpisodeMapping(t.Context(), "1098765", mapping); err != nil {
+		t.Fatal(err)
+	}
+	postPlayer(t, h, "/api/progress/resume", inSeedpipe(2, `"at":0`), session)
+	got, found, err := users.EpisodeMapping(t.Context(), "1098765", swapped, 2)
+	if err != nil || !found || got.File != "E1.mkv" || got.First != 3 {
+		t.Errorf("confirmation = %+v, %v (%v), want it with E1 as number 2", got, found, err)
+	}
+	if _, found, _ := users.EpisodeMapping(t.Context(), "1098765", swapped, 1); found {
+		t.Error("the confirmation is still under the old number")
+	}
+}
+
+func TestResumingARelayedFileNeedsASignedInUserAndItsTorrent(t *testing.T) {
+	h, session, _ := torrentServers(t)
+	if res := postPlayer(t, h, "/api/progress/resume", inSeedpipe(1, `"at":0`), nil); res.Code != http.StatusUnauthorized {
+		t.Errorf("signed out = %d, want 401", res.Code)
+	}
+	for name, body := range map[string]string{
+		"no torrent":   `{"engine":"seedpipe","hash":"` + swapped + `","index":1,"at":0}`,
+		"another hash": strings.Replace(inSeedpipe(1, `"at":0`), swapped, "bbbb1111aaaa1111aaaa1111aaaa1111aaaa1111", 1),
+		"no file":      inSeedpipe(0, `"at":0`),
+	} {
+		if res := postPlayer(t, h, "/api/progress/resume", body, session); res.Code != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", name, res.Code)
+		}
 	}
 }

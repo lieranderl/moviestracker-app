@@ -54,3 +54,16 @@ func (f *Firestore) ClearEpisodeMapping(ctx context.Context, uid, hash string, i
 	}
 	return nil
 }
+
+// RenumberEpisodeMappings implements EpisodeMappingStore.
+func (f *Firestore) RenumberEpisodeMappings(ctx context.Context, uid, hash string, locate Locate) error {
+	if err := checkMappingOwner(uid); err != nil {
+		return err
+	}
+	read := func(snap *firestore.DocumentSnapshot) (m EpisodeMapping, err error) { return m, snap.DataTo(&m) }
+	keep := func(m EpisodeMapping) any { return m }
+	if err := renumberDocs(ctx, f, uid, f.episodeMappings(uid), hash, locate, read, keep, mappedFile, moveMapping, laterMapping(locate)); err != nil {
+		return fmt.Errorf("renumber episode mappings: %w", err)
+	}
+	return nil
+}

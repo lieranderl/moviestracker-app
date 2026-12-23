@@ -221,3 +221,25 @@ func TestConfirmedEpisodeMappingsKeepConcurrentDistinctFileWrites(t *testing.T) 
 		})
 	}
 }
+
+func TestConfirmationsFollowFilesThatSwapNumbers(t *testing.T) {
+	eachEpisodeMappingStore(t, func(t *testing.T, s store.EpisodeMappingStore) {
+		const uid = "ann"
+		for index, file := range map[int]string{1: "My Show/E1.mkv", 2: "My Show/E2.mkv", 9: "My Show/gone.mkv"} {
+			if err := s.SaveEpisodeMapping(t.Context(), uid, store.EpisodeMapping{Hash: renumbered, Index: index, File: file, TMDBID: 95396, Season: 1, First: index, Last: index}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 2 { // again changes nothing
+			if err := s.RenumberEpisodeMappings(t.Context(), uid, renumbered, asInSeedpipe); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for index, want := range map[int]store.EpisodeMapping{2: {File: "E1.mkv", First: 1}, 1: {File: "E2.mkv", First: 2}, 9: {File: "My Show/gone.mkv", First: 9}} {
+			got, found, err := s.EpisodeMapping(t.Context(), uid, renumbered, index)
+			if err != nil || !found || got.File != want.File || got.First != want.First {
+				t.Errorf("number %d = %+v, %v (%v), want %s as episode %d", index, got, found, err, want.File, want.First)
+			}
+		}
+	})
+}

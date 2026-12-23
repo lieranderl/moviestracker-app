@@ -17,7 +17,7 @@ func webNext() string {
 }
 
 func webPlayerSignals() string {
-	return strings.TrimSuffix(torrPageSignals(false, false, false, true, ""), "}") + `, _tsPlayerProblem: '', _resumeHref: '/search', _tsPlayerOrigin: '', _tsPlayingFile: '', _progressTorrent: null, _progressEngine: '', _movedKey: '', _movedFrom: 0, _movedAt: 0 }`
+	return strings.TrimSuffix(torrPageSignals(false, false, false, true, ""), "}") + `, _tsPlayerProblem: '', _resumeHref: '/search', _tsPlayerOrigin: '', _tsPlayingFile: '', _progressTorrent: null, _progressEngine: '', _resumeFor: '' }`
 }
 
 func playerStart(browser bool) string {
@@ -56,7 +56,7 @@ templ webPlayerTransport() {
 	<div
 		id="ts-player-session"
 		data-ref:_session
-		data-effect="$playerOpen ? tsPlayerLoad(el, $tsSelected, $activeHash, +$activeFileIndex, $playKind, $playNonce) : tsPlayerCancel(el)"
+		data-effect="$playerOpen ? tsPlayerLoad(el, $tsSelected, $activeHash, +$activeFileIndex, $playKind, $playNonce) : ($_resumeFor = '', tsPlayerCancel(el))"
 		data-on:ts-player={ webPlayerLoaded() }
 		data-on:ts-player-stats="$_tsPlayerProblem = evt.detail.problem; if (evt.detail.torrent) { @post('/api/ts/player-stats', {payload: evt.detail}) }"
 		data-on-interval__duration.2s="$playerOpen && tsPlayerTick(el)"
@@ -89,7 +89,8 @@ const audio = tracks.filter(t => t.kind === 'audio')
 const picked = audio.find(t => $audioLang && t.language?.toLowerCase() === $audioLang.toLowerCase()) || audio.find(t => t.default) || audio[0]
 $_subs = tracks.filter(t => t.kind === 'subtitle').map(t => ({id: +t.id, lang: t.language, name: t.name || ''}))
 $audioTrack = +(picked?.id || 0)
-@post('/api/ts/player', {payload:d})`
+@post('/api/ts/player', {payload:d})
+` + webResumeFetch
 }
 
 func webPlayback() string {

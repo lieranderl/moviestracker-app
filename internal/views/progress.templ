@@ -23,10 +23,6 @@ func clockTime(d time.Duration) string {
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
-// webMoved holds when the playing file was found under another number than
-// it was last watched as ($_movedFrom, left at $_movedAt).
-const webMoved = "$_movedKey === $activeHash + '-' + $activeFileIndex"
-
 // progressSave reports where the player is, at most every 15 seconds while
 // the video plays (on its timeupdate events: no timer asks the server).
 // The web app relays the torrent from the user's torrent server; the local app
@@ -36,7 +32,7 @@ const webMoved = "$_movedKey === $activeHash + '-' + $activeFileIndex"
 func progressSave(browser bool) string {
 	report := "@post('/api/progress', {payload: {hash: $activeHash, index: +$activeFileIndex, position: $_time, duration: $_dur}})"
 	if browser {
-		report = "(tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time), @post('/api/progress', {payload: {hash: $activeHash, index: +$activeFileIndex, position: $_time, duration: $_dur, engine: $_progressEngine, torrent: $_progressTorrent, from: " + webMoved + " ? $_movedFrom : 0}}), $_movedKey = '')"
+		report = "(tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time), @post('/api/progress', {payload: {hash: $activeHash, index: +$activeFileIndex, position: $_time, duration: $_dur, engine: $_progressEngine, torrent: $_progressTorrent}}))"
 	}
 	// Nothing is saved in a file's first minute, nor while its resume offer
 	// is unanswered: playing its start must not overwrite where the user
@@ -44,16 +40,17 @@ func progressSave(browser bool) string {
 	return "$playerOpen && $_dur > 0 && $_time >= 60 && !($_resume && $_time < $_resumeAt) && " + report
 }
 
-// progressResumeFetch asks where the user stopped whenever a file opens. The
-// web app's browser first asks the user's torrent server where its other players
-// left the file, for when Moviestracker has no record of it.
-func progressResumeFetch(browser bool) string {
-	resume := "'/api/progress/resume?hash=' + $activeHash + '&index=' + $activeFileIndex"
-	if browser {
-		return "$playerOpen && $activeHash && tsTimecode($tsSelected, $activeHash, +$activeFileIndex).then(at => @get(" + resume + " + '&at=' + (@peek(() => " + webMoved + " && $_movedAt) || at), {filterSignals: {include: /^$/}}))"
-	}
-	return "$playerOpen && $activeHash && @get(" + resume + ", {filterSignals: {include: /^$/}})"
-}
+// progressResumeFetch asks where the user stopped whenever a file opens in
+// the local app.
+const progressResumeFetch = "$playerOpen && $activeHash && @get('/api/progress/resume?hash=' + $activeHash + '&index=' + $activeFileIndex, {filterSignals: {include: /^$/}})"
+
+// webResumeFetch asks it in the web app, once the user's torrent server told
+// of the file (d, the ts-player event's detail): the torrent goes along, as
+// another server may have numbered its files differently. The server is first
+// asked where its other players left the file, for when Moviestracker has no
+// record of it. $_resumeFor is the file it asked about: playing the same one
+// again (HLS, Retry) does not bring back an offer the user answered.
+const webResumeFetch = "tsTimecode($tsSelected, d.hash, d.index).then(at => { if (!$playerOpen || d.nonce !== $playNonce || $_resumeFor === d.hash + '-' + d.index) return; $_resumeFor = d.hash + '-' + d.index; @post('/api/progress/resume', {payload: {hash: d.hash, index: d.index, at, engine: d.engine, torrent: d.torrent}}) })"
 
 // TorrResume offers to jump to where the user stopped in a file; at 0 it
 // offers nothing. Its state ($_resume, $_resumeAt) is patched with it; it
@@ -88,7 +85,15 @@ func progressPoster(p store.Progress) string {
 
 // progressPlay opens the Streaming page's player on the entry's file.
 func progressPlay(p store.Progress) templ.SafeURL {
-	return templ.SafeURL(fmt.Sprintf("/torrents?play=%s&file=%d", p.Hash, p.Index))
+	return templ.SafeURL(fmt.Sprintf("/torrents?play=%s&file=%d%s", p.Hash, p.Index, fileTagParam(p)))
+}
+
+// fileTagParam names the entry's file in a link beside its number.
+func fileTagParam(p store.Progress) string {
+	if tag := p.FileTag(); tag != "" {
+		return "&as=" + tag
+	}
+	return ""
 }
 
 func progressPercent(p store.Progress) int {
@@ -151,7 +156,7 @@ templ ContinueWatching(watching []store.Progress) {
 					class="btn btn-circle absolute top-2 right-2 z-10"
 					aria-label={ trf(ctx, "Remove %s from Up next", p.Title) }
 					title={ tr(ctx, "Remove from Up next and reset saved progress") }
-					data-on:click={ fmt.Sprintf("@delete('/api/progress?hash=%s&index=%d')", p.Hash, p.Index) }
+					data-on:click={ fmt.Sprintf("@delete('/api/progress?hash=%s&index=%d%s')", p.Hash, p.Index, fileTagParam(p)) }
 					data-indicator="_progressRemoving"
 					data-attr:disabled="$_progressRemoving"
 				>
@@ -189,11 +194,10 @@ type PlayRequest struct {
 	// Clean is the file's link for external players, which the local app
 	// signs; the web app's browser makes its own.
 	Clean string
-	// File is the file's path when it was last watched and At where it was
-	// left: the web app finds the file by it, as another torrent server may
-	// have numbered the torrent's files differently.
+	// File is the file's path when it was last watched: the web app finds
+	// the file by it, as another torrent server may have numbered the
+	// torrent's files differently.
 	File string
-	At   time.Duration
 }
 
 type playRequestKey struct{}
@@ -212,10 +216,10 @@ func autoplayScript(p PlayRequest, browser bool) string {
 		href, _ := resumeRecovery(p)
 		start += "$_resumeHref = " + jsString(href) + "; "
 		file, _ := json.Marshal(p.File)
-		// The file is found by its path first; what it was numbered goes with
-		// the next report of where the user is, so Up next lists it once.
+		// The file is found by its path first; its record follows once the
+		// player opens (webResumeFetch).
 		start = fmt.Sprintf("tsFindFile($tsSelected, '%s', %d, %s).then(at => { ", p.Hash, p.Index, file) + start +
-			fmt.Sprintf("if (at !== %d) { $activeFileIndex = at; $_movedKey = $activeHash + '-' + at; $_movedFrom = %d; $_movedAt = %d }; ", p.Index, p.Index, int(p.At/time.Second)) + webStartPlay() + " })"
+			"$activeFileIndex = at; " + webStartPlay() + " })"
 		return "if ($_autoplay && $tsSelected && $tsStatus.ok) { $_autoplay = false; " + start + " }"
 	}
 	clean, _ := json.Marshal(p.Clean)

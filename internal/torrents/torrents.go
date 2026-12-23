@@ -289,6 +289,40 @@ func (t Torrent) File(n int) (File, bool) {
 	return File{}, false
 }
 
+// Locate finds t's files by the number and path they were saved under, there
+// or on another torrent server: TorrServer numbered a torrent's files in order
+// of their paths, which start with the torrent's name; other engines number
+// them in the torrent's own order, without that name. It gives the file's
+// number and path in t, false when t has no such file.
+//
+// With a folder named like the torrent, a path can be TorrServer's of one
+// file and the engine's of another. It is TorrServer's when its number is not
+// the engine's, or when the torrent comes over for the first time (first).
+func (t Torrent) Locate(first bool) func(number int, file string) (int, string, bool) {
+	numbers := make(map[string]int, len(t.Files))
+	for _, f := range t.Files {
+		numbers[f.Path] = f.Number
+	}
+	return func(number int, file string) (int, string, bool) {
+		own, isOwn := numbers[file]
+		if path, ok := strings.CutPrefix(file, t.Name+"/"); ok {
+			if n, ok := numbers[path]; ok && (!isOwn || own != number || first) {
+				return n, path, true
+			}
+		}
+		if isOwn {
+			return own, file, true
+		}
+		// The engine may spell the name differently.
+		for _, path, more := strings.Cut(file, "/"); more; _, path, more = strings.Cut(path, "/") {
+			if n, ok := numbers[path]; ok {
+				return n, path, true
+			}
+		}
+		return 0, "", false
+	}
+}
+
 // Video file extensions commonly streamed.
 var videoExtensions = map[string]bool{
 	".mp4":  true,

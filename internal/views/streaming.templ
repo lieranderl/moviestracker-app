@@ -804,8 +804,8 @@ templ torrPlayerModalFor(browser bool) {
 			<div class="hidden" data-effect={ torrPlayerStatsStream }></div>
 			<div class="hidden" data-effect={ torrPlayback }></div>
 			<div class="hidden" data-effect={ torrQueueFetch }></div>
+			<div class="hidden" data-effect={ progressResumeFetch }></div>
 		}
-		<div class="hidden" data-effect={ progressResumeFetch(browser) }></div>
 		@torrAutoplay(browser)
 		<header class="flex items-center justify-between gap-4 pb-3 border-b border-base-content/10">
 			<div class="flex items-center gap-2 min-w-0">
@@ -1039,7 +1039,7 @@ templ torrPlayerModalFor(browser bool) {
 				<a
 					data-attr:href="'/api/torrents/playlist?hash=' + encodeURIComponent($activeHash)"
 					if browser {
-						data-on:click__prevent="tsDownloadPlaylist($_session, $tsSelected, $activeHash)"
+						data-on:click__prevent="tsDownloadPlaylist($tsSelected, $activeHash)"
 					}
 					download
 					class="btn btn-xs btn-outline btn-primary gap-1.5"
