@@ -1,303 +1,140 @@
 package views
 
 import (
+	"context"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
-// mediaInfo is the player's source-vs-HLS-output comparison, one row per aspect.
-type mediaInfo struct {
-	Rows []mediaInfoRow
-}
-
+// mediaInfoRow is one line of the player's media info: a label (English,
+// translated where rendered) and its values, one per track for tracks.
 type mediaInfoRow struct {
-	Label, Source, Output string
-	OutputTone            string // badge tone for remux/transcode verdicts
+	Label  string
+	Values []string
 }
 
-var capsProfile = regexp.MustCompile(`profile=\(string\)([\w-]+)`)
-
-func newMediaInfo(p *torrserver.ProbeResult, audioIndex int, out *torrserver.HLSOutput) mediaInfo {
-	var video, audio *torrserver.ProbeTrack
-	subs := 0
-	for i := range p.Tracks {
-		switch trk := &p.Tracks[i]; trk.Type {
+// mediaInfoRows describe a file as its header does. What the engine could
+// not read is left out.
+func mediaInfoRows(ctx context.Context, m torrents.MediaInfo) []mediaInfoRow {
+	var rows []mediaInfoRow
+	add := func(label string, values ...string) {
+		var kept []string
+		for _, v := range values {
+			if v != "" {
+				kept = append(kept, v)
+			}
+		}
+		if len(kept) > 0 {
+			rows = append(rows, mediaInfoRow{label, kept})
+		}
+	}
+	var video, audio, subs []string
+	for _, t := range m.Tracks {
+		switch t.Kind {
 		case "video":
-			if video == nil {
-				video = trk
+			size := ""
+			if t.Width > 0 && t.Height > 0 {
+				size = fmt.Sprintf("%d×%d", t.Width, t.Height)
 			}
+			video = append(video, joinDot(codecName(t.Codec), size, hdrName(t.HDR)))
 		case "audio":
-			if audio == nil || trk.Index == audioIndex {
-				audio = trk
-			}
-		case "subtitle", "sub":
-			subs++
+			audio = append(audio, joinDot(trackLanguage(t), codecName(t.Codec), t.Name))
+		case "subtitle":
+			subs = append(subs, joinDot(trackLanguage(t), codecName(t.Codec), t.Name))
 		}
 	}
-
-	rows := []mediaInfoRow{
-		{Label: "Container", Source: p.Container, Output: "HLS"},
-		{Label: "Video", Source: sourceVideo(video)},
-		{Label: "HDR", Source: sourceHDR(video)},
-		{Label: "Audio", Source: sourceAudio(audio)},
-		{Label: "Bitrate", Source: sourceBitrate(p)},
-		{Label: "Size", Source: joinDot(torrents.FormatBytes(p.FileSize), p.DurationFormatted())},
-		{Label: "Subtitles", Source: fmt.Sprintf("%d text", subs)},
+	add("Container", containerName(m.Container))
+	add("Video", video...)
+	add("Audio", audio...)
+	add("Subtitles", subs...)
+	if m.Duration > 0 {
+		add("Duration", clockTime(m.Duration))
 	}
-	if out == nil {
-		for i := range rows[1:] {
-			rows[i+1].Output = "Waiting for stream…"
-		}
-		return mediaInfo{Rows: rows}
+	if m.Size > 0 {
+		add("Size", torrents.FormatBytes(m.Size))
 	}
-
-	videoOut := codecFamily(out.VideoCodec)
-	res := ""
-	if out.Width > 0 {
-		res = fmt.Sprintf("%d×%d", out.Width, out.Height)
+	if rate := m.Bitrate(); rate > 0 {
+		add("Average bitrate", trf(ctx, "%.1f Mbps", rate/1e6))
 	}
-	fps := ""
-	if out.FrameRate != "" {
-		fps = out.FrameRate + " fps"
-	}
-	remux := video != nil && codecFamily(video.CapsName) == videoOut && video.Width == out.Width
-	rows[1].Output = joinDot(videoOut, verdict(remux), res, fps)
-	rows[1].OutputTone = verdictTone(rows[1].Output)
-	rows[2].Output, rows[2].OutputTone = outputHDR(video, out.VideoRange, remux)
-	audioOut := codecFamily(out.AudioCodec)
-	rows[3].Output = joinDot(audioOut, verdict(audio != nil && codecFamily(audio.CapsName) == audioOut))
-	rows[3].OutputTone = verdictTone(rows[3].Output)
-	rows[4].Output = joinDot(mbps(out.AverageBandwidth)+" avg", mbps(out.Bandwidth)+" peak")
-	rows[5].Output = "—"
-	rows[6].Output = fmt.Sprintf("%d WebVTT", out.Subtitles)
-	return mediaInfo{Rows: rows}
+	return rows
 }
 
-func sourceVideo(v *torrserver.ProbeTrack) string {
-	if v == nil {
-		return "—"
-	}
-	codec := codecFamily(v.CapsName)
-	if m := capsProfile.FindStringSubmatch(v.Codec); m != nil {
-		codec += " " + profileName(m[1])
-	}
-	var res, fps, depth string
-	if v.Width > 0 {
-		res = fmt.Sprintf("%d×%d", v.Width, v.Height)
-	}
-	if v.FrameRateNum > 0 && v.FrameRateDen > 0 {
-		fps = strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.3f", float64(v.FrameRateNum)/float64(v.FrameRateDen)), "0"), ".") + " fps"
-	}
-	if v.BitDepth > 0 {
-		depth = fmt.Sprintf("%d-bit", v.BitDepth)
-	}
-	return joinDot(codec, res, fps, depth)
-}
-
-// videoTransfer is the source's transfer curve: "pq", "hlg" or "" (SDR).
-// TorrServer fills VideoTransfer only when the colorimetry names
-// smpte2084, so the colorimetry and caps are read too: GStreamer may call
-// it bt2100-pq, or give transfer 14 (PQ) or 15 (HLG) in numeric form.
-// Mastering display data is only ever sent with PQ.
-func videoTransfer(v *torrserver.ProbeTrack) string {
-	if v.VideoTransfer != "" {
-		return v.VideoTransfer
-	}
-	for _, c := range []string{v.Colorimetry, capsField(v.Codec, "colorimetry")} {
-		c = strings.ToLower(c)
-		parts := strings.Split(c, ":")
-		switch {
-		case strings.Contains(c, "pq"), strings.Contains(c, "smpte2084"), len(parts) == 4 && parts[2] == "14":
-			return "pq"
-		case strings.Contains(c, "hlg"), strings.Contains(c, "arib-std-b67"), len(parts) == 4 && parts[2] == "15":
-			return "hlg"
-		}
-	}
-	if v.HasMasteringDisplayInfo {
-		return "pq"
-	}
-	return ""
-}
-
-// capsField is the value of one field of a GStreamer caps string.
-func capsField(caps, name string) string {
-	for _, f := range strings.Split(caps, ",") {
-		key, value, ok := strings.Cut(strings.TrimSpace(f), "=")
-		if ok && key == name {
-			if _, v, typed := strings.Cut(value, ")"); typed {
-				return v
-			}
-			return value
+// mediaSummary names a file's picture in a few words: "2160p · HEVC · HDR (PQ)".
+func mediaSummary(m torrents.MediaInfo) string {
+	for _, t := range m.Tracks {
+		if t.Kind == "video" {
+			return joinDot(resolutionName(t.Width, t.Height), codecName(t.Codec), hdrName(t.HDR))
 		}
 	}
 	return ""
 }
 
-// trackCaps is a track's caps without binary blobs such as codec_data,
-// which say nothing to a person.
-func trackCaps(caps string) string {
-	fields := strings.Split(caps, ", ")
-	kept := fields[:0]
-	for _, f := range fields {
-		if !strings.Contains(f, "=(buffer)") {
-			kept = append(kept, f)
+// resolutionName is the format a picture is sold as: a wide film has fewer
+// lines than its format, so the width counts too.
+func resolutionName(width, height int) string {
+	for _, f := range []struct{ w, h int }{{3840, 2160}, {2560, 1440}, {1920, 1080}, {1280, 720}} {
+		if width*100 >= f.w*95 || height*100 >= f.h*95 {
+			return fmt.Sprintf("%dp", f.h)
 		}
 	}
-	return strings.Join(kept, ", ")
+	if height > 0 {
+		return fmt.Sprintf("%dp", height)
+	}
+	return ""
 }
 
-func sourceHDR(v *torrserver.ProbeTrack) string {
-	if v == nil {
-		return "—"
-	}
-	var hdr string
-	switch transfer := videoTransfer(v); {
-	case transfer == "pq" && v.HasMasteringDisplayInfo:
-		hdr = "HDR10"
-	case transfer == "pq":
-		hdr = "PQ HDR"
-	case transfer == "hlg":
-		hdr = "HLG"
-	default:
-		hdr = "SDR"
-	}
-	if v.IsDolbyVision {
-		hdr = joinDot(fmt.Sprintf("Dolby Vision P%d", v.DolbyVisionProfile), hdr)
-	}
-	return hdr
-}
-
-// outputHDR names what the HLS stream carries in the source's terms, and
-// says whether the HDR was kept or tone mapped to SDR. HLS labels its range
-// SDR, PQ (HDR10's curve) or HLG.
-//
-// Remuxed video is the source's own bytes, so it keeps the source's HDR
-// whatever VIDEO-RANGE the playlist declares (TorrServer may leave it out).
-func outputHDR(v *torrserver.ProbeTrack, videoRange string, remux bool) (string, string) {
-	source := ""
-	if v != nil {
-		source = videoTransfer(v)
-	}
-	if remux && source != "" {
-		return sourceHDR(v) + " · Kept", "text-success"
-	}
-	switch videoRange {
-	case "PQ":
-		name := "PQ HDR"
-		if v != nil && v.HasMasteringDisplayInfo {
-			name = "HDR10"
-		}
-		if source == "pq" {
-			return name + " · Kept", "text-success"
-		}
-		return name + " · Converted", "text-warning"
-	case "HLG":
-		if source == "hlg" {
-			return "HLG · Kept", "text-success"
-		}
-		return "HLG · Converted", "text-warning"
-	}
-	if source == "pq" || source == "hlg" {
-		return "SDR · Tone mapped", "text-warning"
-	}
-	return "SDR", ""
-}
-
-func sourceAudio(a *torrserver.ProbeTrack) string {
-	if a == nil {
-		return "—"
-	}
-	codec := codecFamily(a.CapsName)
-	if ch := channelLayout(a.Channels); ch != "" {
-		codec += " " + ch
-	}
-	rate := ""
-	if a.Rate > 0 {
-		rate = fmt.Sprintf("%g kHz", float64(a.Rate)/1000)
-	}
-	label := strings.TrimSpace(strings.ToUpper(a.Language) + " " + a.Title)
-	return joinDot(codec, rate, label)
-}
-
-func sourceBitrate(p *torrserver.ProbeResult) string {
-	if p.FileSize <= 0 || p.DurationNS <= 0 {
-		return "—"
-	}
-	return mbps(int64(float64(p.FileSize)*8/(float64(p.DurationNS)/1e9))) + " avg"
-}
-
-// codecFamily maps GStreamer caps names and RFC 6381 codec strings to a
-// familiar codec name, so source and output can be compared.
-func codecFamily(codec string) string {
-	for _, m := range []struct{ prefix, name string }{
-		{"video/x-h265", "HEVC"}, {"hvc1", "HEVC"}, {"hev1", "HEVC"},
-		{"video/x-h264", "H.264"}, {"avc1", "H.264"}, {"avc3", "H.264"},
-		{"video/x-av1", "AV1"}, {"av01", "AV1"},
-		{"video/x-vp9", "VP9"}, {"vp09", "VP9"},
-		{"audio/x-eac3", "E-AC3"}, {"ec-3", "E-AC3"},
-		{"audio/x-ac3", "AC3"}, {"ac-3", "AC3"},
-		{"audio/mpeg", "AAC"}, {"mp4a", "AAC"},
-		{"audio/x-dts", "DTS"}, {"audio/x-true-hd", "TrueHD"},
-		{"audio/x-opus", "Opus"}, {"opus", "Opus"},
-		{"audio/x-flac", "FLAC"}, {"flac", "FLAC"},
-	} {
-		if strings.HasPrefix(codec, m.prefix) {
-			return m.name
-		}
-	}
-	return codec
-}
-
-func profileName(p string) string {
-	switch p {
-	case "main-10":
-		return "Main 10"
-	case "main":
-		return "Main"
-	case "high":
-		return "High"
-	case "high-10":
-		return "High 10"
-	}
-	return p
-}
-
-func channelLayout(ch int) string {
-	switch ch {
-	case 0:
+func hdrName(transfer string) string {
+	if transfer == "" {
 		return ""
-	case 1:
-		return "Mono"
-	case 2:
-		return "Stereo"
-	case 6:
-		return "5.1"
-	case 8:
-		return "7.1"
 	}
-	return fmt.Sprintf("%d ch", ch)
+	return "HDR (" + transfer + ")"
 }
 
-func verdict(same bool) string {
-	if same {
-		return "Remux"
+func containerName(c string) string {
+	if name := map[string]string{
+		"matroska": "Matroska (MKV)", "webm": "WebM", "mp4": "MP4", "mov": "QuickTime (MOV)",
+		"mpegts": "MPEG-TS", "mpegps": "MPEG-PS", "ogg": "Ogg", "asf": "ASF (WMV)",
+	}[c]; name != "" {
+		return name
 	}
-	return "Transcoded"
+	return strings.ToUpper(c)
 }
 
-func verdictTone(s string) string {
-	if strings.Contains(s, "Transcoded") {
-		return "text-warning"
+// codecName maps Matroska codec ids to familiar names; another id is shown
+// as it is.
+func codecName(id string) string {
+	for _, c := range []struct{ prefix, name string }{
+		{"V_MPEGH/ISO/HEVC", "HEVC"}, {"V_MPEG4/ISO/AVC", "H.264"}, {"V_AV1", "AV1"}, {"V_VP9", "VP9"}, {"V_VP8", "VP8"},
+		{"V_MPEG4/", "MPEG-4"}, {"V_MPEG2", "MPEG-2"}, {"V_MS/VFW/FOURCC", "VFW"},
+		{"A_EAC3", "E-AC3"}, {"A_AC3", "AC3"}, {"A_DTS", "DTS"}, {"A_TRUEHD", "TrueHD"}, {"A_AAC", "AAC"}, {"A_MPEG/L3", "MP3"},
+		{"A_OPUS", "Opus"}, {"A_FLAC", "FLAC"}, {"A_VORBIS", "Vorbis"}, {"A_PCM", "PCM"},
+		{"S_TEXT/UTF8", "SRT"}, {"S_TEXT/ASS", "ASS"}, {"S_TEXT/SSA", "SSA"}, {"S_TEXT/WEBVTT", "WebVTT"},
+		{"S_HDMV/PGS", "PGS"}, {"S_VOBSUB", "VobSub"},
+	} {
+		if strings.HasPrefix(id, c.prefix) {
+			return c.name
+		}
 	}
-	return "text-success"
+	return id
 }
 
-func mbps(bps int64) string {
-	return fmt.Sprintf("%.1f Mbps", float64(bps)/1_000_000)
+// trackLanguage is a track's language in capitals; "und" is Matroska's
+// "undetermined", which says nothing.
+func trackLanguage(t torrents.MediaTrack) string {
+	if strings.EqualFold(t.Language, "und") {
+		return ""
+	}
+	return strings.ToUpper(t.Language)
+}
+
+// trackLabel renders "ENG · E-AC3 · Atmos" for the audio and subtitle pickers.
+func trackLabel(ctx context.Context, t torrents.MediaTrack) string {
+	if label := joinDot(trackLanguage(t), codecName(t.Codec), t.Name); label != "" {
+		return label
+	}
+	return trf(ctx, "Track %d", t.ID)
 }
 
 func joinDot(parts ...string) string {
@@ -308,4 +145,22 @@ func joinDot(parts ...string) string {
 		}
 	}
 	return strings.Join(kept, " · ")
+}
+
+// streamHealth is how well a file downloads for playback, for people.
+type streamHealth struct{ Label, Help, Tone, Icon string }
+
+// streamHealths by health; one not known yet has none.
+var streamHealths = map[torrents.Health]streamHealth{
+	torrents.HealthOK:       {"Smooth", "It downloads faster than it plays", "badge-success badge-soft", "circle-check"},
+	torrents.HealthMarginal: {"May pause", "It downloads about as fast as it plays, so it may pause", "badge-warning badge-soft", "triangle-alert"},
+	torrents.HealthTooSlow:  {"Too slow", "It downloads slower than it plays, so it will pause. Try a smaller release or one with more seeders", "badge-error badge-soft", "triangle-alert"},
+}
+
+// bufferSeconds is how much video is ready ahead of the player.
+func bufferSeconds(ctx context.Context, s torrents.Stream) string {
+	if sec := int(s.Buffered.Seconds()); sec < 120 {
+		return trf(ctx, "Buffer %d s", sec)
+	}
+	return trf(ctx, "Buffer %d min", int(s.Buffered.Minutes()))
 }

@@ -69,7 +69,7 @@ This document outlines Datastar v1.0 reactive patterns, Server-Sent Events (SSE)
 - **Zero Inline Styles**: Never use `style=\"...\"` attributes; they violate the strict CSP `style-src 'self'`.
 
 ## 8. Server Capabilities & Browser Persistence (torrents page)
-- **Capability signals**: the server pushes `$gst` (whether the torrent engine converts to HLS: seedpipe's HLS worker in the app; the visitor's TorrServer or seedpipe in the web app, where the browser sets it) with every live patch; GStreamer-only controls use `data-show="$gst"` instead of server-side branching, so capability changes apply without re-rendering.
+- **Capability signals**: the server pushes `$gst` (whether the torrent engine converts to HLS: seedpipe's HLS worker in the app; the visitor's own in the web app, where the browser sets it) with every live patch; GStreamer-only controls use `data-show="$gst"` instead of server-side branching, so capability changes apply without re-rendering.
 - **localStorage persistence**: seed signals from storage in `data-signals` (never-throwing expressions, e.g. `split('\n')` rather than `JSON.parse`), persist with a `data-effect`, and let the server be the writer: handlers patch the signal (the web app's picked server, `$tsSelected`) and the effect saves it.
 - **Minimal request payloads**: `@post` sends every signal by default; scope it with `{filterSignals: {include: /^listName$/}}` (or `/^$/` for none).
 

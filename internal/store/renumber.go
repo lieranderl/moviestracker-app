@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"strings"
@@ -44,16 +45,39 @@ func renumbered[T any](kept map[string]T, hash string, locate Locate, saved func
 	return out, changed
 }
 
+func progressFile(p Progress) (int, string) { return p.Index, p.File }
+
+func moveProgress(p Progress, index int, path string) Progress {
+	p.Index, p.File = index, path
+	return p
+}
+
+func laterProgress(a, b Progress) bool { return a.UpdatedAt.After(b.UpdatedAt) }
+
+// RenumberProgress implements ProgressStore.
+func (f *ProgressFile) RenumberProgress(_ context.Context, uid, hash string, locate Locate) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	files, changed := renumbered(f.users[uid], hash, locate, progressFile, moveProgress, laterProgress)
+	if !changed {
+		return nil
+	}
+	users := maps.Clone(f.users)
+	users[uid] = files
+	if err := writeJSONFile(f.path, users); err != nil {
+		return fmt.Errorf("renumber progress: %w", err)
+	}
+	f.users = users
+	return nil
+}
+
 // Renumber moves what every account watched of the torrent hash to the file
 // numbers of another engine, keeping when it was watched. Files locate does
 // not know stay as they are.
 func (f *ProgressFile) Renumber(hash string, locate Locate) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	users, changed := renumberedUsers(f.users, hash, locate,
-		func(p Progress) (int, string) { return p.Index, p.File },
-		func(p Progress, index int, path string) Progress { p.Index, p.File = index, path; return p },
-		func(a, b Progress) bool { return a.UpdatedAt.After(b.UpdatedAt) })
+	users, changed := renumberedUsers(f.users, hash, locate, progressFile, moveProgress, laterProgress)
 	if !changed {
 		return nil
 	}
@@ -64,24 +88,43 @@ func (f *ProgressFile) Renumber(hash string, locate Locate) error {
 	return nil
 }
 
+func mappedFile(m EpisodeMapping) (int, string) { return m.Index, m.File }
+
+func moveMapping(m EpisodeMapping, index int, path string) EpisodeMapping {
+	m.Index, m.File = index, path
+	return m
+}
+
+// laterMapping prefers the confirmation not moved yet: numbers are moved each
+// time the new engine is used, so it was made since, in the other engine.
+func laterMapping(locate Locate) func(a, b EpisodeMapping) bool {
+	return func(a, _ EpisodeMapping) bool {
+		index, path, _ := locate(a.Index, a.File)
+		return a.Index != index || a.File != path
+	}
+}
+
+// RenumberEpisodeMappings implements EpisodeMappingStore.
+func (f *EpisodeMappingFile) RenumberEpisodeMappings(_ context.Context, uid, hash string, locate Locate) error {
+	if err := checkMappingOwner(uid); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	kept, changed := renumbered(f.users[uid], hash, locate, mappedFile, moveMapping, laterMapping(locate))
+	if !changed {
+		return nil
+	}
+	return f.save(uid, kept)
+}
+
 // Renumber moves every account's confirmed episodes of the torrent hash to
 // the file numbers of another engine. Files locate does not know stay as
 // they are.
 func (f *EpisodeMappingFile) Renumber(hash string, locate Locate) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	users, changed := renumberedUsers(f.users, hash, locate,
-		func(m EpisodeMapping) (int, string) { return m.Index, m.File },
-		func(m EpisodeMapping, index int, path string) EpisodeMapping {
-			m.Index, m.File = index, path
-			return m
-		},
-		// Numbers are moved each time the new engine starts, so the one not
-		// moved yet was confirmed since, in the other engine.
-		func(a, _ EpisodeMapping) bool {
-			index, path, _ := locate(a.Index, a.File)
-			return a.Index != index || a.File != path
-		})
+	users, changed := renumberedUsers(f.users, hash, locate, mappedFile, moveMapping, laterMapping(locate))
 	if !changed {
 		return nil
 	}

@@ -225,3 +225,24 @@ test("the player's conversion driver starts, polls, rates and closes one file's 
     `DELETE /api/v1/hls/${session}`,
   ]);
 });
+
+test("a torrent's live stats come with it, and are left out when seedpipe has none", async () => {
+  const at = "https://live.example";
+  routes[`GET /api/v1/torrents/${hash}`] = () => json({ info_hash: hash, file_count: 0 });
+  expect(await seedpipe.live(at, hash)).toMatchObject({ value: { info_hash: hash } });
+  routes[`GET /api/v1/torrents/${hash}/status`] = () => json({ peers: { connected: 3 } });
+  expect((await seedpipe.live(at, hash)).value).toEqual({ info_hash: hash, file_count: 0, status: { peers: { connected: 3 } } });
+});
+
+test("what a file is, is asked for until seedpipe has read its header, then kept", async () => {
+  const at = "https://media.example";
+  const path = `GET /api/v1/torrents/${hash}/files/0/info`;
+  expect(await seedpipe.media(at, hash, 1)).toBeNull();
+  routes[path] = () => json({ header_resident: false });
+  expect(await seedpipe.media(at, hash, 1)).toEqual({ header_resident: false });
+  routes[path] = () => json({ header_resident: true, container: "matroska" });
+  await seedpipe.media(at, hash, 1);
+  delete routes[path];
+  expect(await seedpipe.media(at, hash, 1)).toEqual({ header_resident: true, container: "matroska" });
+  expect(requests).toHaveBeenCalledTimes(3);
+});

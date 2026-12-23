@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/spupdate"
 )
 
 // translated are the calls whose first string argument is looked up in the
@@ -73,7 +73,7 @@ func tableTexts() []string {
 	for _, l := range append(appLinks, cloudLinks...) {
 		out = append(out, l.Label)
 	}
-	for _, p := range append(tsProblems, seedpipeProblems...) {
+	for _, p := range seedpipeProblems {
 		out = append(out, p.Message)
 	}
 	for _, l := range cloudBrowseLists {
@@ -97,33 +97,26 @@ func tableTexts() []string {
 	for _, tab := range listTabs(WithSite(context.Background(), Site{Cloud: true})) {
 		out = append(out, tab.Label, tab.Empty, tab.EmptyHelp, tab.Failed)
 	}
-	for _, cards := range [][]featureCard{seedpipeReasons, torrServerReasons} {
+	for _, cards := range [][]featureCard{seedpipeReasons} {
 		for _, b := range cards {
 			out = append(out, b.Title, b.Body)
 		}
 	}
-	out = append(out, torrServerFlow...)
-	for _, q := range torrServerQuestions {
-		out = append(out, q.Question, q.Answer)
-	}
-	for _, b := range gstreamerBenefits {
-		out = append(out, b.Title, b.Body)
-	}
-	for _, row := range newMediaInfo(&torrserver.ProbeResult{}, 0, nil).Rows {
-		out = append(out, row.Label)
+	out = append(out, "Container", "Video", "Audio", "Subtitles", "Duration", "Size", "Average bitrate")
+	for _, h := range streamHealths {
+		out = append(out, h.Label, h.Help)
 	}
 	out = append(out, "Open the TV page", "Open the movie page", "Waiting for stream…", "Moviestracker development build", "Official website")
-	for _, source := range []string{torrserver.CertSelfSigned, torrserver.CertUploaded, torrserver.CertFromFiles, torrserver.CertNone} {
-		out = append(out, certSourceLabel(source))
-	}
 	for _, item := range settingsNav {
 		out = append(out, item.Title)
 	}
 	out = append(out, upstreamTexts...)
+	out = append(out, spupdate.ErrTexts...)
+	out = append(out, "seedpipe is being updated. Try again in a minute.")
 	return out
 }
 
-// Values TMDB and TorrServer send in English whatever the language, which
+// Values TMDB and the engine send in English whatever the language, which
 // pages translate.
 var upstreamTexts = []string{
 	"Directed by", "Written by", "Genres", "Release date", "Released", "Runtime", "Status", "Original title", "Created by", "Networks",

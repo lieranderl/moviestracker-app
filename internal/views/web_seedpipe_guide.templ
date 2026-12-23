@@ -8,19 +8,28 @@ var seedpipeReasons = []featureCard{
 	{Icon: "heart-handshake", Tone: "text-secondary", Title: "Free and open source", Body: "seedpipe runs on your computer, home server or Android TV. Your server sends video directly to this browser."},
 }
 
+// webStreamingIntro is the first-run guide for the cloud Streaming page.
+templ webStreamingIntro() {
+	<section class="card bg-base-200/60 border border-primary/20 shadow-sm" aria-labelledby="streaming-guide-title" data-on:click={ copyCommand(ctx) }>
+		<div class="card-body gap-6 p-6 sm:p-8">
+			@webSeedpipeGuide()
+		</div>
+	</section>
+}
+
 templ webSeedpipeGuide() {
 	<header class="space-y-2">
-		<h3 class="text-xl font-bold flex items-center gap-2">
+		<h2 id="streaming-guide-title" class="text-xl font-bold flex items-center gap-2">
 			@seedpipeLogo()
 			{ tr(ctx, "What is seedpipe?") }
-		</h3>
+		</h2>
 		<p class="text-sm text-base-content/70 leading-relaxed max-w-3xl">
 			{ tr(ctx, "seedpipe is a lightweight torrent streaming server you run yourself. Pick a release in Moviestracker and seedpipe will stream it to this browser as it downloads.") }
 		</p>
 	</header>
 	@featureGrid(seedpipeReasons)
 	<div class="space-y-3">
-		<h4 class="text-sm font-semibold">{ tr(ctx, "How it works") }</h4>
+		<h3 class="text-sm font-semibold">{ tr(ctx, "How it works") }</h3>
 		<ul class="steps steps-vertical sm:steps-horizontal w-full text-sm">
 			<li class="step step-primary">{ tr(ctx, "You pick a release on Moviestracker") }</li>
 			<li class="step step-primary">{ tr(ctx, "seedpipe fetches the pieces needed for playback") }</li>
@@ -28,7 +37,7 @@ templ webSeedpipeGuide() {
 		</ul>
 	</div>
 	<div class="space-y-3">
-		<h4 class="text-sm font-semibold">{ tr(ctx, "Install it in a few minutes") }</h4>
+		<h3 class="text-sm font-semibold">{ tr(ctx, "Install it in a few minutes") }</h3>
 		<ol class="space-y-4 rounded-box bg-base-100 border border-base-content/10 p-4 sm:p-5 text-sm">
 			@installStep(1, tr(ctx, "Install seedpipe")) {
 				<div class="tabs tabs-box tabs-sm">

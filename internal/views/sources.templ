@@ -17,20 +17,21 @@ const (
 // only whether one is saved. A non-empty *Env field names the environment
 // variable that overrides the setting, which makes it read-only.
 type SourcesView struct {
-	Welcome           bool
-	TMDBKeySet        bool
-	TMDBEnv           string
-	TMDBShared        bool // no key of one's own: Moviestracker's shared key is in use
-	TMDBCanShare      bool // this build has a shared key to go back to
-	JacRedURL         string
-	JacRedKeySet      bool // a key of one's own is saved (or JACRED_APIKEY)
-	JacRedShared      bool // jacred.su runs on Moviestracker's project key
-	JacRedCanShare    bool // this build has that key to go back to
-	JacRedEnv         string
-	IMDbOn            bool
-	IMDbEnv           string
-	Seedpipe          SeedpipeView
-	GStreamer         GStreamerSetup // browser playback, when Moviestracker can install GStreamer
+	Welcome        bool
+	TMDBKeySet     bool
+	TMDBEnv        string
+	TMDBShared     bool // no key of one's own: Moviestracker's shared key is in use
+	TMDBCanShare   bool // this build has a shared key to go back to
+	JacRedURL      string
+	JacRedKeySet   bool // a key of one's own is saved (or JACRED_APIKEY)
+	JacRedShared   bool // jacred.su runs on Moviestracker's project key
+	JacRedCanShare bool // this build has that key to go back to
+	JacRedEnv      string
+	IMDbOn         bool
+	IMDbEnv        string
+	Seedpipe       SeedpipeView
+	GStreamer      GStreamerSetup // browser playback, when Moviestracker can install GStreamer
+	SeedpipeUpdate SeedpipeUpdate // the seedpipe release card
 }
 
 // EngineView describes a managed engine program. It never carries the
@@ -44,6 +45,7 @@ type EngineView struct {
 	Port      int
 	Restarts  int
 	LastError string
+	Updating  bool // a new version is being installed
 }
 
 func (e EngineView) managed() bool { return e.Mode == "managed" }
@@ -82,9 +84,9 @@ templ SourcesPage(user *auth.User, v SourcesView) {
 				<div>
 					<p class="font-semibold">{ tr(ctx, "Your account is ready.") }</p>
 					if v.TMDBShared {
-						<p class="text-sm">{ tr(ctx, "Search already works with Moviestracker's shared TMDB key. Check JacRed and choose your torrent engine; you can change all of this later under Settings.") }</p>
+						<p class="text-sm">{ tr(ctx, "Search already works with Moviestracker's shared TMDB key. Check JacRed and the torrent engine; you can change all of this later under Settings.") }</p>
 					} else {
-						<p class="text-sm">{ tr(ctx, "Add a TMDB key, check JacRed and choose your torrent engine. You can change all of this later under Settings.") }</p>
+						<p class="text-sm">{ tr(ctx, "Add a TMDB key, then check JacRed and the torrent engine. You can change all of this later under Settings.") }</p>
 					}
 				</div>
 				<a href="/movies" class="btn btn-sm btn-primary">{ tr(ctx, "Continue") }</a>
@@ -93,6 +95,7 @@ templ SourcesPage(user *auth.User, v SourcesView) {
 		@TMDBSource(v, SourceStatus{})
 		@JacRedSource(v, SourceStatus{})
 		@EngineSource(v, SourceStatus{})
+		@SeedpipeUpdateLive(v.SeedpipeUpdate)
 		@GStreamerLive(v.GStreamer, false)
 		@IMDbSource(v, SourceStatus{})
 	}
@@ -309,10 +312,10 @@ templ EngineSource(v SourcesView, st SourceStatus) {
 	}
 }
 
-// engineStatus shows how a managed engine is doing, with a restart button
-// that posts to restartURL.
-templ engineStatus(e EngineView, restartURL string) {
-	<div class="flex flex-wrap items-center justify-between gap-3 rounded-box bg-base-100 border border-base-content/10 p-3">
+// EngineStatus shows how the managed seedpipe is doing, with a restart
+// button.
+templ EngineStatus(e EngineView) {
+	<div id="engine-status" class="flex flex-wrap items-center justify-between gap-3 rounded-box bg-base-100 border border-base-content/10 p-3">
 		<div class="flex items-center gap-2 text-sm">
 			switch e.State {
 				case "running":
@@ -329,7 +332,17 @@ templ engineStatus(e EngineView, restartURL string) {
 				<span class="badge badge-sm badge-ghost">{ trn(ctx, e.Restarts, "%d restart", "%d restarts") }</span>
 			}
 		</div>
-		<button type="button" class="btn btn-sm btn-outline" data-indicator:engine-restarting data-attr:disabled="$engineRestarting" data-on:click={ "@post('" + restartURL + "', {filterSignals: {include: /^$/}})" }>
+		<button
+			type="button"
+			class="btn btn-sm btn-outline"
+			data-indicator:engine-restarting
+			if e.Updating {
+				disabled
+			} else {
+				data-attr:disabled="$engineRestarting"
+			}
+			data-on:click="@post('/api/settings/seedpipe/restart', {filterSignals: {include: /^$/}})"
+		>
 			<span class="loading loading-spinner loading-xs hidden" data-class:hidden="!$engineRestarting"></span>
 			@Icon("rotate-cw", "size-4")
 			{ tr(ctx, "Restart") }

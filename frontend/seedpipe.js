@@ -1,9 +1,9 @@
 // The cloud web app's seedpipe client: the visitor's own seedpipe is reached
-// from their browser, never from Moviestracker's server, like TorrServer in
-// torrserver.js, which hands calls here for a server that is a seedpipe.
+// from their browser, never from Moviestracker's server. torrent-server.js gives
+// the page what these calls return.
 // It returns seedpipe's own JSON (docs/openapi.yaml in
 // github.com/lieranderl/seedpipe); internal/seedpipe maps what the page
-// relays. It knows nothing of TorrServer.
+// relays.
 //
 // seedpipe must allow the page's origin (serve --cors-origin
 // https://moviestracker.net) and run with a token, which stays in this
@@ -50,7 +50,7 @@ const reason = async (res) => {
 };
 
 // call is a request to the seedpipe at url, answered with { value, headers }
-// or a problem in torrserver.js's terms: "mixed" (an http address on an https
+// or a problem the page explains: "mixed" (an http address on an https
 // page, not this computer), "unreachable" (not running, the page's origin not
 // allowed with --cors-origin, or its certificate not trusted), "login" (no
 // token, a wrong one, or too many wrong ones: 401, 403, 429), "timeout",
@@ -163,6 +163,26 @@ export const torrent = async (url, hash, signal) => {
   if (res.problem) return res;
   if (res.value?.info_hash !== hash) return { problem: "status", status: 200 };
   return { value: await withFiles(url, res.value, signal) };
+};
+
+// live is torrent with its live stats (seedpipe's …/status) as status; a
+// seedpipe that cannot give them leaves it out.
+export const live = async (url, hash, signal) => {
+  const [res, stats] = await Promise.all([torrent(url, hash, signal), call(url, `${hashPath(hash)}/status`, { signal })]);
+  return res.value && stats.value ? { value: { ...res.value, status: stats.value } } : res;
+};
+
+// mediaCache keeps each file's media info once seedpipe has read its header:
+// a file never changes, and its header leaves seedpipe's memory later.
+const mediaCache = new Map();
+
+// media is what a file (numbered from 1) is, seedpipe's MediaInfo, or null.
+export const media = async (url, hash, index, signal) => {
+  const key = `${url} ${hash} ${index}`;
+  if (mediaCache.has(key)) return mediaCache.get(key);
+  const { value = null } = await call(url, `${hashPath(hash)}/files/${index - 1}/info`, { signal });
+  if (value?.header_resident === true) mediaCache.set(key, value);
+  return value;
 };
 
 const tmdbPage = (type, id) => `https://www.themoviedb.org/${type}/${id}`;

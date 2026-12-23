@@ -109,7 +109,7 @@ func (p *Progress) recentOf(r *http.Request, limit int) []store.Progress {
 	return watching
 }
 
-// PlayRequest is the file a TorrServer page's link asks to play
+// PlayRequest is the file a Streaming page's link asks to play
 // (?play=<hash>&file=<id>), titled as the user last watched it.
 func (p *Progress) PlayRequest(r *http.Request) (views.PlayRequest, bool) {
 	hash := r.URL.Query().Get("play")
@@ -121,8 +121,10 @@ func (p *Progress) PlayRequest(r *http.Request) (views.PlayRequest, bool) {
 	if uid, ok := p.user(r); ok {
 		ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
 		defer cancel()
-		if kept, found, err := p.store.Progress(ctx, uid, hash, index); err == nil && found {
+		if kept, found, err := p.linked(ctx, uid, hash, index, r.URL.Query().Get("as")); err == nil && found {
+			req.Index = kept.Index
 			req.Title, req.Kind, req.TMDBID = kept.Title, kept.Kind, kept.TMDBID
+			req.File = kept.File
 		}
 	}
 	return req, true
@@ -133,11 +135,32 @@ func (p *Progress) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/progress", p.handleSave)
 	mux.HandleFunc("DELETE /api/progress", p.handleReset)
 	mux.HandleFunc("GET /api/progress/resume", p.handleResume)
+	mux.HandleFunc("POST /api/progress/resume", p.handleRelayedResume)
 	mux.HandleFunc("GET /api/progress/title", p.handleTitle)
 }
 
+// linked is the record a link names: by its file's number, and by its tag
+// (store.Progress.FileTag) should the files have moved to other numbers since
+// the page with the link was made.
+func (p *Progress) linked(ctx context.Context, uid, hash string, index int, tag string) (store.Progress, bool, error) {
+	kept, found, err := p.store.Progress(ctx, uid, hash, index)
+	if err != nil || tag == "" || (found && kept.FileTag() == tag) {
+		return kept, found, err
+	}
+	watching, err := p.store.RecentProgress(ctx, uid, titleWindow)
+	if err != nil {
+		return store.Progress{}, false, err
+	}
+	for _, other := range watching {
+		if strings.EqualFold(other.Hash, hash) && other.FileTag() == tag {
+			return other, true, nil
+		}
+	}
+	return store.Progress{}, false, nil
+}
+
 // handleReset removes one file from Up next. A zero-position
-// record suppresses resume fallback to an older TorrServer timecode.
+// record suppresses resume fallback to an older timecode of the engine.
 func (p *Progress) handleReset(w http.ResponseWriter, r *http.Request) {
 	uid, ok := p.user(r)
 	if !ok {
@@ -152,7 +175,10 @@ func (p *Progress) handleReset(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
 	defer cancel()
-	err = p.store.ResetProgress(ctx, uid, hash, index)
+	kept, found, err := p.linked(ctx, uid, hash, index, r.URL.Query().Get("as"))
+	if err == nil && found {
+		err = p.store.ResetProgress(ctx, uid, hash, kept.Index)
+	}
 	var watching []store.Progress
 	if err == nil {
 		watching, err = p.store.RecentProgress(ctx, uid, continueLimit)
@@ -178,15 +204,14 @@ func (p *Progress) handleReset(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// otherPlayers is where TorrServer's other players left a file: the local
-// app asks TorrServer, the web app's browser sends it (?at=seconds).
-func (p *Progress) otherPlayers(ctx context.Context, r *http.Request, hash string, index int) time.Duration {
+// otherPlayers is where the engine's other players left a file: the local
+// app asks the engine, the web app's browser sends it (told, in seconds).
+func (p *Progress) otherPlayers(ctx context.Context, told float64, hash string, index int) time.Duration {
 	if p.timecodes == nil {
-		at, err := strconv.ParseFloat(r.URL.Query().Get("at"), 64)
-		if err != nil || at < 0 || at > math.MaxInt32 {
+		if !(told >= 0 && told <= math.MaxInt32) {
 			return 0
 		}
-		return time.Duration(at) * time.Second
+		return time.Duration(told) * time.Second
 	}
 	at, err := p.timecodes().Resume(ctx, hash, index)
 	if err != nil {
@@ -231,19 +256,101 @@ func (p *Progress) handleResume(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return
 	}
+	told, err := strconv.ParseFloat(r.URL.Query().Get("at"), 64)
+	if err != nil {
+		told = 0
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
 	defer cancel()
+	p.offerResume(ctx, w, r, uid, hash, index, told)
+}
+
+// handleRelayedResume is handleResume for the web app, whose browser relays
+// the torrent. The user may have watched it on a server that numbers its
+// files differently, so what is kept of them first moves to this one's
+// numbers: only then is the record under a number that file's.
+func (p *Progress) handleRelayedResume(w http.ResponseWriter, r *http.Request) {
+	uid, ok := p.user(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var data struct {
+		Hash    string          `json:"hash"`
+		Index   int             `json:"index"`
+		At      float64         `json:"at"`
+		Engine  string          `json:"engine"`
+		Torrent json.RawMessage `json:"torrent"`
+	}
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*maxRequestBodyBytes)).Decode(&data)
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	torrent := p.relayedTorrent(data.Engine, data.Torrent)
+	if err != nil || !infoHash.MatchString(data.Hash) || data.Index < 1 || torrent == nil || torrent.Hash != data.Hash {
+		http.Error(w, "Bad Request", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
+	defer cancel()
+	// What is kept under the number may be another file's when the files are
+	// not known or did not move: nothing is offered then, which also clears
+	// the offer of the file before, as that holds back saving.
+	_, listed := torrent.File(data.Index)
+	if listed {
+		if err := p.renumber(ctx, uid, torrent); err != nil {
+			slog.Warn("renumbering progress failed", "error", logError(err))
+			listed = false
+		}
+	}
+	if !listed {
+		patchResume(w, r, data.Hash, data.Index, 0)
+		return
+	}
+	p.offerResume(ctx, w, r, uid, data.Hash, data.Index, data.At)
+}
+
+// renumber moves what is kept of the torrent's files to their numbers in it.
+func (p *Progress) renumber(ctx context.Context, uid string, t *torrents.Torrent) error {
+	err := p.store.RenumberProgress(ctx, uid, t.Hash, t.Locate(false))
+	if p.episodes != nil && p.episodes.mappings != nil {
+		err = errors.Join(err, p.episodes.mappings.RenumberEpisodeMappings(ctx, uid, t.Hash, t.Locate(false)))
+	}
+	return err
+}
+
+// relayedTorrent is the torrent a browser relays as its engine lists it, nil
+// when there is none to read.
+func (p *Progress) relayedTorrent(engine string, raw json.RawMessage) *torrents.Torrent {
+	if len(raw) == 0 || string(raw) == "null" || p.relayed == nil {
+		return nil
+	}
+	t, err := p.relayed(engine, raw)
+	if err != nil {
+		return nil
+	}
+	return &t
+}
+
+func (p *Progress) offerResume(ctx context.Context, w http.ResponseWriter, r *http.Request, uid, hash string, index int, told float64) {
 	kept, found, err := p.store.Progress(ctx, uid, hash, index)
 	if err != nil {
 		slog.Warn("reading progress failed", "error", logError(err))
 	}
 	at := kept.Position
 	if !found {
-		at = p.otherPlayers(ctx, r, hash, index)
+		at = p.otherPlayers(ctx, told, hash, index)
 	}
 	if kept.Finished() || at < resumeAfter {
 		at = 0
 	}
+	patchResume(w, r, hash, index, at)
+}
+
+// patchResume patches the offer to resume the file at at, none at 0.
+func patchResume(w http.ResponseWriter, r *http.Request, hash string, index int, at time.Duration) {
 	w.Header().Set("Cache-Control", "no-store")
 	sse := datastar.NewSSE(w, r)
 	// The offer's state goes with every answer: a dismissed offer comes
@@ -291,12 +398,7 @@ func (p *Progress) handleSave(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
 	defer cancel()
 	// The web app's browser relays the torrent as its engine lists it.
-	var torrent *torrents.Torrent
-	if len(data.Torrent) > 0 && string(data.Torrent) != "null" && p.relayed != nil {
-		if t, err := p.relayed(data.Engine, data.Torrent); err == nil {
-			torrent = &t
-		}
-	}
+	torrent := p.relayedTorrent(data.Engine, data.Torrent)
 	if p.torrent != nil {
 		t, found := p.torrent(ctx, data.Hash)
 		torrent = nil
@@ -317,6 +419,23 @@ func (p *Progress) handleSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if f, ok := torrent.File(data.Index); ok {
 		rec.File = f.Path
+	}
+	if p.relayed != nil {
+		// Never over another file's record, should it not have moved when the
+		// player opened; without the file's path there is no telling.
+		if rec.File == "" {
+			http.Error(w, "The torrent does not list this file.", http.StatusUnprocessableEntity)
+			return
+		}
+		kept, found, err := p.store.Progress(ctx, uid, rec.Hash, rec.Index)
+		if err == nil && found && kept.File != rec.File {
+			err = p.renumber(ctx, uid, torrent)
+		}
+		if err != nil {
+			slog.Warn("saving progress failed", "error", logError(err))
+			http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	if err := p.store.SaveProgress(ctx, uid, rec); err != nil {
 		slog.Warn("saving progress failed", "error", logError(err))

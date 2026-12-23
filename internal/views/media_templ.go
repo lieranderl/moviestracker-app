@@ -86,7 +86,7 @@ func mediaHref(item tmdb.MediaItem) templ.SafeURL {
 
 func personHref(id int) templ.SafeURL { return templ.SafeURL(fmt.Sprintf("/person/%d", id)) }
 
-// PageTitle renders "Title (2010)" for the document title and TorrServer entries.
+// PageTitle renders "Title (2010)" for the document title and torrent entries.
 func PageTitle(item tmdb.MediaItem) string {
 	if y := item.ReleaseYear(); y != "" {
 		return item.Title + " (" + y + ")"
@@ -1775,7 +1775,7 @@ func researchSources(search string) string {
 	return "if ($sourcesRequested) { " + search + " }"
 }
 
-// TorrentAddURL is the endpoint that sends a release of a title to TorrServer.
+// TorrentAddURL is the endpoint that sends a release of a title to the torrent server.
 func TorrentAddURL(mediaType string, id int) string {
 	return fmt.Sprintf("/api/torrents/add?type=%s&id=%d", mediaType, id)
 }
@@ -1792,7 +1792,7 @@ func sourcesSignals(ctx context.Context, mediaType string, selected int) string 
 }
 
 // sourcesSection searches JacRed only when the user asks; series search one
-// season at a time. The TorrServer status badge loads on its own.
+// season at a time. The torrent server status badge loads on its own.
 func sourcesSection(mediaType string, item tmdb.MediaItem, seasons []tmdb.SeasonSummary, selected int, releases tmdb.Releases) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -1899,9 +1899,9 @@ func sourcesSection(mediaType string, item tmdb.MediaItem, seasons []tmdb.Season
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var84 string
-			templ_7745c5c3_Var84, templ_7745c5c3_Err = templruntime.NewAttributeExpression("$sending = evt.detail.adding; $_tsAddResult = evt.detail; if (evt.detail.ok) { $toastError = false; $toast = evt.detail.engine === 'seedpipe' ? " + trJS(ctx, "Added to seedpipe") + " : " + trJS(ctx, "Added to TorrServer") + " }").Resolve(ctx)
+			templ_7745c5c3_Var84, templ_7745c5c3_Err = templruntime.NewAttributeExpression("$sending = evt.detail.adding; $_tsAddResult = evt.detail; if (evt.detail.ok) { $toastError = false; $toast = " + trJS(ctx, "Added to seedpipe") + " }").Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 474, Col: 251}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 474, Col: 173}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var84)
 			if templ_7745c5c3_Err != nil {
@@ -1938,7 +1938,7 @@ func sourcesSection(mediaType string, item tmdb.MediaItem, seasons []tmdb.Season
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = TorrServerStatus(false, "", "").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = TorrentServerStatus(false, "", "").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -2451,9 +2451,9 @@ func searchFilters(search string) templ.Component {
 	})
 }
 
-// TorrServerStatus is patched by /api/torrents/status. version == "" and
+// TorrentServerStatus is patched by /api/torrents/status. version == "" and
 // !online renders the pending state.
-func TorrServerStatus(online bool, version, endpoint string) templ.Component {
+func TorrentServerStatus(online bool, version, endpoint string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -2470,14 +2470,14 @@ func TorrServerStatus(online bool, version, endpoint string) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 176, "<a id=\"torrserver-status\" href=\"/torrents\" class=\"badge badge-lg gap-2 shrink-0 whitespace-nowrap bg-base-200 border-base-content/10 hover:border-primary\" title=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 176, "<a id=\"torrent-server-status\" href=\"/torrents\" class=\"badge badge-lg gap-2 shrink-0 whitespace-nowrap bg-base-200 border-base-content/10 hover:border-primary\" title=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var108 string
 		templ_7745c5c3_Var108, templ_7745c5c3_Err = templruntime.NewAttributeExpression(endpoint).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 611, Col: 172}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 611, Col: 176}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var108)
 		if templ_7745c5c3_Err != nil {
@@ -2493,9 +2493,9 @@ func TorrServerStatus(online bool, version, endpoint string) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var109 string
-			templ_7745c5c3_Var109, templ_7745c5c3_Err = templ.JoinStringErrs(engineName(ctx))
+			templ_7745c5c3_Var109, templ_7745c5c3_Err = templ.JoinStringErrs(engineName)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 614, Col: 20}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 614, Col: 15}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var109))
 			if templ_7745c5c3_Err != nil {
@@ -2508,7 +2508,7 @@ func TorrServerStatus(online bool, version, endpoint string) templ.Component {
 			var templ_7745c5c3_Var110 string
 			templ_7745c5c3_Var110, templ_7745c5c3_Err = templ.JoinStringErrs(version)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 614, Col: 32}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 614, Col: 27}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var110))
 			if templ_7745c5c3_Err != nil {
@@ -2520,9 +2520,9 @@ func TorrServerStatus(online bool, version, endpoint string) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var111 string
-			templ_7745c5c3_Var111, templ_7745c5c3_Err = templ.JoinStringErrs(aboutEngine(ctx, "TorrServer Offline", "%s offline"))
+			templ_7745c5c3_Var111, templ_7745c5c3_Err = templ.JoinStringErrs(trf(ctx, "%s offline", engineName))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 617, Col: 57}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 617, Col: 39}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var111))
 			if templ_7745c5c3_Err != nil {
@@ -2534,9 +2534,9 @@ func TorrServerStatus(online bool, version, endpoint string) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var112 string
-			templ_7745c5c3_Var112, templ_7745c5c3_Err = templ.JoinStringErrs(aboutEngine(ctx, "Checking TorrServer…", "Checking %s…"))
+			templ_7745c5c3_Var112, templ_7745c5c3_Err = templ.JoinStringErrs(trf(ctx, "Checking %s…", engineName))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 620, Col: 65}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 620, Col: 43}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var112))
 			if templ_7745c5c3_Err != nil {
@@ -3578,7 +3578,7 @@ const rowShown = `(!$trackers.some(Boolean) || $trackers.includes(el.dataset.tra
 	`(!$voices.some(Boolean) || el.dataset.voices.split('|').some(v => v && $voices.includes(v))) && ` +
 	`!($hideRecordings && el.dataset.recording)`
 
-// sendLabel names the TorrServer a release is sent to, as a Datastar
+// sendLabel names the torrent server a release is sent to, as a Datastar
 // expression: the web app's selected one ($_tsSelectedName).
 func sendLabel(ctx context.Context) string {
 	return trJS(ctx, "Add to %s") + ".replace('%s', $_tsSelectedName)"
@@ -4109,9 +4109,9 @@ func torrentRow(gen string, i int, r jacred.Result) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var186 string
-			templ_7745c5c3_Var186, templ_7745c5c3_Err = templ.JoinStringErrs(engineName(ctx))
+			templ_7745c5c3_Var186, templ_7745c5c3_Err = templ.JoinStringErrs(engineName)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 993, Col: 28}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/media.templ`, Line: 993, Col: 23}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var186))
 			if templ_7745c5c3_Err != nil {
@@ -4232,7 +4232,7 @@ func torrentRow(gen string, i int, r jacred.Result) templ.Component {
 	})
 }
 
-// TorrActivity is patched in after a release is sent to TorrServer; it opens
+// TorrActivity is patched in after a release is sent to the torrent server; it opens
 // a stream of that torrent's download stats.
 func TorrActivity(hash, title string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {

@@ -1,0 +1,40 @@
+name: Newest seedpipe
+
+# Moviestracker installs newer seedpipe releases of the same major version
+# by itself, when an administrator asks (internal/spupdate). Every week this
+# checks that the newest one still installs and speaks the API Moviestracker
+# uses, before users meet one that does not.
+on:
+  schedule:
+    - cron: "47 6 * * 1" # Mondays, after the pins
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: newest-seedpipe
+  cancel-in-progress: true
+
+jobs:
+  contract:
+    name: The newest seedpipe works with Moviestracker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          job: test
+      - name: Install it as Moviestracker does
+        env:
+          SPUPDATE_LIVE_DIR: ${{ runner.temp }}/newest
+        run: go test -count=1 -v -run TestTheNewestRealSeedpipeInstalls ./internal/spupdate/
+      - name: The engine speaks its API
+        run: |
+          SEEDPIPE_BIN="$(cat "$RUNNER_TEMP/newest/binary")"
+          export SEEDPIPE_BIN
+          go test -count=1 -v -run TestTheEngineSpeaksTheRealSeedpipeAPI ./internal/seedpipe/

@@ -24,6 +24,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/live"
 	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
 	"github.com/lieranderl/moviestracker-app/internal/sources"
+	"github.com/lieranderl/moviestracker-app/internal/spupdate"
 	"github.com/lieranderl/moviestracker-app/internal/stats"
 	"github.com/lieranderl/moviestracker-app/internal/store"
 	"github.com/lieranderl/moviestracker-app/internal/streamlink"
@@ -59,7 +60,8 @@ type Server struct {
 	closeOnce          sync.Once
 	catalogTimeout     time.Duration
 	spEngine           *seedpipe.Engine                  // the torrent engine
-	spLauncher         *seedpipe.Launcher                // nil without a seedpipe program
+	spLauncher         *seedpipe.Launcher                // nil when Moviestracker runs none; hasSeedpipe tells whether it can
+	spUpdates          *spupdate.Updater                 // installs seedpipe releases; nil never does
 	gst                *gstinstall.Installer             // downloads GStreamer in the macOS and Windows apps; nil elsewhere
 	updates            *update.Checker                   // new releases; nil never tells
 	links              atomic.Pointer[streamlink.Signer] // signs the links external players open
@@ -116,6 +118,7 @@ func NewServer(cfg Config) (*Server, error) {
 		catalogTimeout:  cfg.CatalogTimeout,
 		spEngine:        cfg.Seedpipe,
 		spLauncher:      cfg.SeedpipeLauncher,
+		spUpdates:       cfg.SeedpipeUpdates,
 		gst:             cfg.GStreamer,
 		updates:         cfg.Updates,
 		setupCode:       normalizeSetupCode(cfg.SetupCode),
@@ -204,7 +207,7 @@ func NewServer(cfg Config) (*Server, error) {
 	// Rejects cross-origin POSTs (Sec-Fetch-Site / Origin), so no other site
 	// can submit forms or Datastar actions with a visitor's cookies.
 	s.presence = newPresence()
-	s.handler = http.NewCrossOriginProtection().Handler(language(localSite(SignedIn(s.username, s.setupGate(s.presenceMiddleware(s.updateNotice(s.withEngine(s.mux))))))))
+	s.handler = http.NewCrossOriginProtection().Handler(language(localSite(SignedIn(s.username, s.setupGate(s.presenceMiddleware(s.updateNotice(s.mux)))))))
 	return s, nil
 }
 
@@ -250,8 +253,8 @@ func tryAcquire(slots chan struct{}) bool {
 // so the navbar asks it whether the engine answers, once a page (timers
 // never ask the server).
 var appSite = views.Site{
-	TorrServerCheck: templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrents/state')"}},
-	RecentTorrents:  templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrents/recent')"}},
+	TorrentServerCheck: templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrents/state')"}},
+	RecentTorrents:     templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrents/recent')"}},
 }
 
 // SignedIn marks the pages of visitors user signs in (views.WithSignedIn).
@@ -295,7 +298,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /settings/updates", s.handleUpdatesPage)
 	s.mux.HandleFunc("GET /settings/{section}", s.handleSettingsPage)
 	s.mux.HandleFunc("GET /dashboard", s.handleDashboardPage)
-	s.mux.HandleFunc("GET /torrents", s.handleTorrServerPage)
+	s.mux.HandleFunc("GET /torrents", s.handleTorrentServerPage)
 	s.mux.HandleFunc("GET /torrserver", MovedTo("/torrents"))
 
 	// API Endpoints
@@ -312,6 +315,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/settings/sources/seedpipe", s.handleSaveSeedpipe)
 	s.mux.HandleFunc("POST /api/settings/seedpipe/restart", s.handleRestartSeedpipe)
 	s.mux.HandleFunc("POST /api/settings/seedpipe/{section}", s.handleSaveSeedpipeSettings)
+	s.mux.HandleFunc("GET /api/seedpipe/update", s.handleSeedpipeUpdateStream)
+	s.mux.HandleFunc("POST /api/seedpipe/update", s.handleSeedpipeUpdate)
+	s.mux.HandleFunc("POST /api/seedpipe/update/check", s.handleSeedpipeUpdateCheck)
+	s.mux.HandleFunc("POST /api/seedpipe/update/dismiss", s.handleSeedpipeUpdateDismiss)
 	s.mux.HandleFunc("POST /api/gstreamer/install", s.handleGStreamerInstall)
 	s.mux.HandleFunc("POST /api/gstreamer/dismiss", s.handleGStreamerDismiss)
 	s.mux.HandleFunc("GET /api/gstreamer", s.handleGStreamerStream)
@@ -324,23 +331,23 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/dashboard", s.handleDashboardStream)
 	s.mux.HandleFunc("POST /api/torrents/add", s.handleTorrentAdd)
 
-	// TorrServer API Endpoints
-	s.mux.HandleFunc("GET /api/torrents/torrents", s.handleTorrServerTorrents)
+	// Torrent API endpoints
+	s.mux.HandleFunc("GET /api/torrents/torrents", s.handleTorrentServerTorrents)
 	s.mux.HandleFunc("GET /api/torrents/readiness", s.handlePlaybackReadiness)
-	s.mux.HandleFunc("POST /api/torrents/import", s.handleTorrServerAdd)
-	s.mux.HandleFunc("POST /api/torrents/action", s.handleTorrServerAction)
-	s.mux.HandleFunc("GET /api/torrents/files", s.handleTorrServerFiles)
-	s.mux.HandleFunc("POST /api/torrents/files", s.handleTorrServerFiles)
-	s.mux.HandleFunc("GET /api/torrserver/tracks", s.handleTorrServerTracks)
+	s.mux.HandleFunc("POST /api/torrents/import", s.handleTorrentServerAdd)
+	s.mux.HandleFunc("POST /api/torrents/action", s.handleTorrentServerAction)
+	s.mux.HandleFunc("GET /api/torrents/files", s.handleTorrentServerFiles)
+	s.mux.HandleFunc("POST /api/torrents/files", s.handleTorrentServerFiles)
+	s.mux.HandleFunc("GET /api/torrents/tracks", s.handleTorrentServerTracks)
 	s.mux.HandleFunc("POST /api/torrents/hls", s.handleStartHLS)
 	s.mux.HandleFunc("GET /api/torrents/hls/{id}", s.handleHLSStatus)
 	s.mux.HandleFunc("DELETE /api/torrents/hls/{id}", s.handleCloseHLS)
 	s.mux.HandleFunc("POST /api/torrents/hls/{id}/rate", s.handleHLSRate)
-	s.mux.HandleFunc("GET /api/torrents/playlist", s.handleTorrServerPlaylist)
-	s.mux.HandleFunc("GET /api/torrents/queue", s.handleTorrServerQueue)
-	s.mux.HandleFunc("GET /api/torrents/player-stats", s.handleTorrServerPlayerStats)
-	s.mux.HandleFunc("GET /api/torrents/status", s.handleTorrServerStatus)
-	s.mux.HandleFunc("GET /api/torrents/state", s.handleTorrServerState)
+	s.mux.HandleFunc("GET /api/torrents/playlist", s.handleTorrentServerPlaylist)
+	s.mux.HandleFunc("GET /api/torrents/queue", s.handleTorrentServerQueue)
+	s.mux.HandleFunc("GET /api/torrents/player-stats", s.handleTorrentServerPlayerStats)
+	s.mux.HandleFunc("GET /api/torrents/status", s.handleTorrentServerStatus)
+	s.mux.HandleFunc("GET /api/torrents/state", s.handleTorrentServerState)
 	s.mux.HandleFunc("GET /api/torrents/recent", s.handleRecentTorrents)
 	s.mux.HandleFunc("GET /api/torrents/torrent-stats", s.handleTorrentStats)
 	s.progress.Register(s.mux)
@@ -359,7 +366,7 @@ func (s *Server) routes() {
 	s.ExcludeFromPicks(library.MarkedFor(s.username))
 	s.PickFromWatchlist(s.titleStates.store, s.username)
 	s.releaseFilterPrefs.Register(s.mux)
-	s.mux.HandleFunc("GET /api/torrents/stream/", s.handleTorrServerStreamProxy)
+	s.mux.HandleFunc("GET /api/torrents/stream/", s.handleTorrentServerStreamProxy)
 
 	// Signed links for external players (VLC, TVs, playlists): no session.
 	s.mux.HandleFunc("GET /s/{rest...}", s.handleShareLink)

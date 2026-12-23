@@ -21,7 +21,8 @@ var errSwitchStopped = errors.New("seedpipe was stopped during the switch")
 // Switch runs to in place of the seedpipe the launcher runs.
 //
 // The HLS worker of to must pass its check first; when it fails, nothing is
-// stopped. Then seedpipe stops, its state is copied to state.previous and to
+// stopped, unless the worker in use fails it too: then the computer lacks
+// GStreamer, and to runs without HLS as the seedpipe before did. Then seedpipe stops, its state is copied to state.previous and to
 // starts. It must keep running, as to.Version when that is known, for the
 // whole health window, and then pass verify (when not nil). Then commit (when
 // not nil) records that to is kept, such as by clearing its pending version,
@@ -34,6 +35,9 @@ var errSwitchStopped = errors.New("seedpipe was stopped during the switch")
 // too, and neither wraps ErrRolledBack. When the state cannot be copied, to
 // is not tried: the previous seedpipe starts again and the error does not
 // wrap ErrRolledBack either, as to did not fail.
+//
+// With no seedpipe before, there is none to put back: a failed to is dropped,
+// the state is as before, and the error wraps ErrRolledBack.
 //
 // Start and Restart wait for a Switch under way. Stop ends it: the check,
 // the health window and verify (through its context) stop, the previous
@@ -71,12 +75,15 @@ func (l *Launcher) Switch(ctx context.Context, to Program, health time.Duration,
 		switch {
 		case stopped():
 			return errSwitchStopped
-		case err != nil && out != "":
+		case err == nil:
+			flag = "--web-hls=" + to.Worker
+		case ctx.Err() == nil && !l.currentWorkerPasses(ctx):
+			slog.Info("the HLS worker of the new seedpipe fails its check, as the one in use does; it runs without HLS")
+		case out != "":
 			return fmt.Errorf("the HLS worker of the new seedpipe fails its check: %s", lastLine(out))
-		case err != nil:
+		default:
 			return fmt.Errorf("the HLS worker of the new seedpipe fails its check: %w", err)
 		}
-		flag = "--web-hls=" + to.Worker
 	}
 
 	l.op.Lock()
@@ -84,6 +91,9 @@ func (l *Launcher) Switch(ctx context.Context, to Program, health time.Duration,
 	// A Stop that came during the check has already stopped seedpipe.
 	if stopped() {
 		return errSwitchStopped
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	from := l.Program()
 	if err := l.stop(); err != nil {
@@ -93,13 +103,16 @@ func (l *Launcher) Switch(ctx context.Context, to Program, health time.Duration,
 		if stopped() {
 			return errors.Join(errSwitchStopped, err)
 		}
+		if from.Binary == "" {
+			return err
+		}
 		if startErr := l.start(context.WithoutCancel(ctx), ""); startErr != nil {
 			return errors.Join(err, fmt.Errorf("the previous seedpipe did not start again: %w", startErr))
 		}
 		return err
 	}
 	l.mu.Lock()
-	l.program = to
+	l.program, l.trial = to, true
 	l.mu.Unlock()
 
 	cause := l.start(ctx, flag)
@@ -112,11 +125,17 @@ func (l *Launcher) Switch(ctx context.Context, to Program, health time.Duration,
 	if cause == nil && commit != nil {
 		cause = commit()
 	}
+	l.mu.Lock()
+	l.trial = false
+	l.mu.Unlock()
 	if cause == nil {
 		// The copy is gone once to is kept: one left behind tells of a
 		// switch that never ended (RecoverInterruptedSwitch).
 		if err := os.RemoveAll(filepath.Join(l.cfg.Dir, "state.previous")); err != nil {
 			slog.Warn("cannot remove the seedpipe state of before the switch", "error", err)
+		}
+		if l.cfg.OnSettled != nil {
+			l.cfg.OnSettled(l.Endpoint())
 		}
 		return nil
 	}
@@ -136,11 +155,27 @@ func (l *Launcher) rollBack(ctx context.Context, from Program, cause error, stop
 	if stopped() {
 		return errors.Join(errSwitchStopped, cause)
 	}
+	if from.Binary == "" {
+		return fmt.Errorf("%w: %w", ErrRolledBack, cause)
+	}
 	// The caller's context may be what ended the switch.
 	if err := l.start(context.WithoutCancel(ctx), ""); err != nil {
 		return errors.Join(cause, fmt.Errorf("the previous seedpipe did not start again: %w", err))
 	}
 	return fmt.Errorf("%w: %w", ErrRolledBack, cause)
+}
+
+// currentWorkerPasses reports whether the HLS worker in use passes its
+// check: false without one.
+func (l *Launcher) currentWorkerPasses(ctx context.Context) bool {
+	worker := l.Program().Worker
+	if worker == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, workerCheckTimeout)
+	defer cancel()
+	_, err := l.runWorkerCheck(ctx, worker)
+	return err == nil
 }
 
 // keepsRunning watches seedpipe for window and fails as soon as it stops

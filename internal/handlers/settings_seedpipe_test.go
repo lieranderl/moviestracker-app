@@ -208,7 +208,7 @@ func TestWithSeedpipeTheSettingsPagesShowSeedpipesSettings(t *testing.T) {
 			t.Errorf("the settings menu does not offer %s", section)
 		}
 		if strings.Contains(page, "reconnect") || strings.Contains(page, "ConnectionsLimit") {
-			t.Errorf("/settings/%s shows TorrServer's settings", section)
+			t.Errorf("/settings/%s shows TorrentServer's settings", section)
 		}
 	}
 	page := get(t, server, "/settings/streaming", true).Body.String()

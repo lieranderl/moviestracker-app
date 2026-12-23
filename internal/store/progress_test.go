@@ -220,3 +220,47 @@ func TestAFailedLocalResetKeepsTheSavedPosition(t *testing.T) {
 		t.Errorf("failed reset changed saved position: %+v, %v, %v", got, found, err)
 	}
 }
+
+// Files can swap numbers, so all of a torrent's records move at once.
+func TestProgressFollowsFilesThatSwapNumbers(t *testing.T) {
+	eachProgressStore(t, func(t *testing.T, s store.ProgressStore, uid string, clock *time.Time) {
+		ctx := t.Context()
+		save := func(hash string, index int, file string, at time.Duration) {
+			t.Helper()
+			*clock = clock.Add(time.Minute)
+			if err := s.SaveProgress(ctx, uid, store.Progress{Hash: hash, Index: index, File: file, Position: at, Duration: time.Hour}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		save(renumbered, 1, "My Show/E1.mkv", 10*time.Minute)
+		first := *clock
+		save(renumbered, 2, "My Show/E2.mkv", 20*time.Minute)
+		save(renumbered, 9, "My Show/gone.mkv", 5*time.Minute)
+		save(duneHash, 1, "My Show/E1.mkv", 40*time.Minute)
+		*clock = clock.Add(time.Hour)
+		for range 2 { // again changes nothing
+			if err := s.RenumberProgress(ctx, uid, renumbered, asInSeedpipe); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, want := range []struct {
+			hash  string
+			index int
+			file  string
+			at    time.Duration
+		}{
+			{renumbered, 2, "E1.mkv", 10 * time.Minute},
+			{renumbered, 1, "E2.mkv", 20 * time.Minute},
+			{renumbered, 9, "My Show/gone.mkv", 5 * time.Minute},
+			{duneHash, 1, "My Show/E1.mkv", 40 * time.Minute},
+		} {
+			got, found, err := s.Progress(ctx, uid, want.hash, want.index)
+			if err != nil || !found || got.File != want.file || got.Position != want.at {
+				t.Errorf("%s-%d = %+v (%v), want %s at %v", want.hash, want.index, got, err, want.file, want.at)
+			}
+		}
+		if got, _, _ := s.Progress(ctx, uid, renumbered, 2); !got.UpdatedAt.Equal(first) {
+			t.Errorf("watched %v, want still %v", got.UpdatedAt, first)
+		}
+	})
+}

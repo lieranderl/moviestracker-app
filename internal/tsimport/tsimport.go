@@ -245,39 +245,7 @@ func (i *Importer) renumber(ctx context.Context, hash string, renumber Renumber,
 	if err != nil {
 		return false, err
 	}
-	return true, renumber(hash, locate(t, first))
-}
-
-// locate finds t's files by path: TorrServer numbers a torrent's files in
-// order of their paths, which start with the torrent's name; other engines
-// number them in the torrent's own order, without that name.
-//
-// With a folder named like the torrent, a path can be TorrServer's of one
-// file and the engine's of another. It is TorrServer's when its number is not
-// the engine's, or when the torrent comes over for the first time (first).
-func locate(t torrents.Torrent, first bool) store.Locate {
-	numbers := make(map[string]int, len(t.Files))
-	for _, f := range t.Files {
-		numbers[f.Path] = f.Number
-	}
-	return func(number int, file string) (int, string, bool) {
-		own, isOwn := numbers[file]
-		if path, ok := strings.CutPrefix(file, t.Name+"/"); ok {
-			if n, ok := numbers[path]; ok && (!isOwn || own != number || first) {
-				return n, path, true
-			}
-		}
-		if isOwn {
-			return own, file, true
-		}
-		// The engine may spell the name differently.
-		for _, path, more := strings.Cut(file, "/"); more; _, path, more = strings.Cut(path, "/") {
-			if n, ok := numbers[path]; ok {
-				return n, path, true
-			}
-		}
-		return 0, "", false
-	}
+	return true, renumber(hash, t.Locate(first))
 }
 
 // record is the file that keeps which torrents were brought over.

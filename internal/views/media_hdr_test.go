@@ -4,72 +4,93 @@ import (
 	"html"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
 
-// TorrServer fills VideoTransfer only for some spellings of the colorimetry,
-// so an HDR source must still be recognised from its caps.
-func TestHDRSourcesAreRecognisedFromTheirColorimetry(t *testing.T) {
-	const caps = "video/x-h265, profile=(string)main-10, colorimetry=(string)%s, width=(int)3840"
-	for _, tc := range []struct {
-		name  string
-		track torrserver.ProbeTrack
-		want  string
-	}{
-		{"bt2100-pq with mastering data", torrserver.ProbeTrack{Colorimetry: "bt2100-pq", HasMasteringDisplayInfo: true}, "HDR10"},
-		{"numeric PQ transfer", torrserver.ProbeTrack{Colorimetry: "2:9:14:9"}, "PQ HDR"},
-		{"bt2100-hlg in the caps only", torrserver.ProbeTrack{Codec: strings.Replace(caps, "%s", "bt2100-hlg", 1)}, "HLG"},
-		{"mastering data alone", torrserver.ProbeTrack{HasMasteringDisplayInfo: true}, "HDR10"},
-		{"bt709 stays SDR", torrserver.ProbeTrack{Colorimetry: "bt709", Codec: strings.Replace(caps, "%s", "bt709", 1)}, "SDR"},
+var hdrFilm = torrents.MediaInfo{
+	Ready: true, Container: "matroska", Size: 9_000_000_000, Duration: 2 * time.Hour,
+	Tracks: []torrents.MediaTrack{
+		{Kind: "video", Codec: "V_MPEGH/ISO/HEVC", Width: 3840, Height: 1606, HDR: "PQ"},
+		{Kind: "audio", Codec: "A_EAC3", Language: "eng", Name: "Atmos"},
+		{Kind: "audio", Codec: "A_AC3", Language: "rus"},
+		{Kind: "subtitle", Codec: "S_TEXT/UTF8", Language: "und", Name: "Forced"},
+	},
+}
+
+func TestMediaInfoListsWhatTheFileHolds(t *testing.T) {
+	out := html.UnescapeString(render(t, views.TorrMediaInfo(hdrFilm)))
+	for _, want := range []string{
+		"Matroska (MKV)", "HEVC · 3840×1606 · HDR (PQ)", "ENG · E-AC3 · Atmos", "RUS · AC3", ">SRT · Forced<", "2:00:00", "8.38 GB", "10.0 Mbps",
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			v := tc.track
-			v.Type, v.CapsName = "video", "video/x-h265"
-			probe := &torrserver.ProbeResult{Container: "Matroska", Tracks: []torrserver.ProbeTrack{v}}
-			out := html.UnescapeString(render(t, views.TorrMediaInfo(probe, 0, &torrserver.HLSOutput{VideoCodec: "hvc1.2.4.L153", VideoRange: "PQ"})))
-			if !strings.Contains(out, ">"+tc.want+"<") {
-				t.Errorf("source HDR is not %q:\n%s", tc.want, out)
-			}
-		})
-	}
-	hdr10 := &torrserver.ProbeResult{Tracks: []torrserver.ProbeTrack{{Type: "video", CapsName: "video/x-h265", Colorimetry: "bt2100-pq", HasMasteringDisplayInfo: true}}}
-	if out := html.UnescapeString(render(t, views.TorrMediaInfo(hdr10, 0, &torrserver.HLSOutput{VideoCodec: "hvc1.2.4.L153", VideoRange: "PQ"}))); !strings.Contains(out, "HDR10 · Kept") {
-		t.Error("remuxed HDR10 reads as converted")
-	}
-}
-
-func TestMediaAnalysisShowsEachTracksWholeDescription(t *testing.T) {
-	long := "audio/x-eac3, framed=(boolean)true, rate=(int)48000, channels=(int)6, alignment=(string)frame, channel-mask=(bitmask)0x000000000000003f"
-	probe := &torrserver.ProbeResult{Container: "Matroska", Tracks: []torrserver.ProbeTrack{
-		{Index: 3, Type: "audio", CapsName: "audio/x-eac3", Codec: long, Channels: 6},
-		{Index: 0, Type: "video", CapsName: "video/x-h265", Codec: "video/x-h265, profile=(string)main-10, codec_data=(buffer)01220000000090000000000099f000fcfdfafa00000f04a0, colorimetry=(string)bt2100-pq", Title: "Main"},
-	}}
-	out := html.UnescapeString(render(t, views.TorrServerProbeFragment(probe)))
-	if !strings.Contains(out, long) || !strings.Contains(out, "colorimetry=(string)bt2100-pq") {
-		t.Errorf("track descriptions are cut:\n%s", out)
-	}
-	if strings.Contains(out, "01220000000090") {
-		t.Error("binary codec data is noise, not a description")
-	}
-	if strings.Contains(out, "truncate") {
-		t.Error("the analysis truncates text")
-	}
-}
-
-// Remuxed video is the source's own bytes, whatever range the playlist
-// declares, so its HDR is kept; only transcoded video can be tone mapped.
-func TestRemuxedHDRIsKeptWhateverThePlaylistSays(t *testing.T) {
-	probe := &torrserver.ProbeResult{Tracks: []torrserver.ProbeTrack{{Type: "video", CapsName: "video/x-h265", Width: 3840, Height: 1920, Colorimetry: "bt2100-pq", HasMasteringDisplayInfo: true}}}
-	for _, videoRange := range []string{"", "SDR"} {
-		out := html.UnescapeString(render(t, views.TorrMediaInfo(probe, 0, &torrserver.HLSOutput{VideoCodec: "hvc1.2.4.L153", Width: 3840, Height: 1920, VideoRange: videoRange})))
-		if !strings.Contains(out, ">HDR10 · Kept<") || strings.Contains(out, "Tone mapped") {
-			t.Errorf("range %q: remuxed HDR10 should read as kept:\n%s", videoRange, out)
+		if !strings.Contains(out, want) {
+			t.Errorf("media info lacks %q:\n%s", want, out)
 		}
 	}
-	transcoded := html.UnescapeString(render(t, views.TorrMediaInfo(probe, 0, &torrserver.HLSOutput{VideoCodec: "avc1.640033", Width: 3840, Height: 1920, VideoRange: "SDR"})))
-	if !strings.Contains(transcoded, ">SDR · Tone mapped<") {
-		t.Errorf("transcoded to SDR is tone mapped:\n%s", transcoded)
+}
+
+func TestMediaInfoSaysWhenTheFileIsStillBeingRead(t *testing.T) {
+	out := render(t, views.TorrMediaInfo(torrents.MediaInfo{Container: "matroska"}))
+	if !strings.Contains(out, "Reading the file") || strings.Contains(out, "<table") {
+		t.Errorf("a file whose header is not read yet should say so:\n%s", out)
+	}
+}
+
+func TestMediaInfoLeavesOutWhatIsNotKnown(t *testing.T) {
+	out := render(t, views.TorrMediaInfo(torrents.MediaInfo{Ready: true, Container: "mp4"}))
+	for _, gone := range []string{"Audio", "Duration", "Average bitrate", "Size"} {
+		if strings.Contains(out, ">"+gone+"<") {
+			t.Errorf("media info shows %s without a value:\n%s", gone, out)
+		}
+	}
+}
+
+// Wide films have fewer lines than their format's name.
+func TestTheStatsRowSumsUpThePicture(t *testing.T) {
+	for want, track := range map[string]torrents.MediaTrack{
+		"2160p · HEVC · HDR (PQ)": hdrFilm.Tracks[0],
+		"1080p · H.264":           {Kind: "video", Codec: "V_MPEG4/ISO/AVC", Width: 1920, Height: 800},
+		"576p · V_REAL/RV40":      {Kind: "video", Codec: "V_REAL/RV40", Width: 720, Height: 576},
+	} {
+		out := html.UnescapeString(render(t, views.TorrPlayerStats(&torrents.Torrent{}, 1, torrents.MediaInfo{Tracks: []torrents.MediaTrack{track}})))
+		if !strings.Contains(out, want) {
+			t.Errorf("stats row lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestTheStatsRowShowsHowThePlayingFileDownloads(t *testing.T) {
+	torrent := &torrents.Torrent{ActivePeers: 12, TotalPeers: 40, Seeders: 7, DownloadRate: 3 << 20, UploadRate: 1 << 19, Streams: []torrents.Stream{
+		{File: 1, Health: torrents.HealthTooSlow, NeededRate: 4 << 20, Buffered: 3 * time.Second, BufferKnown: true, Sent: 5},
+		{File: 2, Health: torrents.HealthOK},
+	}}
+	out := render(t, views.TorrPlayerStats(torrent, 1, torrents.MediaInfo{}))
+	for _, want := range []string{"Peers 12/40", "Seeds 7", "3.00 MB/s", "512.00 KB/s", "Needs 4.00 MB/s", "Buffer 3 s", "Too slow", "badge-error"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stats row lacks %q:\n%s", want, out)
+		}
+	}
+	// Another file, or an engine that does not tell, claims nothing.
+	quiet := render(t, views.TorrPlayerStats(torrent, 3, torrents.MediaInfo{}))
+	for _, gone := range []string{"Buffer", "Needs", "Too slow", "Smooth"} {
+		if strings.Contains(quiet, gone) {
+			t.Errorf("a file nothing is known of shows %q:\n%s", gone, quiet)
+		}
+	}
+}
+
+// A player that has read the file to its end has nothing ahead of it: that
+// is no empty buffer, unlike in a file that downloads too slowly.
+func TestAnEmptyBufferIsShownOnlyWhenPlaybackMaySuffer(t *testing.T) {
+	stats := func(health torrents.Health) string {
+		return render(t, views.TorrPlayerStats(&torrents.Torrent{Streams: []torrents.Stream{{File: 1, Health: health, BufferKnown: true}}}, 1, torrents.MediaInfo{}))
+	}
+	if out := stats(torrents.HealthOK); strings.Contains(out, "Buffer") {
+		t.Errorf("a file read to its end shows an empty buffer:\n%s", out)
+	}
+	if out := stats(torrents.HealthTooSlow); !strings.Contains(out, "Buffer 0 s") {
+		t.Errorf("a file too slow to play hides its empty buffer:\n%s", out)
 	}
 }

@@ -337,7 +337,7 @@ func seedpipeForm(v SourcesView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			if v.Seedpipe.Engine.Available && v.Seedpipe.Engine.managed() {
-				templ_7745c5c3_Err = engineStatus(v.Seedpipe.Engine, "/api/settings/seedpipe/restart").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = EngineStatus(v.Seedpipe.Engine).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

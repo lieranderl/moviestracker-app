@@ -1,0 +1,71 @@
+package views
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
+)
+
+// featureCard is one icon-titled benefit in a grid.
+type featureCard struct {
+	Icon  string
+	Tone  string
+	Title string
+	Body  string
+}
+
+templ featureGrid(cards []featureCard) {
+	<ul class="grid grid-cols-1 md:grid-cols-3 gap-4">
+		for _, c := range cards {
+			<li class="flex gap-3 rounded-box bg-base-100 border border-base-content/10 p-4">
+				@Icon(c.Icon, "size-5 shrink-0 mt-0.5 "+c.Tone)
+				<div class="space-y-1">
+					<p class="text-sm font-semibold">{ tr(ctx, c.Title) }</p>
+					<p class="text-sm text-base-content/70 leading-relaxed">{ tr(ctx, c.Body) }</p>
+				</div>
+			</li>
+		}
+	</ul>
+}
+
+// copyCommand copies the text of any [data-copy] button inside the guide.
+func copyCommand(ctx context.Context) string {
+	return `const b = evt.target.closest('[data-copy]')
+if (b) (navigator.clipboard ? navigator.clipboard.writeText(b.dataset.copy) : Promise.reject()).then(() => { $toast = ` +
+		trJS(ctx, "Command copied") + ` }, () => { $toast = ` + trJS(ctx, "Copy failed: select the command instead") + ` })`
+}
+
+templ installStep(n int, title string) {
+	<li class="flex gap-3">
+		<span class="size-6 shrink-0 rounded-full bg-primary text-primary-content grid place-items-center text-xs font-bold">{ strconv.Itoa(n) }</span>
+		<div class="min-w-0 grow space-y-2">
+			<p class="font-semibold">{ title }</p>
+			{ children... }
+		</div>
+	</li>
+}
+
+templ shellCommand(cmd string) {
+	<div class="relative">
+		<div class="mockup-code w-full text-xs bg-base-300 text-base-content border border-base-content/10 pr-12">
+			<pre data-prefix="$"><code class="select-all">{ cmd }</code></pre>
+		</div>
+		<button type="button" class="btn btn-ghost btn-sm btn-square absolute top-2 right-2" data-copy={ cmd } aria-label={ tr(ctx, "Copy command") } title={ tr(ctx, "Copy command") }>
+			@Icon("copy", "size-4")
+		</button>
+	</div>
+}
+
+// engineOffline says the torrent engine does not answer. It is part of the
+// live fragment, so it goes on its own once the engine does.
+templ engineOffline(info torrents.Info) {
+	<div id="torr-setup-guide">
+		if !info.Online() {
+			<div role="alert" class="alert alert-soft alert-warning text-sm">
+				@Icon("plug", "size-5")
+				<span>{ trf(ctx, "%s does not answer yet. Check it in Settings → Sources.", engineName) }</span>
+			</div>
+		}
+	</div>
+}

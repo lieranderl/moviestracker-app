@@ -1,10 +1,8 @@
 // Package torrents is Moviestracker's own model of the torrent engine it
 // streams through: the torrents it holds, their files and live stats, and the
 // Engine contract every engine adapter implements. It knows no engine: each
-// adapter (internal/torrserver, later internal/seedpipe) maps its engine's
-// API into these types, so the pages, the live views and the dashboard work
-// the same whichever engine is in use, and an engine can be dropped by
-// deleting its package.
+// adapter (internal/seedpipe) maps its engine's API into these types, so the
+// pages, the live views and the dashboard never see an engine's own JSON.
 package torrents
 
 import (
@@ -82,10 +80,6 @@ type Info struct {
 	Version string
 	// HLS is whether the engine converts files to HLS for browsers.
 	HLS Capability
-	// HLSSession says HLS runs as a per-viewer session the player drives
-	// (seek restarts it), so its links cannot be shared or played by other
-	// apps.
-	HLSSession bool
 	// Detail is the engine's own report, for its own pages only.
 	Detail any
 }
@@ -155,7 +149,9 @@ type Torrent struct {
 	// connected it.
 	Downloaded int64
 	Uploaded   int64
-	Files      []File
+	// Streams are its files being played, in one torrent's live stats only.
+	Streams []Stream
+	Files   []File
 	// Added is when the torrent was added; zero when unknown.
 	Added time.Time
 }
@@ -291,6 +287,40 @@ func (t Torrent) File(n int) (File, bool) {
 		}
 	}
 	return File{}, false
+}
+
+// Locate finds t's files by the number and path they were saved under, there
+// or on another torrent server: TorrServer numbered a torrent's files in order
+// of their paths, which start with the torrent's name; other engines number
+// them in the torrent's own order, without that name. It gives the file's
+// number and path in t, false when t has no such file.
+//
+// With a folder named like the torrent, a path can be TorrServer's of one
+// file and the engine's of another. It is TorrServer's when its number is not
+// the engine's, or when the torrent comes over for the first time (first).
+func (t Torrent) Locate(first bool) func(number int, file string) (int, string, bool) {
+	numbers := make(map[string]int, len(t.Files))
+	for _, f := range t.Files {
+		numbers[f.Path] = f.Number
+	}
+	return func(number int, file string) (int, string, bool) {
+		own, isOwn := numbers[file]
+		if path, ok := strings.CutPrefix(file, t.Name+"/"); ok {
+			if n, ok := numbers[path]; ok && (!isOwn || own != number || first) {
+				return n, path, true
+			}
+		}
+		if isOwn {
+			return own, file, true
+		}
+		// The engine may spell the name differently.
+		for _, path, more := strings.Cut(file, "/"); more; _, path, more = strings.Cut(path, "/") {
+			if n, ok := numbers[path]; ok {
+				return n, path, true
+			}
+		}
+		return 0, "", false
+	}
 }
 
 // Video file extensions commonly streamed.

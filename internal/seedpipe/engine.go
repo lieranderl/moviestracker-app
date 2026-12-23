@@ -27,7 +27,8 @@ type Engine struct {
 	settings sync.Mutex // held while settings are read, changed and saved
 
 	mu    sync.Mutex
-	files map[string][]torrents.File // per hash; a torrent's files never change
+	files map[string][]torrents.File    // per hash; a torrent's files never change
+	media map[string]torrents.MediaInfo // per hash/file, once read
 	cache struct {
 		size int64
 		at   time.Time
@@ -40,7 +41,7 @@ var _ torrents.Engine = (*Engine)(nil)
 // address it cannot use leaves it without one, so every call fails until
 // SetEndpoint gives it one.
 func NewEngine(base, token string) *Engine {
-	e := &Engine{files: map[string][]torrents.File{}}
+	e := &Engine{files: map[string][]torrents.File{}, media: map[string]torrents.MediaInfo{}}
 	_ = e.SetEndpoint(base, token)
 	return e
 }
@@ -54,6 +55,7 @@ func (e *Engine) SetEndpoint(base, token string) error {
 	e.c.Store(c)
 	e.mu.Lock()
 	e.files = map[string][]torrents.File{}
+	e.media = map[string]torrents.MediaInfo{}
 	e.cache.at = time.Time{}
 	e.mu.Unlock()
 	return nil
@@ -110,15 +112,14 @@ func (e *Engine) Status(ctx context.Context) (Status, error) {
 	return st, err
 }
 
-// Info is seedpipe's version and whether its desktop HLS is on, which runs
-// as per-viewer sessions.
+// Info is seedpipe's version and whether its desktop HLS is on.
 func (e *Engine) Info(ctx context.Context) (torrents.Info, error) {
 	st, err := e.Status(ctx)
 	if err != nil {
 		return torrents.Info{Name: Name}, err
 	}
 	e.rememberCache(st.Cache.ConfiguredBytes)
-	return torrents.Info{Name: Name, Version: st.Version, HLS: torrents.Capability{Known: true, Available: st.HLS}, HLSSession: true, Detail: st}, nil
+	return torrents.Info{Name: Name, Version: st.Version, HLS: torrents.Capability{Known: true, Available: st.HLS}, Detail: st}, nil
 }
 
 // CacheSize is seedpipe's configured cache, read at most once a minute.
@@ -156,6 +157,7 @@ type summary struct {
 	Asleep           bool   `json:"asleep"`
 	FileCount        int    `json:"file_count"`
 	Peers            int    `json:"peers"`
+	KnownPeers       int    `json:"known_peers"`
 	PiecesResident   int64  `json:"pieces_resident"`
 	PiecesTotal      int64  `json:"pieces_total"`
 	AddedAt          int64  `json:"added_at"`
@@ -221,7 +223,7 @@ func (e *Engine) List(ctx context.Context) ([]torrents.Torrent, error) {
 	return out, nil
 }
 
-// Torrent is one torrent with its files and transfer totals.
+// Torrent is one torrent with its files and live stats.
 func (e *Engine) Torrent(ctx context.Context, hash string) (torrents.Torrent, error) {
 	c, err := e.client()
 	if err != nil {
@@ -232,14 +234,9 @@ func (e *Engine) Torrent(ctx context.Context, hash string) (torrents.Torrent, er
 		return torrents.Torrent{}, err
 	}
 	t := toTorrent(s)
-	var st struct {
-		Transfer struct {
-			Downloaded int64 `json:"downloaded_bytes"`
-			Uploaded   int64 `json:"uploaded_bytes"`
-		} `json:"transfer"`
-	}
+	var st torrentStatus
 	if _, err := c.get(ctx, "/api/v1/torrents/"+url.PathEscape(hash)+"/status", &st); err == nil {
-		t.Downloaded, t.Uploaded = st.Transfer.Downloaded, st.Transfer.Uploaded
+		st.addTo(&t)
 	}
 	if s.FileCount > 0 {
 		t.Files, _ = e.cachedFiles(ctx, c, hash)
@@ -292,11 +289,12 @@ func toFiles(raw []file) []torrents.File {
 
 // Listed is a torrent as a browser read it from seedpipe for the web app:
 // its summary (GET /api/v1/torrents) and, once read, its files (GET
-// /api/v1/torrents/{ih}/files). A magnet still resolving is just its
-// info_hash.
+// /api/v1/torrents/{ih}/files) and live stats (GET …/status, for the torrent
+// it plays). A magnet still resolving is just its info_hash.
 type Listed struct {
 	summary
-	Files []file `json:"files,omitempty"`
+	Files  []file         `json:"files,omitempty"`
+	Status *torrentStatus `json:"status,omitempty"`
 }
 
 // FromBrowser maps torrents a browser read from seedpipe, as the engine
@@ -307,6 +305,9 @@ func FromBrowser(list []Listed) []torrents.Torrent {
 		t := toTorrent(l.summary)
 		if len(l.Files) > 0 {
 			t.Files = toFiles(l.Files)
+		}
+		if l.Status != nil {
+			l.Status.addTo(&t)
 		}
 		out = append(out, t)
 	}
@@ -330,7 +331,7 @@ func toTorrent(s summary) torrents.Torrent {
 		Category: categoryOf(s.Category), TMDB: TitleOf(s.DescriptionURL),
 		Size: s.SizeBytes, State: state, Loaded: resident, Buffered: resident,
 		DownloadRate: float64(s.DownloadRate), UploadRate: float64(s.UploadRate),
-		Seeders: s.ConnectedSeeders, ActivePeers: s.Peers, TotalPeers: s.Peers,
+		Seeders: s.ConnectedSeeders, ActivePeers: s.Peers, TotalPeers: max(s.KnownPeers, s.Peers),
 	}
 	if s.AddedAt > 0 {
 		t.Added = time.Unix(s.AddedAt, 0)

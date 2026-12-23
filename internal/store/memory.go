@@ -26,24 +26,24 @@ type Memory struct {
 type sharedList struct{ uid, id string }
 
 type memoryUser struct {
-	muted       map[int]MutedTitle
-	feeds       map[string]AlertFeed
-	prefs       Preferences
-	stamp       int // the library change last made
-	favorites   map[string]Favorite
-	torrServers []TorrServer // in the order added
-	progress    map[string]Progress
-	titles      map[string]TitleState
-	updates     map[string]Update
-	filters     ReleaseFilters
-	lists       shelf
-	reviews     map[string]Review
-	episodes    map[int]seriesEpisodes // by series ID
-	checkpoints AlertCheckpoints
-	feedback    map[string]feedbackEntry
-	follows     map[int]FollowedSeries // by series ID
-	presets     map[string]DiscoveryPreset
-	mappings    map[string]EpisodeMapping
+	muted          map[int]MutedTitle
+	feeds          map[string]AlertFeed
+	prefs          Preferences
+	stamp          int // the library change last made
+	favorites      map[string]Favorite
+	torrentServers []TorrentServer // in the order added
+	progress       map[string]Progress
+	titles         map[string]TitleState
+	updates        map[string]Update
+	filters        ReleaseFilters
+	lists          shelf
+	reviews        map[string]Review
+	episodes       map[int]seriesEpisodes // by series ID
+	checkpoints    AlertCheckpoints
+	feedback       map[string]feedbackEntry
+	follows        map[int]FollowedSeries // by series ID
+	presets        map[string]DiscoveryPreset
+	mappings       map[string]EpisodeMapping
 }
 
 // NewMemory returns an empty in-memory store.
@@ -164,43 +164,43 @@ func (m *Memory) RemoveFavorite(ctx context.Context, uid, kind string, tmdbID in
 	return nil
 }
 
-// TorrServers implements Store.
-func (m *Memory) TorrServers(_ context.Context, uid string) ([]TorrServer, error) {
+// TorrentServers implements Store.
+func (m *Memory) TorrentServers(_ context.Context, uid string) ([]TorrentServer, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return slices.Clone(m.user(uid).torrServers), nil
+	return slices.Clone(m.user(uid).torrentServers), nil
 }
 
-// SaveTorrServer implements Store.
-func (m *Memory) SaveTorrServer(ctx context.Context, uid string, t TorrServer) (TorrServer, error) {
-	t, err := checkTorrServer(t)
+// SaveTorrentServer implements Store.
+func (m *Memory) SaveTorrentServer(ctx context.Context, uid string, t TorrentServer) (TorrentServer, error) {
+	t, err := checkTorrentServer(t)
 	if err != nil {
-		return TorrServer{}, err
+		return TorrentServer{}, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.checkAccountSession(ctx, uid); err != nil {
-		return TorrServer{}, err
+		return TorrentServer{}, err
 	}
 	u := m.user(uid)
-	if i := slices.IndexFunc(u.torrServers, func(s TorrServer) bool { return s.ID == t.ID }); t.ID != "" && i >= 0 {
-		u.torrServers[i].Name, u.torrServers[i].URL = t.Name, t.URL
-		return u.torrServers[i], nil
+	if i := slices.IndexFunc(u.torrentServers, func(s TorrentServer) bool { return s.ID == t.ID }); t.ID != "" && i >= 0 {
+		u.torrentServers[i].Name, u.torrentServers[i].URL = t.Name, t.URL
+		return u.torrentServers[i], nil
 	}
 	t.ID, t.AddedAt = cmp.Or(t.ID, newID()), m.opts.now().UTC()
-	u.torrServers = append(u.torrServers, t)
+	u.torrentServers = append(u.torrentServers, t)
 	return t, nil
 }
 
-// RemoveTorrServer implements Store.
-func (m *Memory) RemoveTorrServer(ctx context.Context, uid, id string) error {
+// RemoveTorrentServer implements Store.
+func (m *Memory) RemoveTorrentServer(ctx context.Context, uid, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.checkAccountSession(ctx, uid); err != nil {
 		return err
 	}
 	u := m.user(uid)
-	u.torrServers = slices.DeleteFunc(u.torrServers, func(s TorrServer) bool { return s.ID == id })
+	u.torrentServers = slices.DeleteFunc(u.torrentServers, func(s TorrentServer) bool { return s.ID == id })
 	return nil
 }
 
@@ -235,6 +235,20 @@ func (m *Memory) ResetProgress(ctx context.Context, uid, hash string, index int)
 	if p, ok := files[id]; ok {
 		p.Position = 0
 		files[id] = p
+	}
+	return nil
+}
+
+// RenumberProgress implements Store.
+func (m *Memory) RenumberProgress(ctx context.Context, uid, hash string, locate Locate) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.checkAccountSession(ctx, uid); err != nil {
+		return err
+	}
+	u := m.user(uid)
+	if files, changed := renumbered(u.progress, hash, locate, progressFile, moveProgress, laterProgress); changed {
+		u.progress = files
 	}
 	return nil
 }
@@ -580,7 +594,7 @@ func (m *Memory) Review(_ context.Context, uid, kind string, tmdbID int) (Review
 // ExportAccount implements Store.
 func (m *Memory) ExportAccount(ctx context.Context, uid string) (Account, error) {
 	favs, _ := m.Favorites(ctx, uid)
-	servers, _ := m.TorrServers(ctx, uid)
+	servers, _ := m.TorrentServers(ctx, uid)
 	watched, _ := m.TitleStates(ctx, uid, Watched)
 	want, _ := m.TitleStates(ctx, uid, WantToWatch)
 	filters, _ := m.ReleaseFilters(ctx, uid)
@@ -593,7 +607,7 @@ func (m *Memory) ExportAccount(ctx context.Context, uid string) (Account, error)
 	u := m.user(uid)
 	updates := slices.SortedFunc(maps.Values(u.updates), newestFound)
 	return Account{
-		Preferences: u.prefs, Favorites: favs, TorrServers: servers,
+		Preferences: u.prefs, Favorites: favs, TorrentServers: servers,
 		Progress:    slices.SortedFunc(maps.Values(u.progress), func(a, b Progress) int { return b.UpdatedAt.Compare(a.UpdatedAt) }),
 		TitleStates: append(watched, want...), Updates: updates, ReleaseFilters: filters, Lists: lists,
 		Reviews: slices.Collect(maps.Values(u.reviews)), Episodes: u.watchedEpisodes(),

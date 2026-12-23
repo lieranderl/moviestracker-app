@@ -10,27 +10,6 @@ import (
 	"testing"
 )
 
-const torrServerImport = `"github.com/lieranderl/moviestracker-app/internal/torrserver"`
-
-// torrServerOnly are the files outside internal/torrserver that may import
-// it: the web app, whose browser talks to the user's TorrServer, and the
-// views and handlers it shares (its settings, GStreamer status, the audio
-// picker). The self-hosted app streams with seedpipe only; everything else
-// talks to an engine through internal/torrents.
-var torrServerOnly = []string{
-	"internal/handlers/browser_settings.go", // TorrServer settings in the web app
-	"internal/handlers/torrserver.go",       // the web app's audio picker (ProbeTrack)
-	"internal/views/https.templ",            // TorrServer's certificate
-	"internal/views/media_info.go",          // GStreamer probe
-	"internal/views/torrserver.templ",       // GStreamer status, probe, HLS output
-	"internal/views/torrserver_guide.templ", // TorrServer guide
-	"internal/views/web_torrserver.templ",   // TorrServer certificate in the web app
-	"internal/web/player.go",                // TorrServer JSON posted by the browser
-	"internal/web/settings.go",              // TorrServer settings in the web app
-	"internal/web/torrents.go",              // TorrServer JSON posted by the browser
-	"internal/web/engines.go",               // TorrServer JSON posted by the browser, beside seedpipe's (wiring)
-}
-
 const seedpipeImport = `"github.com/lieranderl/moviestracker-app/internal/seedpipe"`
 
 // seedpipeOnly are the files outside internal/seedpipe that may import it:
@@ -43,12 +22,10 @@ var seedpipeOnly = []string{
 	"internal/handlers/dashboard_seedpipe.go", // seedpipe's figures on the dashboard
 	"internal/handlers/seedpipe_sources.go",   // seedpipe address, token and process
 	"internal/handlers/settings_seedpipe.go",  // seedpipe settings pages
-}
-
-// wiring are the only files that may know both engines: they build each and
-// hand the one in use to everything else.
-var wiring = []string{
-	"internal/web/engines.go", // maps what the browser read, by the engine it read it from
+	"internal/spupdate/updater.go",            // installs seedpipe's releases
+	"internal/spupdate/release.go",            // finds them
+	"internal/spupdate/download.go",           // downloads them
+	"internal/web/engines.go",                 // maps what the web app's browser read from it
 }
 
 var generated = regexp.MustCompile(`_templ\.go$`)
@@ -99,45 +76,15 @@ func importers(files map[string]string, imp, own string) []string {
 	return out
 }
 
-// Shared code reaches the torrent engine only through internal/torrents, so
-// TorrServer can be dropped without touching it; the files that do use
-// TorrServer are listed, each for a TorrServer-only reason.
-func TestOnlyTorrServerOnlyFilesImportTorrServer(t *testing.T) {
-	importing := importers(sourceFiles(t), torrServerImport, "internal/torrserver/")
-	for _, f := range importing {
-		if strings.HasPrefix(f, "internal/torrents/") {
-			t.Errorf("%s imports internal/torrserver: the engine model must know no engine", f)
-		} else if !slices.Contains(torrServerOnly, f) {
-			t.Errorf("%s imports internal/torrserver: use internal/torrents, or list it as TorrServer-only with its reason", f)
-		}
-	}
-	for _, f := range torrServerOnly {
-		if !slices.Contains(importing, f) {
-			t.Errorf("%s no longer imports internal/torrserver: take it off the TorrServer-only list", f)
-		}
-	}
-}
-
-// seedpipe stands on its own, so dropping TorrServer from the web app later
-// deletes internal/torrserver without touching seedpipe; and
-// shared code reaches seedpipe only through internal/torrents.
-func TestSeedpipeStandsApartFromTorrServer(t *testing.T) {
-	files := sourceFiles(t)
-	for p, src := range files {
-		if !strings.HasPrefix(p, "internal/seedpipe/") {
-			continue
-		}
-		if strings.Contains(src, torrServerImport) {
-			t.Errorf("%s imports %s: seedpipe must not depend on TorrServer", p, torrServerImport)
-		}
-	}
-	importing := importers(files, seedpipeImport, "internal/seedpipe/")
+// Shared code reaches seedpipe only through internal/torrents, the engine
+// model, which knows no engine; the files that do use seedpipe are listed,
+// each with its reason.
+func TestOnlySeedpipeOnlyFilesImportSeedpipe(t *testing.T) {
+	importing := importers(sourceFiles(t), seedpipeImport, "internal/seedpipe/")
 	for _, f := range importing {
 		if strings.HasPrefix(f, "internal/torrents/") {
 			t.Errorf("%s imports internal/seedpipe: the engine model must know no engine", f)
-		} else if slices.Contains(torrServerOnly, f) && !slices.Contains(wiring, f) {
-			t.Errorf("%s imports internal/seedpipe and internal/torrserver: keep each engine's code apart", f)
-		} else if !slices.Contains(seedpipeOnly, f) && !slices.Contains(wiring, f) {
+		} else if !slices.Contains(seedpipeOnly, f) {
 			t.Errorf("%s imports internal/seedpipe: use internal/torrents, or list it as seedpipe-only with its reason", f)
 		}
 	}

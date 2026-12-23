@@ -57,6 +57,7 @@ changing it (it updates what exists).
 | `dependabot-assets-commit.yml` | `dependabot-assets.yml` finishing | Commits those files to the Dependabot branch as the pins app through the GitHub API, so CI's generated-files check passes; it has the app's key, so it checks out nothing and runs nothing from the pull request |
 | `codeql.yml` | pull requests, `main`, weekly | CodeQL for Go, JavaScript and the workflows; results in templ's generated `*_templ.go` are dropped before upload |
 | `release.yml` | `v*` tags | Checks the tag is on `main` and runs CI unless it already passed for that commit on `main`, then in parallel the Docker image for linux/amd64 and linux/arm64 (each built on its own CPU, no emulation, then joined under one tag; pushed to `ghcr.io/lieranderl/moviestracker:<version>` with SBOM and signed provenance), the DMG and the Windows installer; checksums, signed build provenance, and a **draft** release |
+| `seedpipe.yml` | Mondays, or by hand | installs the newest seedpipe release that Moviestracker would offer (`internal/spupdate`) and runs the engine's contract test against it. A failure means users may be offered a seedpipe that does not work: fix Moviestracker, or have seedpipe fixed |
 | `pins.yml` | Mondays, or by hand | `scripts/update-pins.sh` moves the GStreamer pins to upstream's latest stable releases once they are a week old, and opens (or refreshes) a pull request from the branch `deps/pins` as the pins app; it waits for a person (see [Dependencies](#dependencies)) |
 | `docker-latest.yml` | a release is published | Points the image's `latest` and `MAJOR.MINOR` tags at the published version (not for pre-releases) |
 | `web.yml` | pushes to `main` that touch the web app, or by hand | Builds `Dockerfile.web`, scans it with Trivy (fixable HIGH/CRITICAL stop the deploy), pushes it with signed build provenance, deploys it by digest to Cloud Run as a revision without traffic, checks its `/readyz` (Cloud Run answers `/healthz` itself), moves all traffic to it and checks again, moving traffic back to the previous revision if that fails (see [Web app on Cloud Run](#web-app-on-cloud-run)) |
@@ -81,8 +82,8 @@ The cloud web app (`cmd/web`, `Dockerfile.web`) runs as the Cloud Run service
 (`europe-west1`) and serves `moviestracker.net` (a Cloud Run domain mapping;
 the domain's A/AAAA records point at Google's front ends). The Qwik app it
 replaced (service `moviestracker-app`) is deleted and its deploy workflow
-disabled; its images stay in Artifact Registry. It has no TorrServer or GStreamer: each visitor's browser
-talks to their own TorrServer. It deploys on its own, from `main`
+disabled; its images stay in Artifact Registry. It has no seedpipe or GStreamer: each visitor's browser
+talks to their own seedpipe. It deploys on its own, from `main`
 (`web.yml`), independently of the local app's `v*` releases; CI's **Web app
 image and user store** job checks on every pull request that the image builds
 and serves, and that the user store works with Firestore's emulator.
@@ -119,9 +120,9 @@ and serves, and that the user store works with Firestore's emulator.
   with `MT_WEB_JACRED_KEY` (`JACRED_APIKEY`, pinned secret version 1). The
   runtime account has access to this secret only. Search reuses the local
   app's season, quality/HDR, tracker, voice and sort controls. The browser
-  sends a chosen release straight to the user's selected TorrServer with
-  the TMDB title, poster, category and `data` metadata:
-  `{"tmdb":{"id":438631,"type":"movie"}}`. No key or TorrServer login
+  sends a chosen release straight to the user's selected seedpipe with
+  the TMDB title, poster, category and the title's TMDB page
+  (`description_url`). No key or seedpipe token
   is included in the rendered source results.
   On jacred.su's search API a title is asked by its English name (with
   `season=N` for series); under 50 releases, by its IMDb id too, which
@@ -148,44 +149,28 @@ and serves, and that the user store works with Firestore's emulator.
   `internal/views`. App and web use `frontend/player.js`; transport adapters
   supply their different request attributes and signal namespaces. Keep
   future changes in these shared components, rather than copying layouts.
-- **TorrServer:** each user's TorrServer addresses are kept in Firestore
-  (`users/{uid}/torrservers`); their logins stay in the browser
-  (localStorage). `static/torrserver.js` (from `frontend/torrserver.js`)
-  reaches the TorrServer from the browser; the server never does.
+- **seedpipe:** each user's server addresses are kept in Firestore
+  (`users/{uid}/torrservers`, named when they were TorrServers); their tokens
+  stay in the browser (localStorage). `static/torrent-server.js` (from
+  `frontend/torrent-server.js` and `frontend/seedpipe.js`) reaches seedpipe
+  from the browser; the server never does. seedpipe must allow the site
+  (`serve --cors-origin https://moviestracker.net`) and run with a token.
   The shared add form accepts links (one per line) and up to 20 `.torrent`
   files (up to 4 MiB each). A custom title applies to a single torrent;
   title-page source actions supply the title and poster automatically.
   A batch continues after individual failures and reports added, refused
-  and failed entries in the form. Uploads go straight to
-  TorrServer's `/torrent/upload`; neither the file nor its login is sent to
-  Cloud Run. After an add, the browser relays the updated list for rendering.
-  Files play directly from `/stream?link=…&index=…&play`, or through hls.js
-  from `/gst/{hash}/master.m3u8`. The browser relays file/probe metadata and
-  live stats to signed-in rendering endpoints; audio tracks, subtitles,
+  and failed entries in the form. Uploads go straight to seedpipe; neither the
+  file nor the token is sent to Cloud Run. After an add, the browser relays the
+  updated list for rendering.
+  Files play Direct from links seedpipe signs (`POST …/playback`, 12 hours),
+  or, for MKV files with seedpipe's HLS build (`serve --web-hls`), through
+  hls.js from a conversion session per viewer, closed with the player. The
+  browser relays the torrent with its `/status`, the file's `/info` and its
+  tracks to signed-in rendering endpoints; audio tracks, subtitles,
   playlist/Next, VLC/IINA and copied links use the same player helpers as
-  the local app. Datastar sends a heartbeat every two seconds and reports
-  heartbeat failures. Close, page exit or stream change stops this viewer's
-  heartbeat. TorrServer expires idle tasks: `/gst/remove` removes the shared
-  hash-wide task and would interrupt another tab/device. TorrServer also
-  shares one file/audio selection per hash; choosing another replaces that
-  task upstream. Unknown cache capacity omits buffer percentage.
-  Tested against MatriX.145 with `--httpauth`: media routes accept streams
-  without a login header; API reads use the browser's saved Basic login.
-  Browser checks on 1 October 2026 used the deployed HTTPS Cloud Run app:
-  Chrome and Safari played HLS through an HTTPS MatriX.145 server. In both,
-  live stats updated, changing audio preserved the playback position, and
-  subtitle choices and the shared settings form loaded. A further Chrome
-  check confirmed English subtitles rendered after seeking. A seven-video
-  HLS playlist started its first episode; Next started the second. After
-  seeking near the second episode's end and resuming playback, it
-  automatically advanced to the third. Playback restarted at the beginning
-  of each new file. Direct playback in either browser, Safari subtitle
-  rendering and playlist advance, and Safari's HLS engine remain unverified.
-  Chrome also connected to `http://localhost:18103` after local-network
-  access was allowed and relayed its empty torrent list. This verifies
-  HTTPS-to-HTTP localhost API access, not localhost video playback. The
-  temporary server entry was removed and the original selection restored.
-  Safari's access to HTTP localhost remains untested.
+  the local app.
+  A server saved as a TorrServer is listed as not supported and can only be
+  removed. Its record stays until its user removes it.
 - **Users' data:** preferences and favourites in the Firestore database
   `moviestracker` (`users/{uid}`, `users/{uid}/favorites/{kind}-{id}`;
   `internal/store`), beside the catalog collections the backend writes. The
@@ -311,7 +296,9 @@ directive signs the uninstaller too.
 
 - Go modules and tools are pinned in `go.mod`; `go tool` runs the tools.
 - seedpipe and its HLS worker are pinned by version and SHA-256 in
-  `internal/seedpipe/seedpipe.lock` (the Docker image too).
+  `internal/seedpipe/seedpipe.lock` (the Docker image too). Installs can move to a newer
+  seedpipe of the same major version by themselves (Settings → Sources), so the pin is the
+  oldest one Moviestracker must work with.
 - The Docker base images are pinned by tag and digest in the `Dockerfile`;
   GStreamer in the image is Debian 13's.
 - GStreamer for the Mac app is pinned in `macos/install-gstreamer.sh`. On
@@ -327,11 +314,5 @@ yourself: it takes the `.sha256sum` beside GStreamer's installer and the one
 PyPI publishes for each Windows package (once all of them are uploaded), and
 skips GStreamer's odd, development minor versions). CI builds and tests the apps and the image with
 it; before merging, play an MKV (HLS) and an MP4 (Direct) in the Mac app. seedpipe is moved by hand (`internal/seedpipe/seedpipe.lock`, with its `-hls` archives); a bump needs the same check, and an MKV played as HLS in the web app against `seedpipe-hls serve --web-hls`. The
-next release carries the new versions to everyone; nothing updates them in
-installed apps on its own.
-
-### Cloud TorrServer settings
-
-The Streaming tab offers, for a TorrServer, torrent engine, streaming, storage, network, other-device and GStreamer settings. The browser reads settings; Cloud Run renders the form and validates only the known editable fields from `settings_spec.go`. Unrelated fields, including credentials and service keys, are not relayed to Cloud Run.
-
-Before saving, the browser reads fresh settings and merges the validated changes, preserving unknown fields because TorrServer replaces the whole object. Startup options and engine restart commands are excluded: the HTTPS section offers only TorrServer's `SslPort`, `SslCert` and `SslKey` (paths on the TorrServer machine; a browser cannot upload files to TorrServer or start it with `--ssl`). Saving engine settings causes TorrServer's own reconnect; GStreamer changes apply to new streams. Closing the panel or changing the selected server/section cancels pending browser requests. An already accepted save cannot be undone by closing the panel.
+next release carries the new versions to everyone. Installed apps can move to a
+newer seedpipe before that (Settings → Sources); nothing else updates on its own.

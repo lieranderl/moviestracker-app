@@ -61,10 +61,10 @@ func eventually(t *testing.T, post func() string, want string) string {
 	return body
 }
 
-const duneByName = `{"torrents":[{"hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","title":"Dune (2021)","category":"movie","timestamp":1700000000,"stat":5,"stat_string":"Torrent in db"}]}`
+const duneByName = `{"engine":"seedpipe","torrents":[{"info_hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","title":"Dune (2021)","category":"movie","added_at":1700000000,"file_count":1}]}`
 
 // A torrent added outside Moviestracker, named "Name (Year)", opens its
-// title page on the TorrServer page and on Home once TMDB is searched.
+// title page on the Streaming page and on Home once TMDB is searched.
 func TestTorrentsNamedByTitleAndYearLinkToTheirTitlePage(t *testing.T) {
 	h, session, _ := searchingTMDB(t)
 
@@ -73,7 +73,7 @@ func TestTorrentsNamedByTitleAndYearLinkToTheirTitlePage(t *testing.T) {
 	}
 	page := eventually(t, func() string { return postTorrents(t, h, duneByName, session).Body.String() }, `href="/movie/438631"`)
 	if !strings.Contains(page, `href="/movie/438631"`) || !strings.Contains(page, `aria-label="Open the movie page"`) {
-		t.Errorf("the TorrServer page does not link Dune (2021) to /movie/438631:\n%s", page)
+		t.Errorf("the Streaming page does not link Dune (2021) to /movie/438631:\n%s", page)
 	}
 	if !strings.Contains(page, `"_tsListMatching":false`) {
 		t.Errorf("once matched the list still asks to be posted again:\n%s", page)
@@ -89,10 +89,10 @@ func TestTorrentsNamedByTitleAndYearLinkToTheirTitlePage(t *testing.T) {
 // A name TMDB has no title for is not searched again on every list.
 func TestATorrentWithoutATitleIsNotSearchedAgainRightAway(t *testing.T) {
 	h, session, searches := searchingTMDB(t)
-	unknown := `{"hash":"bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222","title":"Nothing Like It (2020)","category":"movie","stat":5}`
+	unknown := `{"info_hash":"bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222","title":"Nothing Like It (2020)","category":"movie","file_count":1}`
 
-	postTorrents(t, h, `{"torrents":[`+unknown+`]}`, session)
-	both := `{"torrents":[` + unknown + `,{"hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","title":"Dune (2021)","category":"movie","stat":5}]}`
+	postTorrents(t, h, `{"engine":"seedpipe","torrents":[`+unknown+`]}`, session)
+	both := `{"engine":"seedpipe","torrents":[` + unknown + `,{"info_hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","title":"Dune (2021)","category":"movie","file_count":1}]}`
 	page := eventually(t, func() string { return postTorrents(t, h, both, session).Body.String() }, `href="/movie/438631"`)
 	if !strings.Contains(page, `href="/movie/438631"`) {
 		t.Fatal("Dune (2021) was never matched")
@@ -105,7 +105,7 @@ func TestATorrentWithoutATitleIsNotSearchedAgainRightAway(t *testing.T) {
 	}
 }
 
-// The TorrServer page and Home post their list again while its titles are
+// The Streaming page and Home post their list again while its titles are
 // being matched, though the list itself did not change.
 func TestPagesPostTheirListAgainWhileTitlesAreMatched(t *testing.T) {
 	h, session, _ := searchingTMDB(t)
@@ -115,6 +115,6 @@ func TestPagesPostTheirListAgainWhileTitlesAreMatched(t *testing.T) {
 	}
 	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
 	if !strings.Contains(page, "tsList(el, $tsSelected, $_tsListMatching)") {
-		t.Error("the TorrServer page does not post its torrents again while their titles are matched")
+		t.Error("the Streaming page does not post its torrents again while their titles are matched")
 	}
 }

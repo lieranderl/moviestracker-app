@@ -56,7 +56,7 @@ templ-check:
 
 assets-check: node_modules
 	$(BUN) run assets
-	git diff --exit-code -- static/app.css static/player.js static/theme.js static/torrserver.js internal/views/icons_gen.go
+	git diff --exit-code -- static/app.css static/player.js static/theme.js static/torrent-server.js internal/views/icons_gen.go
 
 # lint is lint-linux and lint-windows; CI runs them in parallel jobs.
 lint: lint-linux lint-windows

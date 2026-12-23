@@ -195,7 +195,7 @@ func (s *Server) proxyHLSMedia(w http.ResponseWriter, r *http.Request, path stri
 	id, file := hlsMediaFile(path)
 	play, known := s.hlsPlays.request(id, file)
 	if !known {
-		s.proxyRequest(w, r, req, strings.TrimPrefix(path, "/"), "", nil, nil)
+		s.proxyRequest(w, r, req, strings.TrimPrefix(path, "/"), nil, nil)
 		return
 	}
 	if strings.HasSuffix(file, ".m3u8") {
@@ -203,7 +203,7 @@ func (s *Server) proxyHLSMedia(w http.ResponseWriter, r *http.Request, path stri
 		// it, instead of passing on a format only the browser knows.
 		req.Header.Del("Accept-Encoding")
 	}
-	s.proxyRequest(w, r, req, strings.TrimPrefix(path, "/"), "", play, s.hlsPlays.reader(id))
+	s.proxyRequest(w, r, req, strings.TrimPrefix(path, "/"), play, s.hlsPlays.reader(id))
 }
 
 // sessionTracks lists the audio and subtitle tracks a session engine can

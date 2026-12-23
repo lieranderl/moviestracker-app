@@ -20,7 +20,7 @@ func keepEverything(t *testing.T, s store.Store, uid string) string {
 			return s.AddFavorite(ctx, uid, store.Favorite{Kind: "movie", TMDBID: 438631, Title: "Dune"})
 		},
 		func() error {
-			_, err := s.SaveTorrServer(ctx, uid, store.TorrServer{Name: "Home", URL: "http://nas:8090"})
+			_, err := s.SaveTorrentServer(ctx, uid, store.TorrentServer{Name: "Home", URL: "http://nas:8090"})
 			return err
 		},
 		func() error {
@@ -74,7 +74,7 @@ func TestAUserExportsEverythingKeptAboutThem(t *testing.T) {
 		switch {
 		case got.Preferences.Language != "ru",
 			len(got.Favorites) != 1 || got.Favorites[0].Title != "Dune",
-			len(got.TorrServers) != 1 || got.TorrServers[0].Name != "Home",
+			len(got.TorrentServers) != 1 || got.TorrentServers[0].Name != "Home",
 			len(got.Progress) != 1 || got.Progress[0].Position != time.Minute,
 			len(got.TitleStates) != 1 || got.TitleStates[0].Title != "Severance",
 			len(got.Updates) != 1 || got.Updates[0].Title != "Dune",
@@ -108,7 +108,7 @@ func TestDeletingAnAccountDeletesEverythingKeptForIt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Preferences.Language != "" || len(got.Favorites)+len(got.TorrServers)+len(got.Progress)+len(got.TitleStates)+len(got.Updates)+len(got.Lists)+len(got.Reviews)+len(got.Follows)+len(got.MutedAlerts)+len(got.AlertFeeds)+len(got.Feedback) != 0 || got.ReleaseFilters.HDR {
+		if got.Preferences.Language != "" || len(got.Favorites)+len(got.TorrentServers)+len(got.Progress)+len(got.TitleStates)+len(got.Updates)+len(got.Lists)+len(got.Reviews)+len(got.Follows)+len(got.MutedAlerts)+len(got.AlertFeeds)+len(got.Feedback) != 0 || got.ReleaseFilters.HDR {
 			t.Errorf("after deletion the account still holds %+v", got)
 		}
 		if _, ok, err := s.SharedList(ctx, shareID); ok || err != nil {
@@ -164,7 +164,7 @@ func TestADeletedSessionCannotRecreateAccountData(t *testing.T) {
 				return s.AddFavorite(ctx, uid, store.Favorite{Kind: "movie", TMDBID: 438631, Title: "Dune"})
 			}},
 			{"servers", func() error {
-				_, err := s.SaveTorrServer(ctx, uid, store.TorrServer{Name: "Home", URL: "http://nas:8090"})
+				_, err := s.SaveTorrentServer(ctx, uid, store.TorrentServer{Name: "Home", URL: "http://nas:8090"})
 				return err
 			}},
 			{"progress", func() error {
@@ -210,13 +210,13 @@ func TestARevokedSessionCannotMutateARecreatedAccount(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		list, server := account.Lists[0].ID, account.TorrServers[0].ID
+		list, server := account.Lists[0].ID, account.TorrentServers[0].ID
 		writes := []struct {
 			name  string
 			write func() error
 		}{
 			{"remove favourite", func() error { return s.RemoveFavorite(old, uid, "movie", 438631) }},
-			{"remove server", func() error { return s.RemoveTorrServer(old, uid, server) }},
+			{"remove server", func() error { return s.RemoveTorrentServer(old, uid, server) }},
 			{"mark alert seen", func() error { return s.MarkUpdatesSeen(old, uid, []string{duneInDV.ID()}) }},
 			{"mark all alerts seen", func() error { return s.MarkAllUpdatesSeen(old, uid, *clock) }},
 			{"remove list", func() error { return s.RemoveCustomList(old, uid, list) }},

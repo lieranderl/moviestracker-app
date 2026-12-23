@@ -25,9 +25,9 @@ const (
 	seedpipeTooOld      = "This seedpipe has no settings to change here. Update it to a newer version."
 )
 
-// seedpipeSections are seedpipe's engine settings, grouped like TorrServer's
-// and at the same addresses. Its update check is left out: Moviestracker
-// brings its own seedpipe, and the one saved is kept.
+// seedpipeSections are seedpipe's engine settings, by topic. Its own update
+// check is left out: Moviestracker updates seedpipe in Settings → Sources,
+// and what is saved for the check is kept.
 var seedpipeSections = []settingsSection{
 	{
 		ID: "engine", Title: "Torrent engine", Icon: "cpu",
@@ -177,6 +177,9 @@ var seedpipeLive = []string{"download_limit_kib", "upload_limit_kib"}
 // applySeedpipeSettings saves what changed and restarts seedpipe's engine
 // when the changes need it.
 func (s *Server) applySeedpipeSettings(ctx context.Context, sec settingsSection, posted map[string]any) (st views.SourceStatus, restarted bool) {
+	if s.updatingSeedpipe() {
+		return failed(seedpipeUpdating), false
+	}
 	set, err := s.spEngine.Settings(ctx)
 	if why := seedpipeUnavailable(set, err); why != "" {
 		return failed(why), false

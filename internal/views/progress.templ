@@ -25,9 +25,9 @@ func clockTime(d time.Duration) string {
 
 // progressSave reports where the player is, at most every 15 seconds while
 // the video plays (on its timeupdate events: no timer asks the server).
-// The web app relays the torrent from the user's TorrServer; the local app
+// The web app relays the torrent from the user's torrent server; the local app
 // looks it up itself.
-// In the web app the browser also tells the user's TorrServer, for its
+// In the web app the browser also tells the user's torrent server, for its
 // other players (the local app's server does).
 func progressSave(browser bool) string {
 	report := "@post('/api/progress', {payload: {hash: $activeHash, index: +$activeFileIndex, position: $_time, duration: $_dur}})"
@@ -40,16 +40,17 @@ func progressSave(browser bool) string {
 	return "$playerOpen && $_dur > 0 && $_time >= 60 && !($_resume && $_time < $_resumeAt) && " + report
 }
 
-// progressResumeFetch asks where the user stopped whenever a file opens. The
-// web app's browser first asks the user's TorrServer where its other players
-// left the file, for when Moviestracker has no record of it.
-func progressResumeFetch(browser bool) string {
-	resume := "'/api/progress/resume?hash=' + $activeHash + '&index=' + $activeFileIndex"
-	if browser {
-		return "$playerOpen && $activeHash && tsTimecode($tsSelected, $activeHash, +$activeFileIndex).then(at => @get(" + resume + " + '&at=' + at, {filterSignals: {include: /^$/}}))"
-	}
-	return "$playerOpen && $activeHash && @get(" + resume + ", {filterSignals: {include: /^$/}})"
-}
+// progressResumeFetch asks where the user stopped whenever a file opens in
+// the local app.
+const progressResumeFetch = "$playerOpen && $activeHash && @get('/api/progress/resume?hash=' + $activeHash + '&index=' + $activeFileIndex, {filterSignals: {include: /^$/}})"
+
+// webResumeFetch asks it in the web app, once the user's torrent server told
+// of the file (d, the ts-player event's detail): the torrent goes along, as
+// another server may have numbered its files differently. The server is first
+// asked where its other players left the file, for when Moviestracker has no
+// record of it. $_resumeFor is the file it asked about: playing the same one
+// again (HLS, Retry) does not bring back an offer the user answered.
+const webResumeFetch = "tsTimecode($tsSelected, d.hash, d.index).then(at => { if (!$playerOpen || d.nonce !== $playNonce || $_resumeFor === d.hash + '-' + d.index) return; $_resumeFor = d.hash + '-' + d.index; @post('/api/progress/resume', {payload: {hash: d.hash, index: d.index, at, engine: d.engine, torrent: d.torrent}}) })"
 
 // TorrResume offers to jump to where the user stopped in a file; at 0 it
 // offers nothing. Its state ($_resume, $_resumeAt) is patched with it; it
@@ -73,7 +74,7 @@ templ TorrResume(hash string, index int, at time.Duration) {
 	</div>
 }
 
-// progressPoster is a progress entry's poster: TorrServer keeps a URL, the
+// progressPoster is a progress entry's poster: the engine keeps a URL, the
 // web app may keep a TMDB path.
 func progressPoster(p store.Progress) string {
 	if strings.HasPrefix(p.Poster, "https://") || strings.HasPrefix(p.Poster, "http://") {
@@ -82,9 +83,17 @@ func progressPoster(p store.Progress) string {
 	return tmdb.MediaItem{PosterPath: p.Poster}.PosterURL()
 }
 
-// progressPlay opens the TorrServer page's player on the entry's file.
+// progressPlay opens the Streaming page's player on the entry's file.
 func progressPlay(p store.Progress) templ.SafeURL {
-	return templ.SafeURL(fmt.Sprintf("/torrents?play=%s&file=%d", p.Hash, p.Index))
+	return templ.SafeURL(fmt.Sprintf("/torrents?play=%s&file=%d%s", p.Hash, p.Index, fileTagParam(p)))
+}
+
+// fileTagParam names the entry's file in a link beside its number.
+func fileTagParam(p store.Progress) string {
+	if tag := p.FileTag(); tag != "" {
+		return "&as=" + tag
+	}
+	return ""
 }
 
 func progressPercent(p store.Progress) int {
@@ -147,7 +156,7 @@ templ ContinueWatching(watching []store.Progress) {
 					class="btn btn-circle absolute top-2 right-2 z-10"
 					aria-label={ trf(ctx, "Remove %s from Up next", p.Title) }
 					title={ tr(ctx, "Remove from Up next and reset saved progress") }
-					data-on:click={ fmt.Sprintf("@delete('/api/progress?hash=%s&index=%d')", p.Hash, p.Index) }
+					data-on:click={ fmt.Sprintf("@delete('/api/progress?hash=%s&index=%d%s')", p.Hash, p.Index, fileTagParam(p)) }
 					data-indicator="_progressRemoving"
 					data-attr:disabled="$_progressRemoving"
 				>
@@ -170,7 +179,7 @@ templ ProgressResetNotice(failed bool) {
 	</div>
 }
 
-// PlayRequest is a file a link asks the TorrServer page to play
+// PlayRequest is a file a link asks the Streaming page to play
 // (/torrents?play=<hash>&file=<id>), titled as the user last watched it.
 type PlayRequest struct {
 	Hash  string
@@ -179,34 +188,42 @@ type PlayRequest struct {
 	// Kind and TMDBID are the title the file was added for, when known.
 	Kind   string
 	TMDBID int
-	// Missing says TorrServer answered without the file: the page explains
+	// Missing says the engine answered without the file: the page explains
 	// that and leads back to the title's sources instead of playing.
 	Missing bool
-	// Clean and HLS are the file's links for external players, which the
-	// local app signs; the web app's browser makes its own.
-	Clean, HLS string
+	// Clean is the file's link for external players, which the local app
+	// signs; the web app's browser makes its own.
+	Clean string
+	// File is the file's path when it was last watched: the web app finds
+	// the file by it, as another torrent server may have numbered the
+	// torrent's files differently.
+	File string
 }
 
 type playRequestKey struct{}
 
-// WithPlayRequest makes ctx's TorrServer page open the player on p's file.
+// WithPlayRequest makes ctx's Streaming page open the player on p's file.
 func WithPlayRequest(ctx context.Context, p PlayRequest) context.Context {
 	return context.WithValue(ctx, playRequestKey{}, p)
 }
 
 // autoplayScript starts the player on p's file: at once in the local app,
-// in the web app once the user's TorrServer answers.
+// in the web app once the user's torrent server answers.
 func autoplayScript(p PlayRequest, browser bool) string {
 	title, _ := json.Marshal(p.Title)
 	start := fmt.Sprintf("$activeHash = '%s'; $activeFileIndex = %d; $streamTitle = %s; $playKind = 'direct'; ", p.Hash, p.Index, title)
 	if browser {
 		href, _ := resumeRecovery(p)
 		start += "$_resumeHref = " + jsString(href) + "; "
-		return "if ($_autoplay && $tsSelected && $tsStatus.ok) { $_autoplay = false; " + start + webStartPlay() + " }"
+		file, _ := json.Marshal(p.File)
+		// The file is found by its path first; its record follows once the
+		// player opens (webResumeFetch).
+		start = fmt.Sprintf("tsFindFile($tsSelected, '%s', %d, %s).then(at => { ", p.Hash, p.Index, file) + start +
+			"$activeFileIndex = at; " + webStartPlay() + " })"
+		return "if ($_autoplay && $tsSelected && $tsStatus.ok) { $_autoplay = false; " + start + " }"
 	}
 	clean, _ := json.Marshal(p.Clean)
-	hls, _ := json.Marshal(p.HLS)
-	return start + fmt.Sprintf("$streamCleanUrl = %s; $streamHlsUrl = %s; ", clean, hls) + torrStartPlay
+	return start + fmt.Sprintf("$streamCleanUrl = %s; ", clean) + torrStartPlay
 }
 
 // resumeRecovery is where to find a file again: its title's sources when
@@ -221,7 +238,7 @@ func resumeRecovery(p PlayRequest) (href string, byTitle bool) {
 	return "/search", false
 }
 
-// resumeMissing explains a Continue watching link whose file TorrServer no
+// resumeMissing explains a Continue watching link whose file the engine no
 // longer has, and leads to finding it again.
 templ resumeMissing() {
 	if p, ok := ctx.Value(playRequestKey{}).(PlayRequest); ok && p.Missing {
@@ -230,7 +247,7 @@ templ resumeMissing() {
 	}
 }
 
-// missingFileAlert says a file is no longer on the user's TorrServer and
+// missingFileAlert says a file is no longer on the user's torrent server and
 // leads to finding it again, in both apps: the local app renders it with
 // the file's title and link, the web player binds its visibility (attrs)
 // and link (linkAttrs) to signals.

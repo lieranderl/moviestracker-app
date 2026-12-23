@@ -7,7 +7,7 @@
 //
 //	users/{uid}                        preferences and profile
 //	users/{uid}/favorites/{kind}-{id}  one favourite title
-//	users/{uid}/torrservers/{id}       one of the user's TorrServers
+//	users/{uid}/torrservers/{id}       one of the user's torrent servers
 //	users/{uid}/progress/{hash}-{file} where they stopped in one file
 //	users/{uid}/titles/{kind}-{id}     a title they want to watch or watched
 //	users/{uid}/updates/{feed}-{id}    a release they were told about
@@ -22,7 +22,9 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,13 +67,13 @@ type Store interface {
 	// change, so what is worked out from them can be kept until then.
 	LibraryStamp(ctx context.Context, uid string) (string, error)
 
-	// TorrServers are the user's TorrServers, in the order added.
-	TorrServers(ctx context.Context, uid string) ([]TorrServer, error)
-	// SaveTorrServer keeps t: a new one (no ID) gets an ID, one with an ID
+	// TorrentServers are the user's torrent servers, in the order added.
+	TorrentServers(ctx context.Context, uid string) ([]TorrentServer, error)
+	// SaveTorrentServer keeps t: a new one (no ID) gets an ID, one with an ID
 	// has its name and address changed. It returns t as kept.
-	SaveTorrServer(ctx context.Context, uid string, t TorrServer) (TorrServer, error)
-	// RemoveTorrServer forgets one; one not kept is no error.
-	RemoveTorrServer(ctx context.Context, uid, id string) error
+	SaveTorrentServer(ctx context.Context, uid string, t TorrentServer) (TorrentServer, error)
+	// RemoveTorrentServer forgets one; one not kept is no error.
+	RemoveTorrentServer(ctx context.Context, uid, id string) error
 
 	ProgressStore
 	TitleStateStore
@@ -325,6 +327,11 @@ type ProgressStore interface {
 	// record so another player's timecode does not restore its resume offer.
 	// Missing files are harmless; other progress and watch history stay intact.
 	ResetProgress(ctx context.Context, uid, hash string, index int) error
+	// RenumberProgress moves the user's records of the torrent hash to where
+	// locate finds their files, all at once, keeping when each was watched:
+	// files may have swapped numbers. Files locate does not know stay as they
+	// are.
+	RenumberProgress(ctx context.Context, uid, hash string, locate Locate) error
 	// Progress is where the user stopped in a torrent's file, if anywhere.
 	Progress(ctx context.Context, uid, hash string, index int) (Progress, bool, error)
 	// RecentProgress is up to limit files the user has not finished,
@@ -337,10 +344,10 @@ type ProgressStore interface {
 const recentWindow = 200
 
 // Progress is where a user stopped in one file of a torrent. The title,
-// poster and TMDB title (if TorrServer knows it) say what it is.
+// poster and TMDB title (if the server knows it) say what it is.
 type Progress struct {
 	Hash      string // the torrent's info hash
-	Index     int    // the file's TorrServer ID
+	Index     int    // the file's number on the torrent server
 	File      string // the file's path in the torrent
 	Title     string
 	Poster    string // TMDB image path or an http(s) URL
@@ -351,47 +358,49 @@ type Progress struct {
 	UpdatedAt time.Time
 }
 
-// TorrServer is a torrent server a user streams from: a TorrServer, or a
-// seedpipe when Engine says so. Only its address is kept: its login or
-// token stays in the user's browser.
-type TorrServer struct {
+// TorrentServer is a torrent server a user streams from (the name is from when
+// they were all TorrServers). Only its address is kept: its token stays in
+// the user's browser.
+type TorrentServer struct {
 	ID      string
 	Name    string
 	URL     string // http(s)://host[:port]
-	Engine  string // "" for TorrServer, or EngineSeedpipe; set when added
+	Engine  string // EngineSeedpipe; empty on one saved as a TorrServer
 	AddedAt time.Time
 }
 
-// EngineSeedpipe marks a server that is a seedpipe; an empty engine is
-// TorrServer, as every server was before seedpipe.
+// EngineSeedpipe marks a server that is a seedpipe. Servers saved as
+// TorrServers have no engine: they stay kept until their user removes them,
+// but nothing streams from them.
 const EngineSeedpipe = "seedpipe"
 
-// ErrInvalidTorrServer is why a torrent server cannot be kept as given: its
-// address is not an http(s) URL, or it or its name is too long.
-var ErrInvalidTorrServer = errors.New("invalid torrent server")
+// Supported says whether Moviestracker can stream from the server.
+func (t TorrentServer) Supported() bool { return t.Engine == EngineSeedpipe }
 
-// checkTorrServer is t with its name and address tidied, or why it cannot
-// be kept (ErrInvalidTorrServer): the address must be an http(s) URL with a
+// ErrInvalidTorrentServer is why a torrent server cannot be kept as given: its
+// address is not an http(s) URL, or it or its name is too long.
+var ErrInvalidTorrentServer = errors.New("invalid torrent server")
+
+// checkTorrentServer is t with its name and address tidied, or why it cannot
+// be kept (ErrInvalidTorrentServer): the address must be an http(s) URL with a
 // host.
-func checkTorrServer(t TorrServer) (TorrServer, error) {
+func checkTorrentServer(t TorrentServer) (TorrentServer, error) {
 	t.Name = strings.TrimSpace(t.Name)
 	t.URL = strings.TrimRight(strings.TrimSpace(t.URL), "/")
 	u, err := url.Parse(t.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
-		return t, fmt.Errorf("%w: address %q is not an http(s) URL", ErrInvalidTorrServer, t.URL)
+		return t, fmt.Errorf("%w: address %q is not an http(s) URL", ErrInvalidTorrentServer, t.URL)
 	}
 	if t.Name == "" {
 		t.Name = u.Host
 	}
 	switch t.Engine {
-	case "", "torrserver":
-		t.Engine = ""
-	case EngineSeedpipe:
+	case "", EngineSeedpipe:
 	default:
-		return t, fmt.Errorf("%w: unknown engine %q", ErrInvalidTorrServer, t.Engine)
+		return t, fmt.Errorf("%w: unknown engine %q", ErrInvalidTorrentServer, t.Engine)
 	}
 	if utf8.RuneCountInString(t.Name) > 80 || len(t.URL) > 300 {
-		return t, fmt.Errorf("%w: name or address too long", ErrInvalidTorrServer)
+		return t, fmt.Errorf("%w: name or address too long", ErrInvalidTorrentServer)
 	}
 	return t, nil
 }
@@ -408,6 +417,16 @@ func titleID(kind string, tmdbID int) (string, error) {
 		return "", fmt.Errorf("title TMDB ID %d is not positive", tmdbID)
 	}
 	return fmt.Sprintf("%s-%d", kind, tmdbID), nil
+}
+
+// FileTag tells p's file from the torrent's others in a link, "" when p does
+// not name it. It is of the file's name alone, so it outlives a move to other
+// numbers and paths (RenumberProgress), which the link's number does not.
+func (p Progress) FileTag() string {
+	if p.File == "" {
+		return ""
+	}
+	return fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(path.Base(p.File))))
 }
 
 // Finished reports whether p is watched to the end: 92% of it, or all but
