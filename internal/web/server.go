@@ -140,15 +140,10 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("DELETE /api/torrservers/{id}", a.handleRemoveTorrServer)
 	mux.HandleFunc("POST /api/ts/torrents", a.handleTorrents)
 	mux.HandleFunc("POST /api/ts/recent", a.handleRecentTorrents)
-	mux.HandleFunc("POST /api/ts/https", a.handleCertificate)
 	mux.HandleFunc("POST /api/ts/player", a.handlePlayer)
 	mux.HandleFunc("POST /api/ts/player-stats", a.handlePlayerStats)
 	mux.HandleFunc("POST /api/ts/files", a.handlePlayerFiles)
-	mux.HandleFunc("POST /api/ts/probe", a.handleBrowserProbe)
-	mux.HandleFunc("POST /api/ts/playlist", a.handleBrowserPlaylist)
 	mux.HandleFunc("POST /api/ts/add-result", a.handleBrowserAddResult)
-	mux.HandleFunc("POST /api/ts/settings", a.handleBrowserSettings)
-	mux.HandleFunc("POST /api/ts/settings/validate", a.handleValidateBrowserSettings)
 	a.progress = handlers.NewProgress(a.cfg.Store, a.userID, nil)
 	a.progress.ReadRelayedWith(relayedTorrent)
 	a.progress.Register(mux)
@@ -275,7 +270,7 @@ func posterProvider(details tmdb.DetailsProvider) tmdb.PosterProvider {
 }
 
 // torrServerCheck is how the web app's navbar learns whether the visitor's
-// TorrServer answers: this server cannot reach it, so the browser checks the
+// torrent server answers: this server cannot reach it, so the browser checks the
 // one last picked ($_tsNavUrl, which the pages that pick one update), at
 // once when the pick changes and again every minute. tsCheck fires
 // ts-status on the element.
@@ -286,7 +281,7 @@ var torrServerCheck = templ.OrderedAttributes{
 	{Key: "data-on:ts-status", Value: "$_tsNav = evt.detail.checking ? 'checking' : (evt.detail.ok ? 'online' : 'offline')"},
 }
 
-// recentTorrents lists, for home's first row, the torrents of the TorrServer
+// recentTorrents lists, for home's first row, the torrents of the server
 // last picked: the browser lists them (this server cannot reach it) and
 // posts them to /api/ts/recent, which renders the row; again while their
 // titles are being matched (_tsRecentMatching).

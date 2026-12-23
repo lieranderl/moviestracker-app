@@ -44,7 +44,7 @@ func TestTitlePagesOfferBrowserSideSourcesAndTheUsersTorrServers(t *testing.T) {
 	cfg := withTMDB(t, g.config())
 	users := store.NewMemory()
 	cfg.Store = users
-	if _, err := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Home", URL: "http://localhost:8090"}); err != nil {
+	if _, err := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe}); err != nil {
 		t.Fatal(err)
 	}
 	h := web.New(cfg)
@@ -61,7 +61,7 @@ func TestTitlePagesOfferBrowserSideSourcesAndTheUsersTorrServers(t *testing.T) {
 		}
 	}
 	selector := getWith(t, h, "/api/ts/selector", session)
-	if selector.Code != http.StatusOK || !strings.Contains(selector.Body.String(), "Home") || !strings.Contains(selector.Body.String(), "http://localhost:8090") || !strings.Contains(selector.Body.String(), "$tsSelectorReady = true") {
+	if selector.Code != http.StatusOK || !strings.Contains(selector.Body.String(), "Home") || !strings.Contains(selector.Body.String(), "http://localhost:7373") || !strings.Contains(selector.Body.String(), "$tsSelectorReady = true") {
 		t.Fatalf("selector = %d %s, want the user's Home server", selector.Code, selector.Body)
 	}
 }

@@ -351,20 +351,24 @@ type Progress struct {
 	UpdatedAt time.Time
 }
 
-// TorrServer is a torrent server a user streams from: a TorrServer, or a
-// seedpipe when Engine says so. Only its address is kept: its login or
-// token stays in the user's browser.
+// TorrServer is a torrent server a user streams from (the name is from when
+// they were all TorrServers). Only its address is kept: its token stays in
+// the user's browser.
 type TorrServer struct {
 	ID      string
 	Name    string
 	URL     string // http(s)://host[:port]
-	Engine  string // "" for TorrServer, or EngineSeedpipe; set when added
+	Engine  string // EngineSeedpipe; empty on one saved as a TorrServer
 	AddedAt time.Time
 }
 
-// EngineSeedpipe marks a server that is a seedpipe; an empty engine is
-// TorrServer, as every server was before seedpipe.
+// EngineSeedpipe marks a server that is a seedpipe. Servers saved as
+// TorrServers have no engine: they stay kept until their user removes them,
+// but nothing streams from them.
 const EngineSeedpipe = "seedpipe"
+
+// Supported says whether Moviestracker can stream from the server.
+func (t TorrServer) Supported() bool { return t.Engine == EngineSeedpipe }
 
 // ErrInvalidTorrServer is why a torrent server cannot be kept as given: its
 // address is not an http(s) URL, or it or its name is too long.
@@ -384,9 +388,7 @@ func checkTorrServer(t TorrServer) (TorrServer, error) {
 		t.Name = u.Host
 	}
 	switch t.Engine {
-	case "", "torrserver":
-		t.Engine = ""
-	case EngineSeedpipe:
+	case "", EngineSeedpipe:
 	default:
 		return t, fmt.Errorf("%w: unknown engine %q", ErrInvalidTorrServer, t.Engine)
 	}

@@ -403,8 +403,7 @@ func TestAVersionThatLosesTheTorrentsIsRolledBack(t *testing.T) {
 	g := newGitHub(t)
 	v := next(t, 1, 0)
 	g.release(t, v)
-	var f *fixture
-	f = setup(t, g, false, func(f *fixture) {
+	f := setup(t, g, false, func(f *fixture) {
 		f.library = func(context.Context) (int, error) {
 			if f.launcher.Status().Version == v {
 				return 0, nil

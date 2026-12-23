@@ -370,7 +370,8 @@ func (d *SeedpipeDouble) torrent(w http.ResponseWriter, r *http.Request, path []
 	case len(path) == 1:
 		writeSeedpipeJSON(w, t.summary())
 	case len(path) == 2 && path[1] == "status":
-		writeSeedpipeJSON(w, map[string]any{"transfer": map[string]int64{"downloaded_bytes": t.Downloaded, "uploaded_bytes": t.Sent}})
+		writeSeedpipeJSON(w, map[string]any{"transfer": map[string]int64{"downloaded_bytes": t.Downloaded, "uploaded_bytes": t.Sent,
+			"download_bytes_per_sec": t.Download, "upload_bytes_per_sec": t.Upload}})
 	case len(path) == 2 && path[1] == "files":
 		files := make([]map[string]any, 0, len(t.Files))
 		for n, f := range t.Files {

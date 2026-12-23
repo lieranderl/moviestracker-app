@@ -109,7 +109,7 @@ func (p *Progress) recentOf(r *http.Request, limit int) []store.Progress {
 	return watching
 }
 
-// PlayRequest is the file a TorrServer page's link asks to play
+// PlayRequest is the file a Streaming page's link asks to play
 // (?play=<hash>&file=<id>), titled as the user last watched it.
 func (p *Progress) PlayRequest(r *http.Request) (views.PlayRequest, bool) {
 	hash := r.URL.Query().Get("play")
@@ -123,6 +123,7 @@ func (p *Progress) PlayRequest(r *http.Request) (views.PlayRequest, bool) {
 		defer cancel()
 		if kept, found, err := p.store.Progress(ctx, uid, hash, index); err == nil && found {
 			req.Title, req.Kind, req.TMDBID = kept.Title, kept.Kind, kept.TMDBID
+			req.File, req.At = kept.File, kept.Position
 		}
 	}
 	return req, true
@@ -137,7 +138,7 @@ func (p *Progress) Register(mux *http.ServeMux) {
 }
 
 // handleReset removes one file from Up next. A zero-position
-// record suppresses resume fallback to an older TorrServer timecode.
+// record suppresses resume fallback to an older timecode of the engine.
 func (p *Progress) handleReset(w http.ResponseWriter, r *http.Request) {
 	uid, ok := p.user(r)
 	if !ok {
@@ -178,8 +179,8 @@ func (p *Progress) handleReset(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// otherPlayers is where TorrServer's other players left a file: the local
-// app asks TorrServer, the web app's browser sends it (?at=seconds).
+// otherPlayers is where the engine's other players left a file: the local
+// app asks the engine, the web app's browser sends it (?at=seconds).
 func (p *Progress) otherPlayers(ctx context.Context, r *http.Request, hash string, index int) time.Duration {
 	if p.timecodes == nil {
 		at, err := strconv.ParseFloat(r.URL.Query().Get("at"), 64)
@@ -276,6 +277,9 @@ func (p *Progress) handleSave(w http.ResponseWriter, r *http.Request) {
 		Duration float64         `json:"duration"`
 		Engine   string          `json:"engine"`
 		Torrent  json.RawMessage `json:"torrent"`
+		// From is the number the file was last watched under, when the web
+		// app found it under another one.
+		From int `json:"from"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*maxRequestBodyBytes)).Decode(&data)
 	var tooBig *http.MaxBytesError
@@ -322,6 +326,12 @@ func (p *Progress) handleSave(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("saving progress failed", "error", logError(err))
 		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
 		return
+	}
+	if data.From > 0 && data.From != data.Index {
+		// Best effort: a record left behind only lists the file twice.
+		if err := p.store.ResetProgress(ctx, uid, data.Hash, data.From); err != nil {
+			slog.Warn("resetting a moved file's progress failed", "error", logError(err))
+		}
 	}
 	if p.watched != nil && rec.Finished() && rec.Kind == "movie" {
 		p.watched.markWatched(r, uid, rec.TMDBID, rec.Title)

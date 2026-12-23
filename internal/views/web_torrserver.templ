@@ -3,22 +3,21 @@ package views
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
-	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
 	"github.com/lieranderl/moviestracker-app/internal/store"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
-// webTorrServerSignals are the TorrServer page's signals: the address picked
+// webTorrServerSignals are the Streaming page's signals: the address picked
 // in this browser (else the first), what it answered, and the server form
-// (closed: with no TorrServer, the explanation above it comes first). The
-// form's login and token are private signals (_ts…), so no request sends them.
-// It adds a server, or edits the one $_tsEditID names, at $tsEditUrl
-// ($_tsKept: this browser keeps its token, or $_tsKeptUser's password).
+// (closed: with no server, the explanation above it comes first). The form's
+// token is a private signal (_ts…), so no request sends it. It adds a server,
+// or edits the one $_tsEditID names, at $tsEditUrl ($_tsKept: this browser
+// keeps its token).
 //
-// With TorrServers the page starts as checking the picked one, so it opens on
+// With servers the page starts as checking the picked one, so it opens on
 // the bar and the torrents rather than on the server list (tsCheck always
 // ends in an answer or a problem).
 func webTorrServerSignals(servers []store.TorrServer) string {
@@ -26,46 +25,45 @@ func webTorrServerSignals(servers []store.TorrServer) string {
 	if len(servers) > 0 {
 		first = servers[0].URL
 	}
-	return fmt.Sprintf(`{ _tsEngines: %s, tsEngine: '', _tsGuideEngine: 'seedpipe', _tsToken: '', _tsEditID: '', tsEditUrl: '', _tsKept: false, _tsKeptUser: '', _tsSaved: '', _tsSaving: false, _tsRecheck: 0, tsSelected: localStorage.getItem('mt-ts-selected') || %q, _readinessStatus: {}, _readinessHasStatus: false, _readinessServer: '', tsStatus: {checking: %t, ok: false, version: '', hls: false, hlsKnown: false, hlsSession: false, problem: '', status: 0}, tsAddOpen: false, _tsManageOpen: false, _tsSettingsJump: 0, _tsRemoveOpen: false, _tsRemoveID: '', _tsRemoveName: '', tsName: '', tsUrl: '', _tsUser: '', _tsPass: '', tsFormError: '', tsForget: '' }`, serverEnginesJSON(servers), first, len(servers) > 0)
+	return fmt.Sprintf(`{ _tsToken: '', _tsEditID: '', tsEditUrl: '', _tsKept: false, _tsSaved: '', _tsSaving: false, _tsRecheck: 0, tsSelected: %s.find(url => url === localStorage.getItem('mt-ts-selected')) || %q, _readinessStatus: {}, _readinessHasStatus: false, _readinessServer: '', tsStatus: {checking: %t, ok: false, version: '', hls: false, hlsKnown: false, problem: '', status: 0}, tsAddOpen: false, _tsManageOpen: false, _tsRemoveOpen: false, _tsRemoveID: '', _tsRemoveName: '', tsName: '', tsUrl: '', tsFormError: '', tsForget: '' }`, torrServerURLs(servers), first, len(servers) > 0)
 }
 
-// webTorrServerSave sends the form's name and address, never its login: a
-// new server's with its engine, an edit's to the server it names. The
-// browser keeps the login once the server is saved (webTorrServerKeepLogin),
+// webTorrServerSave sends the form's name and address, never its token: an
+// edit's to the server it names. The browser keeps the token once the server is saved (webTorrServerKeepLogin),
 // from the form, which $_tsSaving locks until then. A lost connection is not
 // retried, which would hold the lock for minutes and could add a server twice.
-const webTorrServerSave = `$_tsEditID ? @put('/api/torrservers/' + $_tsEditID, {filterSignals: {include: /^ts(Name|Url|EditUrl|Selected)$/}, retryMaxCount: 0}) : @post('/api/torrservers', {filterSignals: {include: /^ts(Name|Url|Engine|EditUrl)$/}, retryMaxCount: 0})`
+const webTorrServerSave = `$_tsEditID ? @put('/api/torrservers/' + $_tsEditID, {filterSignals: {include: /^ts(Name|Url|EditUrl|Selected)$/}, retryMaxCount: 0}) : @post('/api/torrservers', {filterSignals: {include: /^ts(Name|Url|EditUrl)$/}, retryMaxCount: 0})`
 
 // webTorrServerSaveFailed tells in the form that its save got no answer.
 func webTorrServerSaveFailed(ctx context.Context) string {
 	return "if (evt.detail.el === el && ['error', 'retries-failed'].includes(evt.detail.type)) $tsFormError = " + trJS(ctx, "The server could not be saved. Please try again.")
 }
 
-// webTorrServerKeepLogin keeps the form's login (a TorrServer's) or token (a
-// seedpipe's) and engine in this browser for the address just saved.
-const webTorrServerKeepLogin = `if ($_tsSaved) { tsEditLogin($tsEditUrl, $_tsSaved, $tsEngine, {user: $_tsUser, pass: $_tsPass, token: $_tsToken}); $_tsSaved = '' }`
+// webTorrServerKeepLogin keeps the form's token in this browser for the
+// address just saved.
+const webTorrServerKeepLogin = `if ($_tsSaved) { tsEditToken($tsEditUrl, $_tsSaved, $_tsToken); $_tsSaved = '' }`
 
 // webTorrServerLeaveEdit empties the form when it holds an edit, so the next
 // Add server starts afresh; what was typed to add a server stays.
-const webTorrServerLeaveEdit = `if ($tsEditUrl) { $_tsEditID = ''; $tsEditUrl = ''; $_tsKept = false; $_tsKeptUser = ''; $tsName = ''; $tsUrl = ''; $_tsUser = ''; $_tsPass = ''; $_tsToken = ''; $tsFormError = '' }`
+const webTorrServerLeaveEdit = `if ($tsEditUrl) { $_tsEditID = ''; $tsEditUrl = ''; $_tsKept = false; $tsName = ''; $tsUrl = ''; $_tsToken = ''; $tsFormError = '' }`
 
-// webTorrServerEdit opens the form on s, with the username this browser
-// keeps for it; its password or token stays out of the page.
+// webTorrServerEdit opens the form on s; the token this browser keeps for it
+// stays out of the page.
 func webTorrServerEdit(s store.TorrServer) string {
-	return fmt.Sprintf(`const kept = tsKept(%[2]s); $_tsEditID = %[1]s; $tsEditUrl = %[2]s; $tsUrl = %[2]s; $tsName = %[3]s; $tsEngine = %[4]s; $_tsUser = kept.user; $_tsKeptUser = kept.user; $_tsKept = kept.secret; $_tsPass = ''; $_tsToken = ''; $tsFormError = ''; $tsAddOpen = true`, jsString(s.ID), jsString(s.URL), jsString(s.Name), jsString(s.Engine))
+	return fmt.Sprintf(`$_tsEditID = %[1]s; $tsEditUrl = %[2]s; $tsUrl = %[2]s; $tsName = %[3]s; $_tsKept = tsKept(%[2]s); $_tsToken = ''; $tsFormError = ''; $tsAddOpen = true`, jsString(s.ID), jsString(s.URL), jsString(s.Name))
 }
 
 // webTorrServerEffects keep the pick in this browser and tell the navbar's
-// status ($_tsNavUrl), and forget the login
-// of a TorrServer the server has removed ($tsForget).
-const webTorrServerEffects = `tsSaveEngines($_tsEngines); localStorage.setItem('mt-ts-selected', $tsSelected); $_tsNavUrl = $tsSelected; if ($tsForget) { tsForgetLogin($tsForget); $tsForget = '' }`
+// status ($_tsNavUrl), and forget the token
+// of a server that was removed ($tsForget).
+const webTorrServerEffects = `localStorage.setItem('mt-ts-selected', $tsSelected); $_tsNavUrl = $tsSelected; if ($tsForget) { tsSaveToken($tsForget, ''); $tsForget = '' }`
 
-// WebTorrServerPage is the web app's TorrServer page: the user's
-// TorrServers, reached from their browser.
-templ WebTorrServerPage(user *auth.User, servers []store.TorrServer, settings []SettingsSection) {
+// WebTorrServerPage is the web app's Streaming page: the user's
+// torrent servers, reached from their browser.
+templ WebTorrServerPage(user *auth.User, servers []store.TorrServer) {
 	@layoutWithScripts(tr(ctx, "Streaming"), "/static/torrserver.js", "/static/player.js") {
 		@Navbar(user)
-		<main class="grow pb-20" data-signals={ webTorrServerSignals(servers) } data-computed:_ts-engine="$_tsEngines[$tsSelected] || ''" data-effect={ webTorrServerKeepLogin + "; " + webTorrServerEffects }>
+		<main class="grow pb-20" data-signals={ webTorrServerSignals(supportedServers(servers)) } data-effect={ webTorrServerKeepLogin + "; " + webTorrServerEffects }>
 			<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-6">
 				<header class="flex flex-wrap items-end justify-between gap-4">
 					<div class="space-y-1">
@@ -80,7 +78,7 @@ templ WebTorrServerPage(user *auth.User, servers []store.TorrServer, settings []
 							@Icon("plus", "size-4")
 							{ tr(ctx, "Add Torrents") }
 						</button>
-						<button type="button" class="btn btn-outline btn-sm gap-2" data-attr:disabled="$_tsSaving" data-on:click={ "const adding = $tsAddOpen && !$tsEditUrl; " + webTorrServerLeaveEdit + "; if (!adding) $tsEngine = $_tsGuideEngine; $tsAddOpen = !adding" }>
+						<button type="button" class="btn btn-outline btn-sm gap-2" data-attr:disabled="$_tsSaving" data-on:click={ "const adding = $tsAddOpen && !$tsEditUrl; " + webTorrServerLeaveEdit + "; $tsAddOpen = !adding" }>
 							@Icon("plus", "size-4")
 							{ tr(ctx, "Add server") }
 						</button>
@@ -91,9 +89,6 @@ templ WebTorrServerPage(user *auth.User, servers []store.TorrServer, settings []
 					@WebTorrServers(servers)
 					@webTorrServerForm()
 					@webTorrServerStatus()
-					<div data-show="$_tsEngine !== 'seedpipe'">
-						@webSettings(settings)
-					</div>
 				</div>
 				@webTorrServerRemoveModal()
 				<div data-signals={ webPlayerSignals() }>
@@ -106,12 +101,13 @@ templ WebTorrServerPage(user *auth.User, servers []store.TorrServer, settings []
 	}
 }
 
-// WebTorrServerBar is one line for the picked TorrServer while it is checked
-// or connected: its name, its connection, and the servers, connection details
-// and settings folded behind it (#ts-manage), so the torrents come first.
+// WebTorrServerBar is one line for the picked server while it is checked
+// or connected: its name, its connection, and the servers and
+// connection details folded behind it (#ts-manage), so the torrents come first.
 templ WebTorrServerBar(servers []store.TorrServer) {
 	{{
 		urls := make([]string, 0, len(servers))
+		servers = supportedServers(servers)
 		for _, s := range servers {
 			urls = append(urls, jsString(s.URL))
 		}
@@ -141,21 +137,17 @@ templ WebTorrServerBar(servers []store.TorrServer) {
 				@Icon("hard-drive", "size-4")
 				{ tr(ctx, "Servers") }
 			</button>
-			<button type="button" class="btn btn-ghost btn-sm gap-1.5" aria-controls="ts-manage" data-show="$_tsEngine !== 'seedpipe'" data-on:click="$_tsManageOpen = true; $_tsSettingsOpen = true; $_tsSettingsJump++">
-				@Icon("settings", "size-4")
-				{ tr(ctx, "Settings") }
-			</button>
 		</div>
 	</div>
 }
 
-// webTorrServerRemoveModal asks before removing a TorrServer: the address
-// and the login this browser keeps for it would have to be typed again.
+// webTorrServerRemoveModal asks before removing a server: the address
+// and the token this browser keeps for it would have to be typed again.
 templ webTorrServerRemoveModal() {
-	@removeConfirmModal("ts-remove-modal", "_tsRemoveOpen", tr(ctx, "Remove server?"), "_tsRemoveName", tr(ctx, "will be removed from your servers, and this browser forgets its login. Its torrents stay on the server."), "@delete('/api/torrservers/' + $_tsRemoveID, {filterSignals: {include: /^tsSelected$/}}); $_tsRemoveOpen = false; if ($_tsEditID === $_tsRemoveID) { $tsAddOpen = false; "+webTorrServerLeaveEdit+" }")
+	@removeConfirmModal("ts-remove-modal", "_tsRemoveOpen", tr(ctx, "Remove server?"), "_tsRemoveName", tr(ctx, "will be removed from your servers, and this browser forgets its token. Its torrents stay on the server."), "@delete('/api/torrservers/' + $_tsRemoveID, {filterSignals: {include: /^tsSelected$/}}); $_tsRemoveOpen = false; if ($_tsEditID === $_tsRemoveID) { $tsAddOpen = false; "+webTorrServerLeaveEdit+" }")
 }
 
-// tsConnectionBadges show a connected TorrServer: its version, and whether it
+// tsConnectionBadges show a connected server: its version, and whether it
 // converts to HLS. hlsClass adds to the HLS badge (the bar hides it on phones).
 templ tsConnectionBadges(hlsClass string) {
 	<span class="badge badge-success badge-soft gap-1.5" data-show="$tsStatus.ok">
@@ -168,44 +160,27 @@ templ tsConnectionBadges(hlsClass string) {
 	</span>
 }
 
-// webTorrServerForm adds a server, or edits one ($_tsEditID), whose engine
-// stays. It scrolls into view as it opens: its buttons sit above it,
-// or far above it under the TorrServer explanation.
+// webTorrServerForm adds a server, or edits one ($_tsEditID). It scrolls into view as it opens: its buttons sit above it,
+// or far above it under the explanation.
 templ webTorrServerForm() {
 	<form class="card bg-base-200/60 border border-base-content/10" data-show="$tsAddOpen" data-effect="$tsAddOpen && ($_tsEditID, el.scrollIntoView({behavior: 'smooth', block: 'center'}))" data-indicator:_ts-saving data-on:submit={ webTorrServerSave } data-on:datastar-fetch={ webTorrServerSaveFailed(ctx) }>
 		<div class="card-body gap-4">
 			<h2 class="card-title text-base" data-text={ "$_tsEditID ? " + trJS(ctx, "Edit server") + " : " + trJS(ctx, "Add server") }>{ tr(ctx, "Add server") }</h2>
-			<fieldset class="fieldset" data-show="!$_tsEditID">
-				<legend class="fieldset-legend">{ tr(ctx, "Engine") }</legend>
-				<div class="join">
-					<input type="radio" name="ts-engine" value="seedpipe" class="join-item btn btn-sm" aria-label="seedpipe" data-bind:ts-engine/>
-					<input type="radio" name="ts-engine" value="" class="join-item btn btn-sm" aria-label="TorrServer" data-bind:ts-engine/>
-				</div>
-			</fieldset>
 			<div class="grid sm:grid-cols-2 gap-3">
 				<fieldset class="fieldset">
 					<legend class="fieldset-legend">{ tr(ctx, "Address") }</legend>
-					<input type="url" required class="input w-full" data-attr:placeholder="$tsEngine === 'seedpipe' ? 'http://localhost:7373' : 'http://localhost:8090'" data-bind:ts-url/>
+					<input type="url" required class="input w-full" placeholder="http://localhost:7373" data-bind:ts-url/>
 				</fieldset>
 				<fieldset class="fieldset">
 					<legend class="fieldset-legend">{ tr(ctx, "Name") }</legend>
 					<input type="text" maxlength="80" class="input w-full" placeholder={ tr(ctx, "My server") } data-bind:ts-name/>
 				</fieldset>
-				<fieldset class="fieldset" data-show="$tsEngine !== 'seedpipe'">
-					<legend class="fieldset-legend">{ tr(ctx, "Username (if it asks for one)") }</legend>
-					<input type="text" autocomplete="off" class="input w-full" data-bind:_ts-user/>
-				</fieldset>
-				<fieldset class="fieldset" data-show="$tsEngine !== 'seedpipe'">
-					<legend class="fieldset-legend">{ tr(ctx, "Password") }</legend>
-					<input type="password" autocomplete="off" class="input w-full" data-attr:placeholder={ "$_tsKept && $_tsUser.trim() === $_tsKeptUser ? " + trJS(ctx, "A password is saved — leave empty to keep it") + " : ''" } data-bind:_ts-pass/>
-				</fieldset>
-				<fieldset class="fieldset" data-show="$tsEngine === 'seedpipe'">
+				<fieldset class="fieldset">
 					<legend class="fieldset-legend">{ tr(ctx, "Token (if it has one)") }</legend>
 					<input type="password" autocomplete="off" class="input w-full" data-attr:placeholder={ "$_tsKept ? " + trJS(ctx, "A token is saved — leave empty to keep it") + " : ''" } data-bind:_ts-token/>
 				</fieldset>
 			</div>
-			<p class="text-xs text-base-content/70" data-show="$tsEngine !== 'seedpipe'">{ tr(ctx, "On this computer TorrServer is usually at http://localhost:8090. On another machine, use its HTTPS address.") }</p>
-			<div class="text-xs text-base-content/70 space-y-1" data-show="$tsEngine === 'seedpipe'">
+			<div class="text-xs text-base-content/70 space-y-1">
 				<p>{ tr(ctx, "seedpipe must allow this site. Start it with:") }</p>
 				<code class="block font-mono break-all" data-text="'seedpipe serve --cors-origin ' + location.origin + ' --token …'">seedpipe serve --cors-origin …</code>
 				<p>{ tr(ctx, "On this computer seedpipe is usually at http://localhost:7373. On another machine, use its HTTPS address.") }</p>
@@ -225,47 +200,70 @@ templ webTorrServerForm() {
 	</form>
 }
 
-// WebTorrServers is the user's TorrServers, one picked in this browser.
+// WebTorrServers is the user's servers, one picked in this browser; those
+// saved as TorrServers can only be removed.
 templ WebTorrServers(servers []store.TorrServer) {
 	<section id="ts-servers" class="space-y-2" aria-label={ tr(ctx, "Your servers") }>
-		if len(servers) == 0 {
+		if supported := supportedServers(servers); len(supported) == 0 {
 			@webStreamingIntro()
 			@emptyState("server", tr(ctx, "No server yet"), tr(ctx, "Once your streaming server is running, add its address here to list and play its torrents.")) {
-				<button type="button" class="btn btn-primary btn-sm gap-2" data-on:click="$tsEngine = $_tsGuideEngine; $tsAddOpen = true">
+				<button type="button" class="btn btn-primary btn-sm gap-2" data-on:click="$tsAddOpen = true">
 					@Icon("plus", "size-4")
 					{ tr(ctx, "Add server") }
 				</button>
 			}
 		}
-		for _, s := range servers {
+		for _, s := range supportedServers(servers) {
 			<div class="flex items-center gap-3 rounded-box bg-base-200/60 border border-base-content/10 px-4 py-3">
 				<input type="radio" name="ts-selected" class="radio radio-primary radio-sm" value={ s.URL } data-bind:ts-selected aria-label={ s.Name }/>
 				<div class="min-w-0 grow">
-					<p class="font-semibold truncate">
-						{ s.Name }
-						if s.Engine == store.EngineSeedpipe {
-							<span class="badge badge-ghost badge-sm ms-1">seedpipe</span>
-						}
-					</p>
+					<p class="font-semibold truncate">{ s.Name }</p>
 					<p class="text-xs font-mono text-base-content/70 truncate">{ s.URL }</p>
 				</div>
 				<button type="button" class="btn btn-ghost btn-sm btn-square" aria-label={ trf(ctx, "Edit %s", s.Name) } data-on:click={ webTorrServerEdit(s) }>
 					@Icon("pencil", "size-4")
 				</button>
-				<button
-					type="button"
-					class="btn btn-ghost btn-sm btn-square text-error"
-					aria-label={ trf(ctx, "Remove %s", s.Name) }
-					data-on:click={ "$_tsRemoveID = " + jsString(s.ID) + "; $_tsRemoveName = " + jsString(s.Name) + "; $_tsRemoveOpen = true" }
-				>
-					@Icon("trash-2", "size-4")
-				</button>
+				@webTorrServerRemove(s)
 			</div>
+		}
+		if old := unsupportedServers(servers); len(old) > 0 {
+			<div role="note" class="alert alert-warning alert-soft text-sm">
+				@Icon("triangle-alert", "size-4")
+				<span>{ tr(ctx, "Moviestracker no longer works with TorrServer. Add a seedpipe server to keep streaming, then remove the TorrServer entries below.") }</span>
+			</div>
+			for _, s := range old {
+				<div class="flex items-center gap-3 rounded-box bg-base-200/60 border border-base-content/10 px-4 py-3">
+					<div class="min-w-0 grow opacity-70">
+						<p class="font-semibold truncate">
+							{ s.Name }
+							<span class="badge badge-warning badge-soft badge-sm ms-1">{ tr(ctx, "Not supported") }</span>
+						</p>
+						<p class="text-xs font-mono text-base-content/70 truncate">{ s.URL }</p>
+					</div>
+					@webTorrServerRemove(s)
+				</div>
+			}
 		}
 	</section>
 }
 
-// webTorrServerStatus checks the picked TorrServer from this browser
+// unsupportedServers are the servers saved as TorrServers.
+func unsupportedServers(servers []store.TorrServer) []store.TorrServer {
+	return slices.DeleteFunc(slices.Clone(servers), store.TorrServer.Supported)
+}
+
+templ webTorrServerRemove(s store.TorrServer) {
+	<button
+		type="button"
+		class="btn btn-ghost btn-sm btn-square text-error"
+		aria-label={ trf(ctx, "Remove %s", s.Name) }
+		data-on:click={ "$_tsRemoveID = " + jsString(s.ID) + "; $_tsRemoveName = " + jsString(s.Name) + "; $_tsRemoveOpen = true" }
+	>
+		@Icon("trash-2", "size-4")
+	</button>
+}
+
+// webTorrServerStatus checks the picked server from this browser
 // (tsCheck) and explains what it answered.
 templ webTorrServerStatus() {
 	<section
@@ -275,7 +273,7 @@ templ webTorrServerStatus() {
 		data-show="$tsSelected"
 		data-effect="$_tsRecheck, tsCheck(el, $tsSelected)"
 		data-on:ts-status="$tsStatus = evt.detail; $_readinessHasStatus = false"
- data-on:ts-readiness="if ($_readinessServer !== $tsSelected) return; $_readinessStatus = evt.detail; $_readinessHasStatus = true; if (!evt.detail.checking) { $gst = evt.detail.hls; $gstKnown = evt.detail.hlsKnown; $hlsSession = !!evt.detail.hlsSession }"
+ data-on:ts-readiness="if ($_readinessServer !== $tsSelected) return; $_readinessStatus = evt.detail; $_readinessHasStatus = true; if (!evt.detail.checking) { $gst = evt.detail.hls; $gstKnown = evt.detail.hlsKnown }"
 	>
 		<div class="card-body gap-3">
 			<div class="flex flex-wrap items-center justify-between gap-3">
@@ -289,98 +287,21 @@ templ webTorrServerStatus() {
 				<span class="loading loading-spinner loading-xs"></span>
 				{ tr(ctx, "Checking…") }
 			</p>
-			for _, p := range tsProblems {
-				@tsProblem(p.Problem, p.Message, "$_tsEngine !== 'seedpipe'")
-			}
 			for _, p := range seedpipeProblems {
-				@tsProblem(p.Problem, p.Message, "$_tsEngine === 'seedpipe'")
+				@tsProblem(p.Problem, p.Message)
 			}
-			// Folded to the connected badge; opening it shows GStreamer and the
-			// HTTPS certificate.
+			// Folded to the connected badge; opening it explains missing HLS.
 			<details class="collapse collapse-arrow rounded-none overflow-visible" data-show="$tsStatus.ok">
 				<summary class="collapse-title min-h-0 p-0 pe-8 flex flex-wrap items-center gap-2">
 					@tsConnectionBadges("")
 				</summary>
 				<div class="collapse-content p-0 space-y-3">
-					<p class="pt-3 text-sm text-base-content/70" data-show="$tsStatus.hlsKnown && !$tsStatus.hls && $_tsEngine !== 'seedpipe'">{ tr(ctx, "This TorrServer has no GStreamer, so videos play only in formats the browser supports. Its -gst build converts the others to HLS.") }</p>
+					<p class="pt-3 text-sm text-base-content/70" data-show="$tsStatus.hlsKnown && !$tsStatus.hls">{ tr(ctx, "HLS conversion is off, so videos play only in formats this browser supports. seedpipe's HLS package, started with --web-hls, converts MKV files.") }</p>
 					<p class="pt-3 text-sm text-base-content/70" data-show="!$tsStatus.hlsKnown">{ tr(ctx, "Couldn't check whether this server can convert to HLS, so HLS stays off. Reconnect to check again.") }</p>
-					<div
-						id="ts-https"
-						class="pt-3 space-y-3"
-						data-signals="{_tsSSL: {busy: '', ok: false, problem: '', status: 0, error: '', url: ''}}"
-						data-effect="tsSSL(el, $tsStatus.ok ? $tsSelected : '')"
-						data-on:ts-ssl="evt.detail.url === $tsSelected && @post('/api/ts/https', {payload: evt.detail})"
-						data-on:ts-ssl-change="$_tsSSL = evt.detail"
-					>
-						<div id="ts-https-details"></div>
-						@webCertificateOutcome()
-					</div>
 				</div>
 			</details>
 		</div>
 	</section>
-}
-
-// WebCertificate shows the HTTPS certificate of the TorrServer the browser
-// checked (tsSSL), and changes it from the browser; nothing when it serves no
-// HTTPS or cannot say. plainHTTP: the browser reaches it unencrypted.
-templ WebCertificate(st *torrserver.SSLStatus, plainHTTP bool, now time.Time) {
-	<div id="ts-https-details">
-		if st != nil && st.Enabled {
-			<div class="pt-3 border-t border-base-content/10 space-y-3">
-				<h3 class="text-sm font-medium flex items-center gap-2">
-					@Icon("shield-check", "size-4 text-primary")
-					{ tr(ctx, "HTTPS certificate") }
-				</h3>
-				@CertificateDetails(*st, now)
-				@CertificateActions(*st, plainHTTP, browserCertificateTransport())
-			</div>
-		}
-	</div>
-}
-
-// browserCertificateTransport changes the certificate from the visitor's
-// browser, with the login it keeps (tsSSLChange); #ts-https shows the outcome.
-func browserCertificateTransport() CertificateTransport {
-	change := func(action, fields string) string {
-		return "tsSSLChange(el.closest('#ts-https'), $tsSelected, '" + action + "'" + fields + ")"
-	}
-	busy := func(action string) string { return "$_tsSSL.busy === '" + action + "'" }
-	return CertificateTransport{
-		Upload:     templ.Attributes{"data-on:submit": change("upload", ", {cert: el.elements.sslCert.files[0], key: el.elements.sslKey.files[0]}")},
-		Files:      templ.Attributes{"data-on:submit": change("paths", ", {cert: $httpsCertFile, key: $httpsKeyFile}")},
-		UploadBusy: busy("upload"),
-		FilesBusy:  busy("paths"),
-		SelfSigned: change("selfsigned", ""),
-		Regenerate: change("regenerate", ""),
-		Download:   templ.Attributes{"href": "#", "data-on:click__prevent": "tsSSLDownload($tsSelected)"},
-	}
-}
-
-// webCertificateOutcome tells how the last certificate change went, for the
-// TorrServer it was made on.
-templ webCertificateOutcome() {
-	<div role="status" class="alert alert-success alert-soft text-sm" data-show="$_tsSSL.ok && $_tsSSL.url === $tsSelected">
-		@Icon("circle-check", "size-4")
-		<span>{ tr(ctx, "TorrServer serves the new certificate.") }</span>
-	</div>
-	<div role="alert" class="alert alert-error alert-soft text-sm" data-show="$_tsSSL.problem && $_tsSSL.url === $tsSelected">
-		@Icon("circle-alert", "size-4")
-		<span data-show="$_tsSSL.problem === 'input'">{ tr(ctx, "Choose both the certificate and its private key.") }</span>
-		<span data-show="$_tsSSL.problem === 'login'">{ tr(ctx, "TorrServer asks for a login. Edit the server to enter its username and password.") }</span>
-		<span data-show="$_tsSSL.problem === 'status'" data-text={ trJS(ctx, "TorrServer refused the certificate:") + " + ' ' + ($_tsSSL.error || $_tsSSL.status)" }></span>
-		<span data-show="!['input', 'login', 'status'].includes($_tsSSL.problem)">{ tr(ctx, "TorrServer did not answer. If it now serves a certificate this browser does not trust, open its address once and accept it.") }</span>
-	</div>
-}
-
-// tsProblems explain why the browser could not reach a TorrServer, by the
-// problem tsCheck names.
-var tsProblems = []struct{ Problem, Message string }{
-	{"mixed", "This page is served over HTTPS, so the browser blocks a plain http:// TorrServer on another machine. Use its HTTPS address (TorrServer --ssl with a trusted certificate), or TorrServer on this computer at http://localhost:8090."},
-	{"unreachable", "TorrServer did not answer. Check that it runs at this address and that the browser may reach it (Chrome asks once to allow local network access). With a self-signed HTTPS certificate, open the address once in this browser and accept it."},
-	{"login", "TorrServer asks for a login. Edit the server to enter its username and password."},
-	{"timeout", "TorrServer took too long to answer."},
-	{"status", "TorrServer answered with an error."},
 }
 
 // seedpipeProblems explain why the browser could not reach a seedpipe, by
@@ -393,9 +314,9 @@ var seedpipeProblems = []struct{ Problem, Message string }{
 	{"status", "seedpipe answered with an error."},
 }
 
-// tsProblem explains problem while engine (an expression) holds.
-templ tsProblem(problem, message, engine string) {
-	<div role="alert" class="alert alert-warning alert-soft text-sm" data-show={ fmt.Sprintf("$tsStatus.problem === %q && %s", problem, engine) }>
+// tsProblem explains problem.
+templ tsProblem(problem, message string) {
+	<div role="alert" class="alert alert-warning alert-soft text-sm" data-show={ fmt.Sprintf("$tsStatus.problem === %q", problem) }>
 		@Icon("triangle-alert", "size-4")
 		<span>{ tr(ctx, message) }</span>
 	</div>

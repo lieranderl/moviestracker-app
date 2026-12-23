@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
@@ -12,7 +11,7 @@ import (
 // and errors they show; each has a Russian translation.
 func TestSettingsAndMessagesHaveRussianTranslations(t *testing.T) {
 	var texts []string
-	for _, sec := range slices.Concat(engineSections, seedpipeSections, []settingsSection{gstreamerSection}) {
+	for _, sec := range seedpipeSections {
 		texts = append(texts, sec.Title, sec.Intro)
 		for _, f := range sec.Fields {
 			texts = append(texts, f.Label, f.Help, f.Unit)
@@ -36,10 +35,10 @@ func TestSettingsAndMessagesHaveRussianTranslations(t *testing.T) {
 			}
 		}
 	}
-	texts = append(texts, reconnectCost, gstCost, httpsCost, saveFailed,
+	texts = append(texts, saveFailed,
 		seedpipeRestartCost, seedpipeLimitsCost, seedpipeFixed, seedpipeAsleep, seedpipeRefuses, seedpipeNoStore, seedpipeBadStore, seedpipeTooOld,
 		"must be 0 or between %d and %d %s",
-		"must be between %d and %d %s", "contains an invalid character", sharedViewer, "A browser")
+		"must be between %d and %d %s", sharedViewer, "A browser")
 	for _, err := range []error{auth.ErrInvalidCredentials, auth.ErrInvalidAccount, auth.ErrAccountExists,
 		auth.ErrInvalidRole, auth.ErrNoAccount, auth.ErrLastAdmin} {
 		texts = append(texts, err.Error())

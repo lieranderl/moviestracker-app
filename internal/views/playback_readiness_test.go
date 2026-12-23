@@ -10,7 +10,7 @@ import (
 )
 
 func TestBothFileMenusExplainPlaybackReadinessWithoutClaimingCodecSupport(t *testing.T) {
-	for app, page := range map[string]string{"local": torrPage(t, true), "web": html.UnescapeString(render(t, views.WebTorrServerPage(testUser, nil, nil)))} {
+	for app, page := range map[string]string{"local": torrPage(t, true), "web": html.UnescapeString(render(t, views.WebTorrServerPage(testUser, nil)))} {
 		menu := regexp.MustCompile(`(?s)<dialog id="torr-file-menu".*?</dialog>`).FindString(page)
 		for _, want := range []string{"Playback readiness", "Connection", "HLS conversion", "Filename hint", "Direct playback", "Not checked", "A filename does not confirm browser codec support.", `role="status"`} {
 			if !strings.Contains(menu, want) {

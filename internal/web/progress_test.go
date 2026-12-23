@@ -16,9 +16,10 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/web"
 )
 
-const duneProgress = `{"hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","index":2,"position":2530.4,"duration":9360.2,` +
-	`"torrent":{"hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","title":"Dune","poster":"https://image.tmdb.org/t/p/w300/d.jpg",` +
-	`"data":"{\"tmdb\":{\"id\":438631,\"type\":\"movie\"}}","file_stats":[{"id":1,"path":"Sample.mkv"},{"id":2,"path":"Dune.2021.2160p.mkv"}]}}`
+const duneProgress = `{"engine":"seedpipe","hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","index":2,"position":2530.4,"duration":9360.2,` +
+	`"torrent":{"info_hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","title":"Dune","poster_url":"https://image.tmdb.org/t/p/w300/d.jpg",` +
+	`"category":"movie","description_url":"https://www.themoviedb.org/movie/438631","file_count":2,` +
+	`"files":[{"index":0,"path":["Sample.mkv"]},{"index":1,"path":["Dune.2021.2160p.mkv"]}]}}`
 
 func TestThePlayerSavesWhereAUserStoppedWatching(t *testing.T) {
 	h, session, users := torrServers(t)
@@ -42,10 +43,10 @@ func TestProgressIsSavedOnlyForSignedInUsersAndPlausibleTimes(t *testing.T) {
 		t.Errorf("signed out = %d, want 401", res.Code)
 	}
 	for name, body := range map[string]string{
-		"past the end": `{"hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","index":2,"position":9999,"duration":60,"torrent":{"hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111"}}`,
-		"no duration":  `{"hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","index":2,"position":10,"duration":0,"torrent":{"hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111"}}`,
-		"another hash": `{"hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","index":2,"position":10,"duration":60,"torrent":{"hash":"bbbb1111aaaa1111aaaa1111aaaa1111aaaa1111"}}`,
-		"not a hash":   `{"hash":"dune","index":2,"position":10,"duration":60,"torrent":{"hash":"dune"}}`,
+		"past the end": `{"engine":"seedpipe","hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","index":2,"position":9999,"duration":60,"torrent":{"info_hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111"}}`,
+		"no duration":  `{"engine":"seedpipe","hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","index":2,"position":10,"duration":0,"torrent":{"info_hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111"}}`,
+		"another hash": `{"engine":"seedpipe","hash":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","index":2,"position":10,"duration":60,"torrent":{"info_hash":"bbbb1111aaaa1111aaaa1111aaaa1111aaaa1111"}}`,
+		"not a hash":   `{"engine":"seedpipe","hash":"dune","index":2,"position":10,"duration":60,"torrent":{"info_hash":"dune"}}`,
 	} {
 		if res := postPlayer(t, h, "/api/progress", body, session); res.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", name, res.Code)
@@ -105,17 +106,17 @@ func TestAWebTitlePageAsksWhereTheUserStopped(t *testing.T) {
 	}
 }
 
-func TestTheWebPlayerSharesTimecodesWithTheUsersTorrServer(t *testing.T) {
+func TestTheWebPlayerSharesTimecodesWithTheUsersServer(t *testing.T) {
 	h, session, _ := torrServers(t)
 	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
-	for _, want := range []string{"tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time)", "tsTimecode($tsSelected, $activeHash, +$activeFileIndex).then(at =>", "&at=' + at"} {
+	for _, want := range []string{"tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time)", "tsTimecode($tsSelected, $activeHash, +$activeFileIndex).then(at =>", "&at=' + (@peek(() => ", " || at)"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("player lacks %q", want)
 		}
 	}
 	res := send(t, h, http.MethodGet, "/api/progress/resume?hash=aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111&index=1&at=600", session)
 	if !strings.Contains(res.Body.String(), "Resume from 10:00") {
-		t.Errorf("resume = %s, want TorrServer's 10:00 when Moviestracker has none", res.Body)
+		t.Errorf("resume = %s, want the server's 10:00 when Moviestracker has none", res.Body)
 	}
 }
 
@@ -254,5 +255,35 @@ func TestProgressRemovalFailuresExplainHowToRetry(t *testing.T) {
 				t.Errorf("retry did not recover: %d %s", retry.Code, retry.Body)
 			}
 		})
+	}
+}
+
+// A file last watched on a TorrServer had another number there: once it is
+// found by its path and plays, only its new record is left to resume.
+func TestAFileFoundUnderAnotherNumberIsListedOnce(t *testing.T) {
+	h, session, users := torrServers(t)
+	ctx := context.Background()
+	if err := users.SaveProgress(ctx, "1098765", store.Progress{
+		Hash: "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111", Index: 1, File: "Dune/Dune.2021.2160p.mkv", Title: "Dune",
+		Position: 40 * time.Minute, Duration: 156 * time.Minute,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page := html.UnescapeString(getWith(t, h, "/torrents?play=aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111&file=1", session).Body.String())
+	for _, want := range []string{
+		`tsFindFile($tsSelected, 'aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111', 1, "Dune/Dune.2021.2160p.mkv")`,
+		"$_movedFrom = 1; $_movedAt = 2400",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("continuing the file lacks %q", want)
+		}
+	}
+	moved := strings.Replace(duneProgress, `"index":2`, `"index":2,"from":1`, 1)
+	if res := postPlayer(t, h, "/api/progress", moved, session); res.Code != http.StatusNoContent {
+		t.Fatalf("saving progress = %d %s, want 204", res.Code, res.Body)
+	}
+	left, err := users.RecentProgress(ctx, "1098765", 10)
+	if err != nil || len(left) != 1 || left[0].Index != 2 {
+		t.Errorf("Up next = %+v (%v), want the file once, as number 2", left, err)
 	}
 }

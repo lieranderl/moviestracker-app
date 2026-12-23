@@ -11,12 +11,12 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/web"
 )
 
-func TestSavedTorrServersRemainSelectableWhenTheSelectorIsPatched(t *testing.T) {
+func TestSavedServersRemainSelectableWhenTheSelectorIsPatched(t *testing.T) {
 	g := newGoogle(t)
 	cfg := withTMDB(t, g.config())
 	users := store.NewMemory()
 	cfg.Store = users
-	if _, err := users.SaveTorrServer(t.Context(), "1098765", store.TorrServer{Name: "TVbox", URL: "https://tvbox.example:8091"}); err != nil {
+	if _, err := users.SaveTorrServer(t.Context(), "1098765", store.TorrServer{Name: "TVbox", URL: "https://tvbox.example:7373", Engine: store.EngineSeedpipe}); err != nil {
 		t.Fatal(err)
 	}
 	h := web.New(cfg)
@@ -33,7 +33,7 @@ func TestSavedTorrServersRemainSelectableWhenTheSelectorIsPatched(t *testing.T) 
 	if err := json.Unmarshal([]byte(html.UnescapeString(match[1])), &urls); err != nil {
 		t.Fatalf("saved server data is not JSON: %q (%v)", html.UnescapeString(match[1]), err)
 	}
-	if !slices.Equal(urls, []string{"https://tvbox.example:8091"}) {
+	if !slices.Equal(urls, []string{"https://tvbox.example:7373"}) {
 		t.Errorf("saved server choices = %v", urls)
 	}
 }

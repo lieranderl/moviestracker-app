@@ -1,10 +1,8 @@
 // Package torrents is Moviestracker's own model of the torrent engine it
 // streams through: the torrents it holds, their files and live stats, and the
 // Engine contract every engine adapter implements. It knows no engine: each
-// adapter (internal/torrserver, later internal/seedpipe) maps its engine's
-// API into these types, so the pages, the live views and the dashboard work
-// the same whichever engine is in use, and an engine can be dropped by
-// deleting its package.
+// adapter (internal/seedpipe) maps its engine's API into these types, so the
+// pages, the live views and the dashboard never see an engine's own JSON.
 package torrents
 
 import (
@@ -82,10 +80,6 @@ type Info struct {
 	Version string
 	// HLS is whether the engine converts files to HLS for browsers.
 	HLS Capability
-	// HLSSession says HLS runs as a per-viewer session the player drives
-	// (seek restarts it), so its links cannot be shared or played by other
-	// apps.
-	HLSSession bool
 	// Detail is the engine's own report, for its own pages only.
 	Detail any
 }
@@ -155,7 +149,9 @@ type Torrent struct {
 	// connected it.
 	Downloaded int64
 	Uploaded   int64
-	Files      []File
+	// Streams are its files being played, in one torrent's live stats only.
+	Streams []Stream
+	Files   []File
 	// Added is when the torrent was added; zero when unknown.
 	Added time.Time
 }

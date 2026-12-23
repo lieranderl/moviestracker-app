@@ -61,7 +61,7 @@ func TestReadinessAsksTheEngineOnlyWhatItCanDo(t *testing.T) {
 	srv, sessions := setupTestServerWithSeedpipe(t, sp.URL)
 	w := httptest.NewRecorder()
 	srv.ServeHTTP(w, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/readiness", nil)))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"gst":true,"gstKnown":true,"hlsSession":true,"torrConnected":true`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"gst":true,"gstKnown":true,"torrConnected":true`) {
 		t.Errorf("ready refresh = %d: %s", w.Code, w.Body.String())
 	}
 	if asked := sp.Asked("", "/"); !slices.Equal(asked, []string{"/api/v1/status"}) {
@@ -78,9 +78,9 @@ func TestReadinessTellsADisconnectedEngineFromOneThatConvertsNothing(t *testing.
 		down, hls bool
 		want      string
 	}{
-		{"disconnected", true, true, `"gst":false,"gstKnown":false,"hlsSession":false,"torrConnected":false`},
-		{"conversion off", false, false, `"gst":false,"gstKnown":true,"hlsSession":true,"torrConnected":true`},
-		{"conversion on", false, true, `"gst":true,"gstKnown":true,"hlsSession":true,"torrConnected":true`},
+		{"disconnected", true, true, `"gst":false,"gstKnown":false,"torrConnected":false`},
+		{"conversion off", false, false, `"gst":false,"gstKnown":true,"torrConnected":true`},
+		{"conversion on", false, true, `"gst":true,"gstKnown":true,"torrConnected":true`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sp := handlers.NewSeedpipeDouble(t)

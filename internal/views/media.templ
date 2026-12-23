@@ -471,7 +471,7 @@ templ sourcesSection(mediaType string, item tmdb.MediaItem, seasons []tmdb.Seaso
 	<section id="sources" class="max-w-7xl mx-auto px-4 sm:px-8 py-6 space-y-5 scroll-mt-20" data-signals={ sourcesSignals(ctx, mediaType, selected) } data-on:change__debounce.1s={ saveReleaseFilters } data-media-id={ fmt.Sprint(id) } data-media-type={ mediaType } data-title={ PageTitle(item) } data-poster={ item.PosterURL() }
 		if siteOf(ctx).Cloud {
 			data-effect="localStorage.setItem('mt-ts-selected', $tsSelected); $_tsNavUrl = $tsSelected; tsResetAdd(el, $tsSelected)"
-			data-on:ts-added={ "$sending = evt.detail.adding; $_tsAddResult = evt.detail; if (evt.detail.ok) { $toastError = false; $toast = evt.detail.engine === 'seedpipe' ? " + trJS(ctx, "Added to seedpipe") + " : " + trJS(ctx, "Added to TorrServer") + " }" }
+			data-on:ts-added={ "$sending = evt.detail.adding; $_tsAddResult = evt.detail; if (evt.detail.ok) { $toastError = false; $toast = " + trJS(ctx, "Added to seedpipe") + " }" }
 		}
 	>
 		@sectionHeading(tr(ctx, "Sources"), tr(ctx, "Torrent releases found by JacRed. Send one to your torrent server to watch.")) {
@@ -611,13 +611,13 @@ templ TorrServerStatus(online bool, version, endpoint string) {
 	<a id="torrserver-status" href="/torrents" class="badge badge-lg gap-2 shrink-0 whitespace-nowrap bg-base-200 border-base-content/10 hover:border-primary" title={ endpoint }>
 		if online {
 			<span class="status status-success" aria-hidden="true"></span>
-			{ engineName(ctx) } { version }
+			{ engineName } { version }
 		} else if endpoint != "" {
 			<span class="status status-error" aria-hidden="true"></span>
-			{ aboutEngine(ctx, "TorrServer Offline", "%s offline") }
+			{ trf(ctx, "%s offline", engineName) }
 		} else {
 			<span class="loading loading-ring loading-xs" aria-hidden="true"></span>
-			{ aboutEngine(ctx, "Checking TorrServer…", "Checking %s…") }
+			{ trf(ctx, "Checking %s…", engineName) }
 		}
 	</a>
 }
@@ -990,7 +990,7 @@ templ torrentRow(gen string, i int, r jacred.Result) {
 				if siteOf(ctx).Cloud {
 					<span class="truncate max-w-32" data-text={ "$_tsSelectedName ? " + sendLabel(ctx) + " : " + trJS(ctx, "Send") }>{ tr(ctx, "Send") }</span>
 				} else {
-					<span>{ engineName(ctx) }</span>
+					<span>{ engineName }</span>
 				}
 			</button>
 			@comparePick(gen, i, r)

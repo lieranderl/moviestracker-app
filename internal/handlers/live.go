@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -16,7 +17,8 @@ import (
 	"github.com/starfederation/datastar-go/datastar"
 )
 
-// Live topics. A player topic is "player:<hash>".
+// Live topics. A player topic is
+// "player:<hash>:<file>".
 const (
 	topicEngine   = "engine"
 	topicTorrents = "torrents"
@@ -36,14 +38,32 @@ type torrentsState struct {
 	Down, Up []float64 // total download/upload speed per poll, oldest first
 }
 
-// playerState is what the player's stats row shows.
+// playerState is what the player shows of the playing file: its torrent's
+// live figures and what the file is.
 type playerState struct {
-	Stats     *torrents.Torrent
-	CacheSize int64
+	Stats *torrents.Torrent
+	Media torrents.MediaInfo
 }
 
-// playerTopic names the live topic of a torrent being played.
-func playerTopic(hash string) string { return playerPrefix + hash }
+// playerTopic names the live topic of a torrent's file being played.
+func playerTopic(hash string, file int) string {
+	return playerPrefix + hash + ":" + strconv.Itoa(file)
+}
+
+// playerState reads what the player shows of file. Its media info is best
+// effort: the engine may still be reading the header.
+func (s *Server) playerState(ctx context.Context, hash string, file int) (playerState, error) {
+	engine := s.torrentEngine()
+	stats, err := engine.Torrent(ctx, hash)
+	if err != nil {
+		return playerState{}, err
+	}
+	state := playerState{Stats: &stats}
+	if inspector, ok := engine.(torrents.MediaInspector); ok {
+		state.Media, _ = inspector.MediaInfo(ctx, hash, file)
+	}
+	return state, nil
+}
 
 // liveTopic resolves live topics to their pollers. The engine topic holds
 // torrents.Info.
@@ -94,18 +114,13 @@ func (s *Server) liveTopic(every LivePolling) live.Source {
 		if !ok {
 			return live.Poller{}, false
 		}
-		hash := rest
-		if !isHexHash(hash) {
+		hash, number, _ := strings.Cut(rest, ":")
+		file, err := strconv.Atoi(number)
+		if !isHexHash(hash) || err != nil || file < 1 {
 			return live.Poller{}, false
 		}
 		return live.Poller{Interval: every.Player, Fetch: func(ctx context.Context) (any, error) {
-			engine := s.torrentEngine()
-			stats, err := engine.Torrent(ctx, hash)
-			if err != nil {
-				return nil, err
-			}
-			cacheSize, _ := engine.CacheSize(ctx)
-			return playerState{Stats: &stats, CacheSize: cacheSize}, nil
+			return s.playerState(ctx, hash, file)
 		}}, true
 	}
 }
@@ -117,10 +132,10 @@ func liveValue[T any](sub *live.Subscription, topic string) T {
 	return v
 }
 
-// streamPlayerStats keeps the player's stats row current until the player
-// closes.
-func (s *Server) streamPlayerStats(w http.ResponseWriter, r *http.Request, hash string) {
-	if !isHexHash(hash) {
+// streamPlayerStats keeps the player's stats row and media info current
+// until the player closes.
+func (s *Server) streamPlayerStats(w http.ResponseWriter, r *http.Request, hash string, file int) {
+	if !isHexHash(hash) || file < 1 {
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return
 	}
@@ -133,11 +148,11 @@ func (s *Server) streamPlayerStats(w http.ResponseWriter, r *http.Request, hash 
 	sse := datastar.NewSSE(w, r)
 	ctx, cancel := s.streamContext(r)
 	defer cancel()
-	topic := playerTopic(hash)
+	topic := playerTopic(hash, file)
 	sub := s.live.Subscribe(topic)
 	defer sub.Close()
 
-	var lastStats string
+	var lastStats, lastMedia string
 	for {
 		select {
 		case <-ctx.Done():
@@ -145,8 +160,12 @@ func (s *Server) streamPlayerStats(w http.ResponseWriter, r *http.Request, hash 
 		case <-sub.C:
 		}
 		state := liveValue[playerState](sub, topic)
-		if err := patchIfChanged(ctx, sse, views.TorrPlayerStats(state.Stats, state.CacheSize), &lastStats); err != nil {
+		if err := patchIfChanged(ctx, sse, views.TorrPlayerStats(state.Stats, file, state.Media), &lastStats); err != nil {
 			logSSEError(r, "patch player stats", err)
+			return
+		}
+		if err := patchIfChanged(ctx, sse, views.TorrMediaInfo(state.Media), &lastMedia); err != nil {
+			logSSEError(r, "patch media info", err)
 			return
 		}
 	}

@@ -50,6 +50,10 @@ func (e *Engine) MediaTracks(ctx context.Context, hash string, n int) (torrents.
 	if _, err := c.get(ctx, path+"/tracks", &raw); err != nil {
 		return torrents.MediaTracks{}, err
 	}
+	return raw.toMediaTracks(), nil
+}
+
+func (raw mediaTracks) toMediaTracks() torrents.MediaTracks {
 	out := torrents.MediaTracks{State: raw.State}
 	for _, t := range raw.Tracks {
 		id, err := strconv.Atoi(t.ID)
@@ -65,7 +69,7 @@ func (e *Engine) MediaTracks(ctx context.Context, hash string, n int) (torrents.
 		}
 		out.Tracks = append(out.Tracks, track)
 	}
-	return out, nil
+	return out
 }
 
 // hlsStarted is seedpipe's HlsStarted.

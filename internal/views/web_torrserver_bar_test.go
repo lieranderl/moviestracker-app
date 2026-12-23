@@ -14,8 +14,8 @@ import (
 )
 
 var twoServers = []store.TorrServer{
-	{ID: "a", Name: "Home", URL: "http://localhost:8090"},
-	{ID: "b", Name: "TV box", URL: "https://tv.example:8091"},
+	{ID: "a", Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe},
+	{ID: "b", Name: "TV box", URL: "https://tv.example:7374", Engine: store.EngineSeedpipe},
 }
 
 // tagOf is the opening tag of the element with id in out.
@@ -28,26 +28,25 @@ func tagOf(t *testing.T, out, id string) string {
 	return tag
 }
 
-// Once a TorrServer answers, the page opens on its torrents: a one-line bar
-// names the server and its connection, and the servers, their connection
-// details and settings fold behind it.
-func TestAConnectedTorrServerPageOpensOnItsTorrents(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers, nil)))
+// Once a server answers, the page opens on its torrents: a one-line bar
+// names the server and its connection, and the servers and their connection
+// details fold behind it.
+func TestAConnectedStreamingPageOpensOnItsTorrents(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
 
 	bar := tagOf(t, out, "ts-bar")
 	if !strings.Contains(bar, `data-show="$tsStatus.ok || $tsStatus.checking"`) {
-		t.Errorf("the bar does not show while a TorrServer is checked or connected: %s", bar)
+		t.Errorf("the bar does not show while a server is checked or connected: %s", bar)
 	}
 	barBody := out[strings.Index(out, `id="ts-bar"`):]
 	barBody, _, _ = strings.Cut(barBody, `id="ts-manage"`)
 	for _, want := range []string{
-		`data-show="$tsSelected === 'http://localhost:8090'"`, "Home",
-		`data-show="$tsSelected === 'https://tv.example:8091'"`, "TV box",
+		`data-show="$tsSelected === 'http://localhost:7373'"`, "Home",
+		`data-show="$tsSelected === 'https://tv.example:7374'"`, "TV box",
 		"Checking…", "Connected",
 		`aria-controls="ts-manage"`, `data-attr:aria-expanded="($_tsManageOpen || $tsAddOpen) ? 'true' : 'false'"`,
 		// Closing the servers closes the add form too, which also unfolds them.
 		`const open = $_tsManageOpen || $tsAddOpen; $_tsManageOpen = !open; if (open) { $tsAddOpen = false }`,
-		"$_tsManageOpen = true; $_tsSettingsOpen = true; $_tsSettingsJump++",
 	} {
 		if !strings.Contains(barBody, want) {
 			t.Errorf("the bar lacks %q", want)
@@ -58,7 +57,7 @@ func TestAConnectedTorrServerPageOpensOnItsTorrents(t *testing.T) {
 	if !strings.Contains(manage, `data-show="!($tsStatus.ok || $tsStatus.checking) || $_tsManageOpen || $tsAddOpen"`) {
 		t.Errorf("the servers do not fold away once connected: %s", manage)
 	}
-	order := []string{`id="ts-bar"`, `id="ts-manage"`, `id="ts-servers"`, `id="ts-status"`, `id="ts-settings"`, `id="ts-torrents-box"`}
+	order := []string{`id="ts-bar"`, `id="ts-manage"`, `id="ts-servers"`, `id="ts-status"`, `id="ts-torrents-box"`}
 	at := -1
 	for _, id := range order {
 		i := strings.Index(out, id)
@@ -68,22 +67,22 @@ func TestAConnectedTorrServerPageOpensOnItsTorrents(t *testing.T) {
 		at = i
 	}
 	if !strings.Contains(out, "tsStatus: {checking: true,") {
-		t.Error("with TorrServers the page does not start by checking, so it opens on the server list")
+		t.Error("with servers the page does not start by checking, so it opens on the server list")
 	}
 }
 
-// With no TorrServer there is nothing to check: the page opens as before,
-// on the explanation and Add TorrServer.
-func TestAPageWithoutTorrServersOpensOnAddingOne(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, nil, nil)))
+// With no server there is nothing to check: the page opens as before,
+// on the explanation and Add server.
+func TestAPageWithoutServersOpensOnAddingOne(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, nil)))
 	if !strings.Contains(out, "tsStatus: {checking: false,") {
-		t.Error("a page with no TorrServer starts checking one")
+		t.Error("a page with no server starts checking one")
 	}
 }
 
 // The header's two add buttons sit together at its end.
-func TestTheTorrServerHeaderGroupsItsButtons(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers, nil)))
+func TestTheStreamingHeaderGroupsItsButtons(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
 	head := regexp.MustCompile(`(?s)<header class="flex[^"]*">.*?</header>`).FindString(out)
 	group := regexp.MustCompile(`(?s)<div class="flex[^"]*">\s*<button[^>]*>.*?Add Torrents.*?Add server.*?</div>`).FindString(head)
 	if group == "" {
@@ -93,40 +92,26 @@ func TestTheTorrServerHeaderGroupsItsButtons(t *testing.T) {
 
 // A link to the connection details unfolds them, wherever they are folded.
 func TestTheConnectionLinkUnfoldsTheServers(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers, nil)))
+	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
 	link := regexp.MustCompile(`<a href="#ts-status"[^>]*>`).FindString(out)
 	if !strings.Contains(link, "$_tsManageOpen = true") {
 		t.Errorf("the link to the connection details leaves them folded: %s", link)
 	}
 }
 
-// A TorrServer's address is quoted as a JavaScript string wherever an
+// A server's address is quoted as a JavaScript string wherever an
 // expression names it, so an odd address cannot break out of it.
-func TestTheBarQuotesTorrServerAddresses(t *testing.T) {
-	odd := []store.TorrServer{{ID: "x", Name: "Odd", URL: "http://nas:8090/a'b"}}
-	out := render(t, views.WebTorrServerPage(testUser, odd, nil))
-	if strings.Contains(html.UnescapeString(out), "=== 'http://nas:8090/a'b'") {
+func TestTheBarQuotesServerAddresses(t *testing.T) {
+	odd := []store.TorrServer{{ID: "x", Name: "Odd", URL: "http://nas:7373/a'b", Engine: store.EngineSeedpipe}}
+	out := render(t, views.WebTorrServerPage(testUser, odd))
+	if strings.Contains(html.UnescapeString(out), "=== 'http://nas:7373/a'b'") {
 		t.Error("the bar puts an address into an expression unquoted")
-	}
-}
-
-// Opening the settings from the bar brings them into view, below the
-// servers and the connection.
-func TestOpeningSettingsScrollsToThem(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers, nil)))
-	settings := out[strings.Index(out, `id="ts-settings"`):]
-	// Every press scrolls, also when the settings were open already.
-	if !strings.Contains(settings, `data-effect="$_tsSettingsJump && requestAnimationFrame(() => el.closest('#ts-settings').scrollIntoView({behavior: 'smooth', block: 'start'}))"`) {
-		t.Error("opening the settings leaves them out of view")
-	}
-	if !strings.Contains(out, "_tsSettingsJump: 0") {
-		t.Error("the page does not count presses of Settings")
 	}
 }
 
 // The bar and the connection card show the connection with the same badges.
 func TestTheBarAndTheConnectionCardShareTheirBadges(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers, nil)))
+	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
 	connected := regexp.MustCompile(`<span class="badge badge-success badge-soft gap-1.5"[^>]*>`).FindAllString(out, -1)
 	hls := regexp.MustCompile(`<span class="badge badge-info badge-soft gap-1.5[^"]*"[^>]*>`).FindAllString(out, -1)
 	if len(connected) != 2 || len(hls) != 2 || connected[0] != connected[1] {
@@ -134,10 +119,10 @@ func TestTheBarAndTheConnectionCardShareTheirBadges(t *testing.T) {
 	}
 }
 
-// Removing a TorrServer asks first: its bin opens a dialog naming it, and
+// Removing a server asks first: its bin opens a dialog naming it, and
 // only the dialog's Remove deletes it.
-func TestRemovingATorrServerAsksFirst(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers, nil)))
+func TestRemovingAServerAsksFirst(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
 
 	bin := regexp.MustCompile(`<button[^>]*aria-label="Remove Home"[^>]*>`).FindString(out)
 	if strings.Contains(bin, "@delete") || !strings.Contains(bin, "$_tsRemoveID = 'a'; $_tsRemoveName = 'Home'; $_tsRemoveOpen = true") {
@@ -152,9 +137,9 @@ func TestRemovingATorrServerAsksFirst(t *testing.T) {
 	}
 }
 
-// Removing a TorrServer and removing a torrent ask with the same dialog.
+// Removing a server and removing a torrent ask with the same dialog.
 func TestBothRemovalsAskWithTheSameDialog(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers, nil)))
+	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
 	shape := func(id string) string {
 		d := regexp.MustCompile(`(?s)<dialog id="` + id + `".*?</dialog>`).FindString(out)
 		return regexp.MustCompile(`(?s)(id|aria-labelledby|data-effect|data-on:close|data-on:click|data-text)="[^"]*"|>[^<]*<`).ReplaceAllString(d, "")
@@ -164,11 +149,10 @@ func TestBothRemovalsAskWithTheSameDialog(t *testing.T) {
 	}
 }
 
-// The web app keeps TorrServers and seedpipes side by side, so its page
-// and the navbar link to it name neither engine.
+// The page and the navbar link to it are called Streaming.
 func TestTheWebStreamingPageNamesNoEngine(t *testing.T) {
 	ctx := views.WithSite(context.Background(), views.Site{Cloud: true})
-	out := html.UnescapeString(renderIn(t, ctx, views.WebTorrServerPage(testUser, twoServers, nil)))
+	out := html.UnescapeString(renderIn(t, ctx, views.WebTorrServerPage(testUser, twoServers)))
 	if !strings.Contains(out, "<title>Streaming") {
 		t.Errorf("the page is not titled Streaming: %s", regexp.MustCompile(`<title>[^<]*</title>`).FindString(out))
 	}
@@ -192,13 +176,11 @@ func TestTheWebStreamingPageNamesNoEngine(t *testing.T) {
 	}
 }
 
-// Both apps play through TorrServer or seedpipe, so the navbar calls the
-// page Streaming and its status is a torrent server's, whichever runs.
+// The navbar calls the page Streaming and its status is a torrent server's.
 func TestTheNavbarNamesNoEngine(t *testing.T) {
 	for name, ctx := range map[string]context.Context{
-		"web app":             views.WithSite(context.Background(), views.Site{Cloud: true, TorrServerCheck: templ.Attributes{}}),
-		"app with TorrServer": views.WithSite(views.WithEngineKind(context.Background(), "torrserver"), views.Site{TorrServerCheck: templ.Attributes{}}),
-		"app with seedpipe":   views.WithSite(views.WithEngineKind(context.Background(), "seedpipe"), views.Site{TorrServerCheck: templ.Attributes{}}),
+		"web app": views.WithSite(context.Background(), views.Site{Cloud: true, TorrServerCheck: templ.Attributes{}}),
+		"app":     views.WithSite(context.Background(), views.Site{TorrServerCheck: templ.Attributes{}}),
 	} {
 		out := html.UnescapeString(renderIn(t, ctx, views.Navbar(testUser)))
 		for _, want := range []string{"Streaming", "Torrent server is online", "Torrent server does not answer"} {

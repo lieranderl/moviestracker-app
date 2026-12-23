@@ -15,7 +15,7 @@ func TestSharedPagesKeepReactiveURLsUsableAfterRendering(t *testing.T) {
 	for name, page := range map[string]templ.Component{
 		"home with trailer and lazy rows": views.Movies(testUser, []tmdb.MediaItem{movie}, []tmdb.MediaItem{movie}, nil, true, nil),
 		"movie trailer":                   views.MoviePage(testUser, &tmdb.MovieDetails{MediaItem: movie}),
-		"web player":                      views.WebTorrServerPage(testUser, nil, nil),
+		"web player":                      views.WebTorrServerPage(testUser, nil),
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, cloud := range []bool{false, true} {

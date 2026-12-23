@@ -8,14 +8,13 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
 
 func TestBothPlayersExposeALocalizedPersistentBufferingStatus(t *testing.T) {
 	pages := map[string]templ.Component{
-		"local": views.TorrServer(testUser, "http://nas:8090", "", testLinks, torrServerInfo(torrserver.EchoInfo{}), nil, views.GStreamerSetup{}),
-		"web":   views.WebTorrServerPage(testUser, nil, nil),
+		"local": views.TorrServer(testUser, "http://nas:8090", "", testLinks, engineInfo(false), nil, views.GStreamerSetup{}),
+		"web":   views.WebTorrServerPage(testUser, nil),
 	}
 	for name, page := range pages {
 		for _, lang := range []struct {

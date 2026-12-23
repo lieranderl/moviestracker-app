@@ -8,19 +8,12 @@ import (
 	"testing"
 
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
 
-// torrServerInfo is the engine info of a TorrServer that answered with echo,
-// as the web app's views get it.
-func torrServerInfo(echo torrserver.EchoInfo) torrents.Info {
-	return torrents.Info{
-		Name:    "TorrServer",
-		Version: echo.Version,
-		HLS:     torrents.Capability{Known: echo.GSTKnown, Available: echo.GSTAvailable},
-		Detail:  echo,
-	}
+// engineInfo is an engine that answered; hls says it converts.
+func engineInfo(hls bool) torrents.Info {
+	return torrents.Info{Name: "seedpipe", Version: "1.5.1", HLS: torrents.Capability{Known: true, Available: hls}}
 }
 
 // testLinks stands in for the signed share links the server makes.
@@ -28,34 +21,32 @@ var testLinks = views.StreamLinks{
 	Direct: func(hash string, f torrents.File) string {
 		return fmt.Sprintf("/s/%s.%d/%s", hash, f.Number, torrents.StreamFileName(hash, f))
 	},
-	HLS: func(hash string, f torrents.File) string {
-		return fmt.Sprintf("/s/%s.%d/hls/master.m3u8", hash, f.Number)
-	},
 }
 
 func torrPage(t *testing.T, gst bool) string {
 	t.Helper()
 	list := []torrents.Torrent{{Hash: "hash1", Title: "Movie", Files: []torrents.File{{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}}}}
-	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrServerInfo(torrserver.EchoInfo{Version: "1.0", GSTAvailable: gst}), list, views.GStreamerSetup{})))
+	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, engineInfo(gst), list, views.GStreamerSetup{})))
 }
 
-func TestDirectAndHLSLinksAreLabelledAndKeptApart(t *testing.T) {
+func TestDirectAndHLSAreLabelledAndOnlyDirectIsShared(t *testing.T) {
 	out := torrPage(t, true)
-	for _, want := range []string{
-		`aria-label="Direct: the original file"`, `aria-label="HLS: converted as it plays"`,
-		"For VLC and other players, and TVs", "Plays in any browser, on phones and TVs",
-	} {
+	for _, want := range []string{`aria-label="Direct: the original file"`, `aria-label="HLS: converted as it plays"`, "For VLC and other players, and TVs"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
-	for _, kind := range []string{"direct", "hls"} {
-		if !strings.Contains(out, "'/api/torrents/playlist?hash=' + encodeURIComponent($activeHash) + '&kind="+kind) {
-			t.Errorf("the player lacks the %s playlist download", kind)
-		}
+	if !strings.Contains(out, "'/api/torrents/playlist?hash=' + encodeURIComponent($activeHash)") {
+		t.Error("the player lacks the playlist download")
 	}
-	if !strings.Contains(out, `data-clean="/s/hash1.1/movie.mkv"`) || !strings.Contains(out, `data-hls="/s/hash1.1/hls/master.m3u8"`) {
-		t.Error("play buttons should carry both links for the player")
+	if !strings.Contains(out, `data-clean="/s/hash1.1/movie.mkv"`) {
+		t.Error("play buttons should carry the file's link for the player")
+	}
+	// The player drives a conversion itself, so its HLS has no link.
+	for _, gone := range []string{"data-hls=", "Copy HLS link", "HLS .m3u8", "kind=hls", "Inspect tracks"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("page still offers %q", gone)
+		}
 	}
 	// Links for other devices never need this browser's sign-in.
 	if regexp.MustCompile(`data-url="/api/`).MatchString(out) || strings.Contains(out, "Copy Playlist URL") {
@@ -63,30 +54,21 @@ func TestDirectAndHLSLinksAreLabelledAndKeptApart(t *testing.T) {
 	}
 }
 
-func TestHLSControlsShowOnlyWithGStreamer(t *testing.T) {
+func TestHLSControlsShowOnlyWhenTheEngineConverts(t *testing.T) {
 	for _, gst := range []bool{true, false} {
-		want := "gst: false"
-		if gst {
-			want = "gst: true"
-		}
-		if !strings.Contains(torrPage(t, gst), want) {
+		if want := fmt.Sprintf("gst: %t", gst); !strings.Contains(torrPage(t, gst), want) {
 			t.Errorf("page signals should start with %q", want)
 		}
 	}
 	out := torrPage(t, true)
-	hls := regexp.MustCompile(`<[a-z]+[^>]*(?:aria-label="HLS: converted as it plays"|aria-label="HLS: converted by GStreamer"|Copy HLS link|\$probeOpen = true")[^>]*>`).FindAllString(out, -1)
-	if len(hls) < 4 {
-		t.Fatalf("expected HLS groups on the file row and the player, and the file menu's HLS link and tracks; found %d", len(hls))
-	}
-	for _, m := range hls {
-		if !strings.Contains(m, `data-show="$gst`) {
-			t.Errorf("HLS control must be gated by $gst: %s", m)
-		}
+	hls := regexp.MustCompile(`<div role="group" aria-label="HLS: converted as it plays" data-show="\$gst"`).FindAllString(out, -1)
+	if len(hls) != 1 {
+		t.Errorf("the file row's HLS group should show with $gst only; found %d", len(hls))
 	}
 }
 
 func TestTorrentListUsesTwoColumnsOnXL(t *testing.T) {
-	out := render(t, views.TorrServerLiveFragment(nil, torrServerInfo(torrserver.EchoInfo{}), "http://a", testLinks, false))
+	out := render(t, views.TorrServerLiveFragment(nil, engineInfo(false), "http://a", testLinks))
 	if !regexp.MustCompile(`id="torr-list-container" class="[^"]*xl:grid-cols-2`).MatchString(out) {
 		t.Fatalf("torrent list should render two columns on xl screens")
 	}
@@ -101,7 +83,7 @@ func TestPlayerOffersAudioPickerSeededFromRememberedLanguage(t *testing.T) {
 		t.Errorf("audio language preference should be seeded from localStorage")
 	}
 	if !strings.Contains(out, `if ($playKind === 'hls') {
-		@get('/api/torrserver/tracks?hash=' + h + '&index=' + $activeFileIndex`) {
+		@get('/api/torrents/tracks?hash=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex`) {
 		t.Errorf("playing a file through GStreamer should fetch its audio tracks")
 	}
 }
@@ -120,10 +102,10 @@ func TestPlayerStatsStreamOnlyWhileThePlayerIsOpen(t *testing.T) {
 func TestMediaInfoPanelToggles(t *testing.T) {
 	out := torrPage(t, true)
 	if !strings.Contains(out, `data-on:click="$mediaInfoOpen = !$mediaInfoOpen"`) {
-		t.Errorf("player should offer a Media Info toggle")
+		t.Errorf("player should offer a media info toggle")
 	}
-	if !strings.Contains(out, `data-show="$playKind === 'hls' && $mediaInfoOpen"`) {
-		t.Errorf("media info panel should only show when toggled open while HLS plays")
+	if !strings.Contains(out, `<div data-show="$mediaInfoOpen">`) {
+		t.Errorf("media info should show when toggled open, Direct or HLS")
 	}
 }
 
@@ -168,41 +150,6 @@ func TestLiveStreamsReconnectAfterAServerRestart(t *testing.T) {
 	}
 }
 
-func TestSetupGuideExplainsHowToInstallTorrServerWhenItIsOffline(t *testing.T) {
-	out := html.UnescapeString(render(t, views.TorrServerGuide(torrServerInfo(torrserver.EchoInfo{}), "http://127.0.0.1:8090", false)))
-	for _, want := range []string{
-		"bash ./installTorrServerMac.sh --install --gst", // macOS, GStreamer build
-		"brew install gstreamer",                         // macOS GStreamer runtime
-		"TorrServer-gst-windows-amd64.exe",               // Windows build with GStreamer built in
-		"http://127.0.0.1:8090",                          // where to check it runs
-		"Why GStreamer",
-		"https://github.com/YouROK/TorrServer#gstreamer",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("offline guide lacks %q", want)
-		}
-	}
-}
-
-func TestSetupGuideSuggestsTheGStreamerBuildWhenMissing(t *testing.T) {
-	out := html.UnescapeString(render(t, views.TorrServerGuide(torrServerInfo(torrserver.EchoInfo{Version: "MatriX.145"}), "http://nas:8090", false)))
-	for _, want := range []string{"GStreamer build", "--install --gst", "TorrServer-gst-windows-amd64.exe", "VLC"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("no-GStreamer hint lacks %q", want)
-		}
-	}
-	if strings.Contains(out, "Set up TorrServer") {
-		t.Error("TorrServer is running: the install guide should not be shown")
-	}
-}
-
-func TestSetupGuideIsHiddenWhenGStreamerWorks(t *testing.T) {
-	out := render(t, views.TorrServerGuide(torrServerInfo(torrserver.EchoInfo{Version: "MatriX.145", GSTAvailable: true}), "http://nas:8090", false))
-	if strings.Contains(out, "install") || !strings.Contains(out, `id="torr-setup-guide"`) {
-		t.Errorf("want only the empty guide anchor, got:\n%s", out)
-	}
-}
-
 // Cards side by side share a row height, and their titles, action buttons and
 // file rows line up however long each title is.
 func TestTorrentCardsInARowLineUp(t *testing.T) {
@@ -227,37 +174,11 @@ func TestThePlayerNoLongerPollsFromTheBrowser(t *testing.T) {
 	// Timers may tidy the page (the double-tap hint), never ask the server.
 	for _, timer := range regexp.MustCompile(`data-on-interval[^=]*="[^"]*"`).FindAllString(out, -1) {
 		if strings.Contains(timer, "@get") || strings.Contains(timer, "@post") {
-			t.Errorf("the TorrServer page still polls the server: %s", timer)
+			t.Errorf("the Streaming page still polls the server: %s", timer)
 		}
 	}
 	if !strings.Contains(out, "/api/torrents/player-stats?stream=true") {
 		t.Error("the player does not open a stats stream")
-	}
-}
-
-func TestMediaInfoSaysWhetherHDRIsKeptOrToneMapped(t *testing.T) {
-	video := func(transfer string, mastering bool) *torrserver.ProbeResult {
-		return &torrserver.ProbeResult{Container: "Matroska", Tracks: []torrserver.ProbeTrack{
-			{Type: "video", CapsName: "video/x-h265", VideoTransfer: transfer, HasMasteringDisplayInfo: mastering, Width: 3840, Height: 2072},
-		}}
-	}
-	for _, tc := range []struct {
-		name   string
-		probe  *torrserver.ProbeResult
-		output string // VIDEO-RANGE of the HLS master playlist
-		want   string
-	}{
-		{"HDR10 remuxed", video("pq", true), "PQ", "HDR10 · Kept"},
-		{"PQ without mastering data", video("pq", false), "PQ", "PQ HDR · Kept"},
-		{"HLG remuxed", video("hlg", false), "HLG", "HLG · Kept"},
-		{"SDR stays SDR", video("", false), "", "SDR"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			out := html.UnescapeString(render(t, views.TorrMediaInfo(tc.probe, 0, &torrserver.HLSOutput{VideoCodec: "hvc1.2.4.L153", Width: 3840, Height: 2072, VideoRange: tc.output})))
-			if !strings.Contains(out, ">"+tc.want+"<") {
-				t.Errorf("HDR output lacks %q:\n%s", tc.want, out)
-			}
-		})
 	}
 }
 
@@ -327,34 +248,13 @@ func TestEachStreamKindHasItsOwnPlayButtonAndThePlayerSwitchesBetweenThem(t *tes
 	if kinds["direct"] != 1 || kinds["hls"] != 1 {
 		t.Errorf("want Direct and HLS play on the file row, got %v", kinds)
 	}
-	// The HLS play sits inside the HLS group, shown when the engine converts
-	// (a session engine, only MKV: this file is one).
-	group := regexp.MustCompile(`(?s)<div role="group" aria-label="HLS: converted as it plays"[^>]*>.*?</div>`).FindString(out)
-	if !strings.Contains(group, `data-kind="hls"`) || !strings.Contains(group, `data-show="$gst && (!$hlsSession || true)"`) {
-		t.Errorf("HLS play belongs in the conversion-gated HLS group: %s", group)
-	}
-	if !strings.Contains(out, `$playKind = d.kind === 'hls' && ($gst && (!$hlsSession || $_mkv)) ? 'hls' : 'direct'`) {
-		t.Error("playing should follow the button's kind, falling back to Direct without GStreamer")
+	if !strings.Contains(out, `$playKind = d.kind === 'hls' && ($gst && $_mkv) ? 'hls' : 'direct'`) {
+		t.Error("playing should follow the button's kind, falling back to Direct when the engine cannot convert it")
 	}
 	for _, kind := range []string{"direct", "hls"} {
 		if !strings.Contains(out, fmt.Sprintf(`aria-label="Play %s"`, map[string]string{"direct": "Direct", "hls": "HLS"}[kind])) {
 			t.Errorf("player lacks a switch to %s", kind)
 		}
-	}
-	if !strings.Contains(out, `data-show="$playKind === 'hls' && $mediaInfoOpen"`) {
-		t.Error("media info describes the GStreamer output, so only while HLS plays")
-	}
-}
-
-func TestTheMacAppsTorrServerOffersGStreamerInsteadOfAnotherBuild(t *testing.T) {
-	gst := views.GStreamerSetup{Can: true, Admin: true, Pinned: "1.28.7", Size: "146 MB"}
-	guide := html.UnescapeString(render(t, views.TorrServerGuide(torrServerInfo(torrserver.EchoInfo{Version: "MatriX.145"}), "http://127.0.0.1:18090", true)))
-	if strings.Contains(guide, "GStreamer build") || strings.Contains(guide, "brew install") {
-		t.Errorf("Moviestracker's own TorrServer is the GStreamer build: no install advice, got:\n%s", guide)
-	}
-	page := html.UnescapeString(render(t, views.TorrServer(testUser, "http://127.0.0.1:18090", "http://192.168.1.20:8095", testLinks, torrServerInfo(torrserver.EchoInfo{Version: "MatriX.145"}), nil, gst)))
-	if !strings.Contains(page, "Install GStreamer (146 MB)") || !strings.Contains(page, "/api/gstreamer?compact=1") {
-		t.Error("the TorrServer page should offer GStreamer, kept current by its own stream")
 	}
 }
 
@@ -366,7 +266,7 @@ func TestDirectAndHLSAreExplainedOnceAboveTheList(t *testing.T) {
 		t.Error("Direct and HLS should have no tooltips")
 	}
 	legend := regexp.MustCompile(`(?s)<div id="stream-kinds".*?</div>\s*</div>\s*</div>`).FindString(out)
-	for _, want := range []string{"Direct", "The original file, full quality", "HLS", "Converted by GStreamer as it plays"} {
+	for _, want := range []string{"Direct", "The original file, full quality", "HLS", "MKV files converted by the torrent server as they play here"} {
 		if !strings.Contains(legend, want) {
 			t.Errorf("stream kinds explainer lacks %q:\n%s", want, legend)
 		}
@@ -394,7 +294,7 @@ func TestThePlayerExplainsAStreamThisBrowserCannotPlay(t *testing.T) {
 func torrPageWith(t *testing.T, files ...torrents.File) string {
 	t.Helper()
 	list := []torrents.Torrent{{Hash: "hash1", Title: "Show", Files: files}}
-	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrServerInfo(torrserver.EchoInfo{Version: "1.0", GSTAvailable: true}), list, views.GStreamerSetup{})))
+	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, engineInfo(true), list, views.GStreamerSetup{})))
 }
 
 // A torrent is played from its files: the card itself has no second set of
@@ -417,7 +317,7 @@ func TestTorrentsArePlayedFromTheirFiles(t *testing.T) {
 // playlists of all files download and the browser can play them in a row.
 func TestSeveralVideosCanBePlayedInARowOrAsAPlaylist(t *testing.T) {
 	one := torrPage(t, true)
-	if strings.Contains(one, "/api/torrents/playlist?hash=hash1&kind=direct\" download aria-label") || strings.Contains(one, `data-action="playall"`) {
+	if strings.Contains(one, `href="/api/torrents/playlist?hash=hash1"`) || strings.Contains(one, `data-action="playall"`) {
 		t.Error("a single video offers a playlist of all files")
 	}
 	out := torrPageWith(t,
@@ -425,10 +325,8 @@ func TestSeveralVideosCanBePlayedInARowOrAsAPlaylist(t *testing.T) {
 		torrents.File{Number: 2, Path: "Show/e01.srt", Size: 1 << 10},
 		torrents.File{Number: 3, Path: "Show/e02.mkv", Size: 1 << 30},
 	)
-	for _, kind := range []string{"direct", "hls"} {
-		if !strings.Contains(out, "/api/torrents/playlist?hash=hash1&kind="+kind) {
-			t.Errorf("no %s playlist of all files", kind)
-		}
+	if !strings.Contains(out, `href="/api/torrents/playlist?hash=hash1"`) {
+		t.Error("no playlist of all files")
 	}
 	all := regexp.MustCompile(`(?s)<button[^>]*data-action="play"[^>]*>(?:\s*<svg.*?</svg>)?\s*Play all`).FindString(out)
 	if all == "" {
@@ -519,19 +417,18 @@ func TestScrollingOverTheVideoChangesTheVolume(t *testing.T) {
 func TestAFileRowOpensAMenuWithTheFilesLinks(t *testing.T) {
 	out := torrPage(t, true)
 	more := regexp.MustCompile(`<button[^>]*data-action="more"[^>]*>`).FindString(out)
-	for _, want := range []string{`data-hash="hash1"`, `data-index="1"`, `data-title="movie.mkv"`, `data-path="dir/movie.mkv"`, `data-clean="/s/hash1.1/movie.mkv"`, `data-hls="/s/hash1.1/hls/master.m3u8"`, `data-video="true"`, `aria-label="More for this file"`} {
+	for _, want := range []string{`data-hash="hash1"`, `data-index="1"`, `data-title="movie.mkv"`, `data-path="dir/movie.mkv"`, `data-clean="/s/hash1.1/movie.mkv"`, `data-video="true"`, `aria-label="More for this file"`} {
 		if !strings.Contains(more, want) {
 			t.Errorf("the file's menu button lacks %s: %s", want, more)
 		}
 	}
 	row := regexp.MustCompile(`(?s)<li class="py-2.5.*?</li>`).FindString(out)
-	if strings.Contains(row, `data-action="copy"`) || strings.Contains(row, `data-action="probe"`) {
-		t.Error("copying links and inspecting tracks belong in the file's menu, not on the row")
+	if strings.Contains(row, `data-action="copy"`) {
+		t.Error("copying links belongs in the file's menu, not on the row")
 	}
 }
 
-// The file's menu opens it in VLC or IINA, copies its links and inspects
-// its tracks; VLC on a computer needs the vlc-protocol handler.
+// The file's menu opens it in VLC or IINA and copies its link; VLC on a computer needs the vlc-protocol handler.
 func TestTheFileMenuOpensExternalPlayersAndCopiesLinks(t *testing.T) {
 	out := torrPage(t, true)
 	if !strings.Contains(out, `case 'more':`) || !strings.Contains(out, `$fileMenuOpen = true`) {
@@ -546,8 +443,6 @@ func TestTheFileMenuOpensExternalPlayersAndCopiesLinks(t *testing.T) {
 		`window.openInPlayer('vlc', $_file.clean, $linkOrigin)`,
 		`window.openInPlayer('iina', $_file.clean, $linkOrigin)`,
 		`window.copyLink($_file.clean, $linkOrigin)`,
-		`window.copyLink($_file.hls, $linkOrigin)`,
-		`$probeHash = $_file.hash; $probeIndex = $_file.index; $probeOpen = true`,
 		`href="https://github.com/northsea4/vlc-protocol"`,
 		"VLC must be installed",
 	} {
@@ -557,9 +452,6 @@ func TestTheFileMenuOpensExternalPlayersAndCopiesLinks(t *testing.T) {
 	}
 	if !regexp.MustCompile(`openInPlayer\('iina'[^"]*"\s+data-show="[^"]*Macintosh`).MatchString(menu) {
 		t.Error("IINA should be offered on Macs only")
-	}
-	if !regexp.MustCompile(`<button[^>]*data-show="\$gst && !\$hlsSession && \$_file\.video"[^>]*copyLink\(\$_file\.hls`).MatchString(menu) {
-		t.Error("copying the HLS link needs GStreamer, which a session engine's HLS is not")
 	}
 }
 
@@ -616,65 +508,36 @@ func TestFilesOfOneFolderShowNoFolder(t *testing.T) {
 	}
 }
 
-func torrPageEcho(t *testing.T, echo torrserver.EchoInfo) string {
-	t.Helper()
-	list := []torrents.Torrent{{Hash: "hash1", Title: "Movie", Files: []torrents.File{{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}}}}
-	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, torrServerInfo(echo), list, views.GStreamerSetup{})))
-}
-
 // Without HLS, Direct's help never sends people to HLS: it names VLC instead.
-// HLS is suggested only while TorrServer can convert ($gst).
-func TestDirectPlayHelpSuggestsHLSOnlyWhenTorrServerConverts(t *testing.T) {
-	out := torrPageEcho(t, torrserver.EchoInfo{Version: "1.0", GSTKnown: true})
+// HLS is suggested only while the engine can convert ($gst).
+func TestDirectPlayHelpSuggestsHLSOnlyWhenTheEngineConverts(t *testing.T) {
+	out := torrPage(t, false)
 	direct := regexp.MustCompile(`<button[^>]*data-kind="direct"[^>]*>`).FindString(out)
 	title := regexp.MustCompile(`\stitle="([^"]*)"`).FindStringSubmatch(direct)
 	if title == nil || strings.Contains(title[1], "HLS") || !strings.Contains(title[1], "VLC") {
 		t.Errorf("Direct's help without HLS should name VLC, not HLS: %s", direct)
 	}
 	if !strings.Contains(direct, `data-attr:title="$gst ?`) {
-		t.Errorf("Direct's help should follow TorrServer's HLS support: %s", direct)
-	}
-}
-
-// Whether TorrServer converts is shown as known yes, known no, or unknown.
-func TestTheStatusLineTellsAFailedGStreamerCheckFromNoGStreamer(t *testing.T) {
-	for _, c := range []struct {
-		echo      torrserver.EchoInfo
-		want, not string
-		signals   string
-	}{
-		{torrserver.EchoInfo{Version: "1.0", GSTKnown: true, GSTAvailable: true, GSTVersion: "1.28"}, "GStreamer v1.28 Active", "Couldn't check GStreamer", "gst: true, gstKnown: true"},
-		{torrserver.EchoInfo{Version: "1.0", GSTKnown: true}, "GStreamer Inactive", "Couldn't check GStreamer", "gst: false, gstKnown: true"},
-		{torrserver.EchoInfo{Version: "1.0"}, "Couldn't check GStreamer", "GStreamer Inactive", "gst: false, gstKnown: false"},
-	} {
-		out := torrPageEcho(t, c.echo)
-		status := regexp.MustCompile(`(?s)<div id="torr-status".*?</div>`).FindString(out)
-		if !strings.Contains(status, c.want) || strings.Contains(status, c.not) {
-			t.Errorf("%+v: status should say %q, not %q:\n%s", c.echo, c.want, c.not, status)
-		}
-		if !strings.Contains(out, c.signals) {
-			t.Errorf("%+v: page signals lack %q", c.echo, c.signals)
-		}
+		t.Errorf("Direct's help should follow the engine's HLS support: %s", direct)
 	}
 }
 
 // A file this browser cannot play offers what can play it: HLS when
-// TorrServer converts, otherwise VLC, saying whether conversion is missing
+// the engine converts, otherwise VLC, saying whether conversion is missing
 // or could not be checked.
 func TestAnUnplayableFileOffersTheAlternativeThatApplies(t *testing.T) {
-	out := torrPageEcho(t, torrserver.EchoInfo{Version: "1.0", GSTKnown: true})
+	out := torrPage(t, false)
 	notice := regexp.MustCompile(`(?s)<div[^>]*data-show="\$_unplayable" role="alert">.*?</div>\s*</div>`).FindString(out)
 	if notice == "" {
 		t.Fatal("no unplayable notice")
 	}
-	hls := regexp.MustCompile(`(?s)<div data-show="\(\$gst && \(!\$hlsSession \|\| \$_mkv\)\) && \$playKind !== 'hls'">.*?</div>`).FindString(notice)
+	hls := regexp.MustCompile(`(?s)<div data-show="\(\$gst && \$_mkv\) && \$playKind !== 'hls'">.*?</div>`).FindString(notice)
 	if hls == "" || !strings.Contains(notice, "Play HLS") || !strings.Contains(hls, "$playKind = 'hls'") {
 		t.Errorf("with HLS the notice should switch to it:\n%s", notice)
 	}
 	for _, want := range []string{
-		`data-show="$gstKnown && !$gst && !$hlsSession"`, "This server cannot convert it to HLS",
-		`data-show="$gstKnown && !$gst && $hlsSession"`, "started with --web-hls, and GStreamer installed",
-		`data-show="$gst && $hlsSession && !$_mkv"`, "converts only MKV files",
+		`data-show="$gstKnown && !$gst"`, "started with --web-hls, and GStreamer installed",
+		`data-show="$gst && !$_mkv"`, "converts only MKV files",
 		`data-show="!$gstKnown"`, "Couldn't check whether this server can convert it to HLS",
 		"for VLC, another player or your TV",
 	} {
@@ -685,7 +548,7 @@ func TestAnUnplayableFileOffersTheAlternativeThatApplies(t *testing.T) {
 }
 
 func TestALongTrackMenuScrollsInsideThePlayer(t *testing.T) {
-	tracks := []torrserver.ProbeTrack{{Index: 0, Type: "subtitle", Language: "en"}, {Index: 1, Type: "subtitle", Language: "ru"}}
+	tracks := []torrents.MediaTrack{{ID: 3, Kind: "subtitle", Language: "en"}, {ID: 4, Kind: "subtitle", Language: "ru"}}
 	menu := regexp.MustCompile(`<ul class="dropdown-content menu[^"]*"`).FindString(render(t, views.TorrSubtitleMenu(tracks)))
 	// A menu wraps into columns unless told not to, and the player clips it,
 	// so its height has to follow the player's, however small that is.
@@ -712,8 +575,8 @@ func TestTheWheelScrollsAnOpenMenuInsteadOfTurningTheVolume(t *testing.T) {
 }
 
 func TestAFileWithOneAudioTrackStillShowsIt(t *testing.T) {
-	out := render(t, views.TorrAudioPicker([]torrserver.ProbeTrack{{Index: 0, Type: "audio", Language: "en", Channels: 6}}, 0))
-	for _, want := range []string{`data-track="0"`, `data-lang="en"`, ">EN · 5.1<"} {
+	out := render(t, views.TorrAudioPicker([]torrents.MediaTrack{{ID: 2, Kind: "audio", Language: "en", Codec: "A_AC3"}}, 2))
+	for _, want := range []string{`data-track="2"`, `data-lang="en"`, ">EN · AC3<"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("expected %s in:\n%s", want, out)
 		}
@@ -726,7 +589,7 @@ func TestAFileWithOneAudioTrackStillShowsIt(t *testing.T) {
 // With one track the menu is a label: clicking it must not replace the
 // language remembered for the next file.
 func TestPickingThePlayingAudioTrackKeepsTheRememberedLanguage(t *testing.T) {
-	out := html.UnescapeString(render(t, views.TorrAudioPicker([]torrserver.ProbeTrack{{Index: 0, Type: "audio", Language: "en"}}, 0)))
+	out := html.UnescapeString(render(t, views.TorrAudioPicker([]torrents.MediaTrack{{ID: 2, Kind: "audio", Language: "en"}}, 2)))
 	pick := regexp.MustCompile(`(?s)data-on:click="(const b = [^"]*)"`).FindStringSubmatch(out)
 	if pick == nil {
 		t.Fatalf("the audio menu has no pick handler:\n%s", out)
@@ -762,7 +625,7 @@ func TestATorrentCardKeepsRedForRemovingAndHidesWhatIsEmpty(t *testing.T) {
 	if strings.Contains(idleCard, ">"+hash+"<") {
 		t.Error("the card spells out its hash")
 	}
-	for label, red := range map[string]bool{"Copy magnet link": false, "Drop cache": false, "Remove torrent": true} {
+	for label, red := range map[string]bool{"Copy magnet link": false, "Remove torrent": true} {
 		b := regexp.MustCompile(`<button[^>]*aria-label="` + label + `"[^>]*>`).FindString(idleCard)
 		if b == "" {
 			t.Fatalf("the card lacks %s", label)
@@ -812,69 +675,43 @@ func TestAFilesPlayButtonsAreFingerSizedOnTouchScreens(t *testing.T) {
 	}
 }
 
-func TestTheTorrentsPageSpeaksOfSeedpipeWhileItIsTheEngine(t *testing.T) {
-	ctx := views.WithEngineKind(t.Context(), "seedpipe")
+func TestTheStreamingPageSaysHowSeedpipeIs(t *testing.T) {
 	page := func(info torrents.Info) string {
-		var b strings.Builder
-		if err := views.TorrServer(testUser, "seedpipe", "", testLinks, info, nil, views.GStreamerSetup{}).Render(ctx, &b); err != nil {
-			t.Fatal(err)
-		}
-		return html.UnescapeString(b.String())
+		return html.UnescapeString(render(t, views.TorrServer(testUser, "Your seedpipe", "", testLinks, info, nil, views.GStreamerSetup{})))
 	}
-	online := page(torrents.Info{Name: "seedpipe", Version: "0.2.0", HLS: torrents.Capability{Known: true}})
-	if !strings.Contains(online, ">0.2.0<") {
-		t.Error("the status line lacks seedpipe's version")
+	online := page(engineInfo(false))
+	if !strings.Contains(online, ">1.5.1<") || strings.Contains(online, "does not answer yet") {
+		t.Error("the status line lacks seedpipe's version, or says it does not answer")
 	}
 	offline := page(torrents.Info{Name: "seedpipe"})
 	if !strings.Contains(offline, "seedpipe does not answer yet. Check it in Settings → Sources.") {
 		t.Error("an offline seedpipe should point to Sources")
 	}
-	for name, out := range map[string]string{"online": online, "offline": offline} {
-		// HLS parts stay hidden: seedpipe never turns $gst on.
-		if !strings.Contains(out, "gst: false") {
-			t.Errorf("%s seedpipe page turns HLS on", name)
-		}
-		for _, gone := range []string{"Set up TorrServer", "Couldn't check GStreamer", "GStreamer v", "GStreamer Inactive", "TorrServer address", "In-browser HLS streaming"} {
-			if strings.Contains(out, gone) {
-				t.Errorf("%s seedpipe page shows %q", name, gone)
-			}
+	for _, out := range []string{online, offline} {
+		if strings.Contains(out, "TorrServer ") {
+			t.Error("the page still speaks of TorrServer")
 		}
 	}
 }
 
-// A session engine (seedpipe) converts MKV for this player only: its HLS
-// plays through a session the player drives, offers no links or playlists
-// for other players, and says why a conversion could not run.
-func TestASessionEnginesHLSPlaysHereOnlyAndSaysWhyItCouldNotRun(t *testing.T) {
-	list := []torrents.Torrent{{Hash: "hash1", Title: "Movie", Files: []torrents.File{
-		{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}, {Number: 2, Path: "dir/movie.mp4", Size: 1 << 30},
-	}}}
-	info := torrents.Info{Name: "seedpipe", Version: "0.7.0", HLS: torrents.Capability{Known: true, Available: true}, HLSSession: true}
-	out := html.UnescapeString(render(t, views.TorrServer(testUser, "Your seedpipe", "http://192.168.1.20:8095", testLinks, info, list, views.GStreamerSetup{})))
+// seedpipe converts MKV for this player only, as a session the player
+// drives, and the page says why a conversion could not run.
+func TestHLSPlaysHereOnlyAndSaysWhyItCouldNotRun(t *testing.T) {
+	out := torrPageWith(t, torrents.File{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}, torrents.File{Number: 2, Path: "dir/movie.mp4", Size: 1 << 30})
+	if n := len(regexp.MustCompile(`<button[^>]*data-action="play"[^>]*data-index="2"[^>]*data-kind="hls"`).FindAllString(out, -1)); n != 0 {
+		t.Error("an MP4 offers HLS, which only MKV files have")
+	}
 	for _, want := range []string{
-		"hlsSession: true",
-		`data-show="$gst && (!$hlsSession || true)"`,  // the MKV's HLS play
-		`data-show="$gst && (!$hlsSession || false)"`, // the MP4's
 		"window.playHlsSession(file + ':' + audio, window.appHlsApi($activeHash, +$activeFileIndex, audio)",
 		`data-on:torr-hls-problem="$_hlsProblem = evt.detail"`,
-		// A status poll that fails a moment must not restart what plays.
-		"if ($playKind === 'hls' && @peek(() => $hlsSession)) {",
 		// The tracks answer may turn the play Direct: its stream follows.
-		"const url = $playKind === 'hls' ? '/api/torrents/stream/gst/' + encodeURIComponent($activeHash) + '/master.m3u8?index=' + $activeFileIndex + '&audio=' + $audioTrack : '/api/torrents/stream/stream?link=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex + '&play'",
+		"if ($playKind === 'hls') {",
+		"const url = '/api/torrents/stream/stream?link=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex + '&play'",
 		"already converting as many files as it can",
 		"converts only MKV files to HLS. Play this file Direct.",
-		"MKV files converted by the torrent server as they play here",
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("seedpipe page lacks %q", want)
-		}
-	}
-	for _, shared := range []*regexp.Regexp{
-		regexp.MustCompile(`<a[^>]*data-show="\$gst"[^>]*>\s*<svg[^>]*>.*?</svg>\s*HLS \.m3u8`),
-		regexp.MustCompile(`<[a-z]+[^>]*data-show="\$gst(?: && \$_file\.video)?"[^>]*>[^<]*(?:<svg|Copy HLS link|Inspect)`),
-	} {
-		if m := shared.FindString(out); m != "" {
-			t.Errorf("an HLS link or probe is shown on $gst alone, so a session engine would offer it: %s", m)
+			t.Errorf("page lacks %q", want)
 		}
 	}
 }

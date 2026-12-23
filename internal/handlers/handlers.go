@@ -207,7 +207,7 @@ func NewServer(cfg Config) (*Server, error) {
 	// Rejects cross-origin POSTs (Sec-Fetch-Site / Origin), so no other site
 	// can submit forms or Datastar actions with a visitor's cookies.
 	s.presence = newPresence()
-	s.handler = http.NewCrossOriginProtection().Handler(language(localSite(SignedIn(s.username, s.setupGate(s.presenceMiddleware(s.updateNotice(s.withEngine(s.mux))))))))
+	s.handler = http.NewCrossOriginProtection().Handler(language(localSite(SignedIn(s.username, s.setupGate(s.presenceMiddleware(s.updateNotice(s.mux)))))))
 	return s, nil
 }
 
@@ -338,7 +338,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/torrents/action", s.handleTorrServerAction)
 	s.mux.HandleFunc("GET /api/torrents/files", s.handleTorrServerFiles)
 	s.mux.HandleFunc("POST /api/torrents/files", s.handleTorrServerFiles)
-	s.mux.HandleFunc("GET /api/torrserver/tracks", s.handleTorrServerTracks)
+	s.mux.HandleFunc("GET /api/torrents/tracks", s.handleTorrServerTracks)
 	s.mux.HandleFunc("POST /api/torrents/hls", s.handleStartHLS)
 	s.mux.HandleFunc("GET /api/torrents/hls/{id}", s.handleHLSStatus)
 	s.mux.HandleFunc("DELETE /api/torrents/hls/{id}", s.handleCloseHLS)

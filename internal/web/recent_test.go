@@ -25,7 +25,7 @@ func postRecent(t *testing.T, h http.Handler, body string, session *httptest.Res
 	return rec
 }
 
-func TestTheHomePageAsksTheBrowserForTheTorrServersLatestTorrents(t *testing.T) {
+func TestTheHomePageAsksTheBrowserForTheServersLatestTorrents(t *testing.T) {
 	g := newGoogle(t)
 	h := web.New(withTMDB(t, g.config()))
 	body := html.UnescapeString(getWith(t, h, "/", signIn(t, h)).Body.String())
@@ -40,9 +40,9 @@ func TestTheTenTorrentsAddedLastAreACarouselNewestFirst(t *testing.T) {
 	h, session, _ := torrServers(t)
 	var torrents []string
 	for i := 1; i <= 12; i++ {
-		torrents = append(torrents, fmt.Sprintf(`{"hash":"%040d","title":"Torrent %d","poster":"https://image.tmdb.org/t/p/w500/p%d.jpg","timestamp":%d,"stat":3,"stat_string":"Torrent working"}`, i, i, i, 1_700_000_000+i))
+		torrents = append(torrents, fmt.Sprintf(`{"info_hash":"%040d","title":"Torrent %d","poster_url":"https://image.tmdb.org/t/p/w500/p%d.jpg","added_at":%d,"file_count":1}`, i, i, i, 1_700_000_000+i))
 	}
-	res := postRecent(t, h, `{"torrents":[`+strings.Join(torrents, ",")+`]}`, session)
+	res := postRecent(t, h, `{"engine":"seedpipe","torrents":[`+strings.Join(torrents, ",")+`]}`, session)
 	body := res.Body.String()
 	if res.Code != http.StatusOK || !strings.Contains(body, "Recently added torrents") || !strings.Contains(body, "All torrents") || strings.Contains(body, "TorrServer") || !strings.Contains(body, `href="/torrents"`) || !strings.Contains(body, `class="carousel `) {
 		t.Fatalf("POST /api/ts/recent = %d, want a row leading to all torrents, naming no engine:\n%s", res.Code, body)
@@ -54,10 +54,10 @@ func TestTheTenTorrentsAddedLastAreACarouselNewestFirst(t *testing.T) {
 	if want := "Torrent 12 Torrent 11 Torrent 10 Torrent 9 Torrent 8 Torrent 7 Torrent 6 Torrent 5 Torrent 4 Torrent 3"; strings.Join(got, " ") != want {
 		t.Errorf("the row shows %v, want the ten added last, newest first: %s", got, want)
 	}
-	if strings.Contains(postRecent(t, h, `{"torrents":[]}`, session).Body.String(), "Recently added") {
+	if strings.Contains(postRecent(t, h, `{"engine":"seedpipe","torrents":[]}`, session).Body.String(), "Recently added") {
 		t.Error("with no torrents there is no row")
 	}
-	if res := postRecent(t, h, `{"torrents":[]}`, nil); res.Code != http.StatusUnauthorized {
+	if res := postRecent(t, h, `{"engine":"seedpipe","torrents":[]}`, nil); res.Code != http.StatusUnauthorized {
 		t.Errorf("signed out = %d, want 401", res.Code)
 	}
 }

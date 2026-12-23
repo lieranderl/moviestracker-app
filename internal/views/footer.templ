@@ -10,7 +10,6 @@ const (
 	// project's terms ask to show beside the results ("search is powered by
 	// JacRed"); jacred.su counts the visits it brings.
 	jacredReferralURL = "https://jacred.su/r/c2abc53e-233f-42ad-9f6a-e12f2eeaef9c" // #nosec G101 -- a public referral link, not a credential
-	torrServerURL   = "https://github.com/YouROK/TorrServer"
 	gstreamerURL    = "https://gstreamer.freedesktop.org/"
 	// SourceURL is where Moviestracker's source code is. AGPL-3.0 section 13
 	// asks every copy, modified ones included, to offer its source to the
@@ -44,15 +43,9 @@ templ footer(showVersion bool) {
 		</nav>
 		<nav aria-label={ tr(ctx, "Streaming") }>
 			<h2 class="footer-title">{ tr(ctx, "Streaming") }</h2>
-			if !IsCloud(ctx) && !torrServerInUse(ctx) {
-				@externalLink(seedpipeRepoURL, "seedpipe")
-				@externalLink(gstreamerURL, "GStreamer")
-				<p class="text-xs max-w-xs">{ tr(ctx, "seedpipe streams torrents; GStreamer converts MKV files for the browser.") }</p>
-			} else {
-				@externalLink(torrServerURL, "TorrServer")
-				@externalLink(gstreamerURL, "GStreamer")
-				<p class="text-xs max-w-xs">{ tr(ctx, "TorrServer or seedpipe streams torrents; GStreamer converts MKV files for the browser.") }</p>
-			}
+			@externalLink(seedpipeRepoURL, "seedpipe")
+			@externalLink(gstreamerURL, "GStreamer")
+			<p class="text-xs max-w-xs">{ tr(ctx, "seedpipe streams torrents; GStreamer converts MKV files for the browser.") }</p>
 		</nav>
 		<nav aria-label={ tr(ctx, "Built with") }>
 			<h2 class="footer-title">{ tr(ctx, "Built with") }</h2>

@@ -55,10 +55,9 @@ func (s *Server) shareLink(hash string, f torrents.File) string {
 	return "/s/" + s.links.Load().Token(hash, f.Number) + "/" + url.PathEscape(torrents.StreamFileName(hash, f))
 }
 
-// streamLinks gives views the share link of each file. seedpipe's HLS is a
-// session the player drives, so it has no HLS link to share.
+// streamLinks gives views the share link of each file.
 func (s *Server) streamLinks() views.StreamLinks {
-	return views.StreamLinks{Direct: s.shareLink, HLS: func(string, torrents.File) string { return "" }, Page: s.titlePages()}
+	return views.StreamLinks{Direct: s.shareLink, Page: s.titlePages()}
 }
 
 // engineLabel is how pages name the engine in use. Its address stays in
@@ -77,7 +76,7 @@ const sharedViewer = "Shared link"
 // /s/<token>/<file name> plays the file. Nothing else of the engine is
 // reachable.
 func (s *Server) handleShareLink(w http.ResponseWriter, r *http.Request) {
-	token, rest, _ := strings.Cut(r.PathValue("rest"), "/")
+	token, _, _ := strings.Cut(r.PathValue("rest"), "/")
 	grant, err := s.links.Load().Verify(token)
 	if err != nil {
 		status := http.StatusNotFound
@@ -87,11 +86,7 @@ func (s *Server) handleShareLink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This link is not valid (any more). Get a new one from Moviestracker.", status)
 		return
 	}
-	if strings.HasPrefix(rest, "hls/") {
-		http.NotFound(w, r) // TorrServer's GStreamer HLS: seedpipe's has no links
-		return
-	}
 	play := s.playRequest(r, sharedViewer)
 	play.Hash, play.File = grant.Hash, grant.File
-	s.proxyStream(w, r, grant.Hash, grant.File, &play, nil)
+	s.proxyStream(w, r, grant.Hash, grant.File, &play)
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/jacred"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 
 	"github.com/a-h/templ"
@@ -123,7 +122,7 @@ func allPages() map[string]templ.Component {
 			MediaItem: tmdb.MediaItem{ID: 1396, Title: hostileName, MediaType: "tv", ReleaseDate: "2008-01-20"},
 			Seasons:   []tmdb.SeasonSummary{{Number: 1}, {Number: 0}},
 		}, &tmdb.Season{Number: 1, Episodes: []tmdb.Episode{{SeasonNumber: 1, Number: 1, Name: hostileName}}}, 1),
-		"torrserver": views.TorrServer(testUser, "http://localhost:8090", "http://192.168.1.20:8095", testLinks, torrServerInfo(torrserver.EchoInfo{Version: "1.0"}), list, views.GStreamerSetup{}),
+		"torrserver": views.TorrServer(testUser, "http://localhost:8090", "http://192.168.1.20:8095", testLinks, engineInfo(false), list, views.GStreamerSetup{}),
 	}
 }
 
@@ -205,9 +204,9 @@ func TestTorrentNamesNeverEnterDatastarExpressions(t *testing.T) {
 	}
 }
 
-func TestTorrServerModalsAreNativeDialogs(t *testing.T) {
+func TestStreamingModalsAreNativeDialogs(t *testing.T) {
 	out := render(t, allPages()["torrserver"])
-	for _, id := range []string{"torr-player-modal", "torr-add-modal", "torr-probe-modal", "torr-confirm-modal"} {
+	for _, id := range []string{"torr-player-modal", "torr-add-modal", "torr-confirm-modal"} {
 		if !strings.Contains(out, `<dialog id="`+id+`"`) {
 			t.Errorf("modal %q should be a native <dialog>", id)
 		}
@@ -218,7 +217,7 @@ func TestTorrServerModalsAreNativeDialogs(t *testing.T) {
 }
 
 func TestTorrentSearchLivesOutsideStreamedFragment(t *testing.T) {
-	fragment := render(t, views.TorrServerLiveFragment(nil, torrServerInfo(torrserver.EchoInfo{}), "http://a", testLinks, false))
+	fragment := render(t, views.TorrServerLiveFragment(nil, engineInfo(false), "http://a", testLinks))
 	if strings.Contains(fragment, "data-bind:filter-query") {
 		t.Fatalf("search input must not be part of the streamed fragment")
 	}
