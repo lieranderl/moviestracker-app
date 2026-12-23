@@ -24,6 +24,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/live"
 	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
 	"github.com/lieranderl/moviestracker-app/internal/sources"
+	"github.com/lieranderl/moviestracker-app/internal/spupdate"
 	"github.com/lieranderl/moviestracker-app/internal/stats"
 	"github.com/lieranderl/moviestracker-app/internal/store"
 	"github.com/lieranderl/moviestracker-app/internal/streamlink"
@@ -59,7 +60,8 @@ type Server struct {
 	closeOnce          sync.Once
 	catalogTimeout     time.Duration
 	spEngine           *seedpipe.Engine                  // the torrent engine
-	spLauncher         *seedpipe.Launcher                // nil without a seedpipe program
+	spLauncher         *seedpipe.Launcher                // nil when Moviestracker runs none; hasSeedpipe tells whether it can
+	spUpdates          *spupdate.Updater                 // installs seedpipe releases; nil never does
 	gst                *gstinstall.Installer             // downloads GStreamer in the macOS and Windows apps; nil elsewhere
 	updates            *update.Checker                   // new releases; nil never tells
 	links              atomic.Pointer[streamlink.Signer] // signs the links external players open
@@ -116,6 +118,7 @@ func NewServer(cfg Config) (*Server, error) {
 		catalogTimeout:  cfg.CatalogTimeout,
 		spEngine:        cfg.Seedpipe,
 		spLauncher:      cfg.SeedpipeLauncher,
+		spUpdates:       cfg.SeedpipeUpdates,
 		gst:             cfg.GStreamer,
 		updates:         cfg.Updates,
 		setupCode:       normalizeSetupCode(cfg.SetupCode),
@@ -312,6 +315,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/settings/sources/seedpipe", s.handleSaveSeedpipe)
 	s.mux.HandleFunc("POST /api/settings/seedpipe/restart", s.handleRestartSeedpipe)
 	s.mux.HandleFunc("POST /api/settings/seedpipe/{section}", s.handleSaveSeedpipeSettings)
+	s.mux.HandleFunc("GET /api/seedpipe/update", s.handleSeedpipeUpdateStream)
+	s.mux.HandleFunc("POST /api/seedpipe/update", s.handleSeedpipeUpdate)
+	s.mux.HandleFunc("POST /api/seedpipe/update/check", s.handleSeedpipeUpdateCheck)
+	s.mux.HandleFunc("POST /api/seedpipe/update/dismiss", s.handleSeedpipeUpdateDismiss)
 	s.mux.HandleFunc("POST /api/gstreamer/install", s.handleGStreamerInstall)
 	s.mux.HandleFunc("POST /api/gstreamer/dismiss", s.handleGStreamerDismiss)
 	s.mux.HandleFunc("GET /api/gstreamer", s.handleGStreamerStream)

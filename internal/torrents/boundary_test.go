@@ -43,6 +43,9 @@ var seedpipeOnly = []string{
 	"internal/handlers/dashboard_seedpipe.go", // seedpipe's figures on the dashboard
 	"internal/handlers/seedpipe_sources.go",   // seedpipe address, token and process
 	"internal/handlers/settings_seedpipe.go",  // seedpipe settings pages
+	"internal/spupdate/updater.go",            // installs seedpipe's releases
+	"internal/spupdate/release.go",            // finds them
+	"internal/spupdate/download.go",           // downloads them
 }
 
 // wiring are the only files that may know both engines: they build each and

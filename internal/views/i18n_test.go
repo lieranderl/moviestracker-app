@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
+	"github.com/lieranderl/moviestracker-app/internal/spupdate"
 	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
@@ -120,6 +121,8 @@ func tableTexts() []string {
 		out = append(out, item.Title)
 	}
 	out = append(out, upstreamTexts...)
+	out = append(out, spupdate.ErrTexts...)
+	out = append(out, "seedpipe is being updated. Try again in a minute.")
 	return out
 }
 

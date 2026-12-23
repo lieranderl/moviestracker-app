@@ -177,6 +177,9 @@ var seedpipeLive = []string{"download_limit_kib", "upload_limit_kib"}
 // applySeedpipeSettings saves what changed and restarts seedpipe's engine
 // when the changes need it.
 func (s *Server) applySeedpipeSettings(ctx context.Context, sec settingsSection, posted map[string]any) (st views.SourceStatus, restarted bool) {
+	if s.updatingSeedpipe() {
+		return failed(seedpipeUpdating), false
+	}
 	set, err := s.spEngine.Settings(ctx)
 	if why := seedpipeUnavailable(set, err); why != "" {
 		return failed(why), false

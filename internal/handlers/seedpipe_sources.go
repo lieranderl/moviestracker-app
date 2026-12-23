@@ -23,7 +23,7 @@ func (s *Server) seedpipeMode() string {
 	switch mode := s.store.State().Seedpipe.Mode; {
 	case mode != "":
 		return mode
-	case s.spLauncher != nil:
+	case s.hasSeedpipe():
 		return config.EngineManaged
 	default:
 		return config.EngineExternal
@@ -32,8 +32,11 @@ func (s *Server) seedpipeMode() string {
 
 // seedpipeManaged reports whether Moviestracker runs the seedpipe in use.
 func (s *Server) seedpipeManaged() bool {
-	return s.spLauncher != nil && s.seedpipeMode() == config.EngineManaged
+	return s.hasSeedpipe() && s.seedpipeMode() == config.EngineManaged
 }
+
+// hasSeedpipe reports whether there is a seedpipe for Moviestracker to run.
+func (s *Server) hasSeedpipe() bool { return s.spLauncher != nil && s.spLauncher.Available() }
 
 // seedpipeView describes seedpipe for Sources without its token.
 func (s *Server) seedpipeView() views.SeedpipeView {
@@ -41,12 +44,12 @@ func (s *Server) seedpipeView() views.SeedpipeView {
 	v := views.SeedpipeView{
 		URL:      eff.URL,
 		TokenSet: eff.Token != "",
-		Engine:   views.EngineView{Name: "seedpipe", Available: s.spLauncher != nil, Mode: s.seedpipeMode()},
+		Engine:   views.EngineView{Name: "seedpipe", Available: s.hasSeedpipe(), Mode: s.seedpipeMode(), Updating: s.updatingSeedpipe()},
 	}
 	if s.env.SeedpipeURL != "" {
 		v.Env = "SEEDPIPE_URL"
 	}
-	if s.spLauncher != nil {
+	if s.hasSeedpipe() {
 		st := s.spLauncher.Status()
 		v.Engine.State, v.Engine.Version, v.Engine.Port, v.Engine.Restarts, v.Engine.LastError = string(st.State), st.Version, st.Port, st.Restarts, st.LastError
 	}
@@ -66,6 +69,10 @@ func (s *Server) handleSaveSeedpipe(w http.ResponseWriter, r *http.Request) {
 	}
 	status := func(st views.SourceStatus) {
 		patchSource(w, r, views.EngineSource(s.sourcesView(), st), map[string]any{"seedpipeToken": ""})
+	}
+	if s.updatingSeedpipe() {
+		status(failed(seedpipeUpdating))
+		return
 	}
 	if sig.Mode == config.EngineManaged {
 		status(s.useManagedSeedpipe(r.Context()))
@@ -119,7 +126,7 @@ func (s *Server) handleSaveSeedpipe(w http.ResponseWriter, r *http.Request) {
 // useManagedSeedpipe starts the managed seedpipe (if needed), points the
 // app at it and saves the choice.
 func (s *Server) useManagedSeedpipe(ctx context.Context) views.SourceStatus {
-	if s.spLauncher == nil {
+	if !s.hasSeedpipe() {
 		return failed("The seedpipe program was not found. Run `make seedpipe`, put a seedpipe program next to moviestracker, or set MT_SEEDPIPE_BIN.")
 	}
 	if state := s.spLauncher.Status().State; state != seedpipe.Running && state != seedpipe.Restarting {
@@ -156,6 +163,10 @@ func (s *Server) handleRestartSeedpipe(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.seedpipeManaged() {
 		http.Error(w, "No managed seedpipe to restart.", http.StatusNotFound)
+		return
+	}
+	if s.updatingSeedpipe() {
+		patchSource(w, r, views.EngineSource(s.sourcesView(), failed(seedpipeUpdating)), nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)

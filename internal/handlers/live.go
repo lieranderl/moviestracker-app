@@ -78,6 +78,10 @@ func (s *Server) liveTopic(every LivePolling) live.Source {
 			return live.Poller{Interval: every.Player, Fetch: func(context.Context) (any, error) {
 				return s.gstStatus(), nil
 			}}, true
+		case topicSeedpipeUpdate:
+			return live.Poller{Interval: every.Player, Fetch: func(context.Context) (any, error) {
+				return s.seedpipeUpdateStatus(), nil
+			}}, true
 		case topicSources:
 			return live.Poller{Interval: every.Torrents, Fetch: func(context.Context) (any, error) {
 				if s.connector.Health == nil {

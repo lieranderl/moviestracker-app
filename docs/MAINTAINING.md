@@ -57,6 +57,7 @@ changing it (it updates what exists).
 | `dependabot-assets-commit.yml` | `dependabot-assets.yml` finishing | Commits those files to the Dependabot branch as the pins app through the GitHub API, so CI's generated-files check passes; it has the app's key, so it checks out nothing and runs nothing from the pull request |
 | `codeql.yml` | pull requests, `main`, weekly | CodeQL for Go, JavaScript and the workflows; results in templ's generated `*_templ.go` are dropped before upload |
 | `release.yml` | `v*` tags | Checks the tag is on `main` and runs CI unless it already passed for that commit on `main`, then in parallel the Docker image for linux/amd64 and linux/arm64 (each built on its own CPU, no emulation, then joined under one tag; pushed to `ghcr.io/lieranderl/moviestracker:<version>` with SBOM and signed provenance), the DMG and the Windows installer; checksums, signed build provenance, and a **draft** release |
+| `seedpipe.yml` | Mondays, or by hand | installs the newest seedpipe release that Moviestracker would offer (`internal/spupdate`) and runs the engine's contract test against it. A failure means users may be offered a seedpipe that does not work: fix Moviestracker, or have seedpipe fixed |
 | `pins.yml` | Mondays, or by hand | `scripts/update-pins.sh` moves the GStreamer pins to upstream's latest stable releases once they are a week old, and opens (or refreshes) a pull request from the branch `deps/pins` as the pins app; it waits for a person (see [Dependencies](#dependencies)) |
 | `docker-latest.yml` | a release is published | Points the image's `latest` and `MAJOR.MINOR` tags at the published version (not for pre-releases) |
 | `web.yml` | pushes to `main` that touch the web app, or by hand | Builds `Dockerfile.web`, scans it with Trivy (fixable HIGH/CRITICAL stop the deploy), pushes it with signed build provenance, deploys it by digest to Cloud Run as a revision without traffic, checks its `/readyz` (Cloud Run answers `/healthz` itself), moves all traffic to it and checks again, moving traffic back to the previous revision if that fails (see [Web app on Cloud Run](#web-app-on-cloud-run)) |
@@ -311,7 +312,9 @@ directive signs the uninstaller too.
 
 - Go modules and tools are pinned in `go.mod`; `go tool` runs the tools.
 - seedpipe and its HLS worker are pinned by version and SHA-256 in
-  `internal/seedpipe/seedpipe.lock` (the Docker image too).
+  `internal/seedpipe/seedpipe.lock` (the Docker image too). Installs can move to a newer
+  seedpipe of the same major version by themselves (Settings → Sources), so the pin is the
+  oldest one Moviestracker must work with.
 - The Docker base images are pinned by tag and digest in the `Dockerfile`;
   GStreamer in the image is Debian 13's.
 - GStreamer for the Mac app is pinned in `macos/install-gstreamer.sh`. On
