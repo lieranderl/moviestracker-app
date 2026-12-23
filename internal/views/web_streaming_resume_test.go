@@ -13,7 +13,7 @@ import (
 // player, which leads back to its title's sources.
 func TestTheWebPlayerLeadsBackToSourcesForAMissingFile(t *testing.T) {
 	ctx := views.WithPlayRequest(context.Background(), views.PlayRequest{Hash: "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111", Index: 2, Title: "Dune", Kind: "movie", TMDBID: 438631})
-	out := html.UnescapeString(renderIn(t, ctx, views.WebTorrServerPage(testUser, nil)))
+	out := html.UnescapeString(renderIn(t, ctx, views.WebTorrentServerPage(testUser, nil)))
 	for _, want := range []string{
 		`data-show="$_tsPlayerProblem === 'missing'"`,
 		"This file is no longer on your torrent server.",

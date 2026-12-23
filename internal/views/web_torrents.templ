@@ -85,7 +85,7 @@ func webStreamLinks(list []torrents.Torrent, page func(hash string) string) Stre
 // WebTorrents is the Streaming page's list of the browser's torrents; page
 // is as for webStreamLinks.
 templ WebTorrents(list []torrents.Torrent, page func(hash string) string) {
-	@TorrServerListFragment(webStreamLinks(list, page), list)
+	@TorrentServerListFragment(webStreamLinks(list, page), list)
 	@torrCount(len(list))
 }
 

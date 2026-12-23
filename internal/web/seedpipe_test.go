@@ -22,7 +22,7 @@ const seedpipeList = `{"engine":"seedpipe","torrents":[
 ]}`
 
 func TestASeedpipesTorrentListIsShownAsCards(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	res := postTorrents(t, h, seedpipeList, session)
 	body := html.UnescapeString(res.Body.String())
 	if res.Code != http.StatusOK || !strings.Contains(body, `id="torr-list-container"`) {
@@ -42,7 +42,7 @@ func TestASeedpipesTorrentListIsShownAsCards(t *testing.T) {
 }
 
 func TestASeedpipeListIsBounded(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	files := strings.Repeat(`{"index":0,"path":["a"],"bytes":1},`, 5001)
 	huge := `{"engine":"seedpipe","torrents":[{"info_hash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c","file_count":5001,"files":[` + strings.TrimSuffix(files, ",") + `]}]}`
 	if res := postTorrents(t, h, huge, session); res.Code != http.StatusRequestEntityTooLarge {
@@ -54,7 +54,7 @@ func TestASeedpipeListIsBounded(t *testing.T) {
 }
 
 func TestASeedpipeTorrentPlaysInTheSharedPlayer(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	body := `{"engine":"seedpipe","hash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c","index":2,"kind":"direct","nonce":1,
 		"torrent":{"info_hash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c","name":"Big Buck Bunny","peers":7,"file_count":2,
 		"files":[{"index":0,"path":["Big Buck Bunny.en.srt"],"bytes":140},{"index":1,"path":["Big Buck Bunny.mp4"],"bytes":276134947}]}}`
@@ -74,7 +74,7 @@ func TestASeedpipeTorrentPlaysInTheSharedPlayer(t *testing.T) {
 }
 
 func TestThePlayerSavesWhereAUserStoppedASeedpipeFile(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	body := `{"engine":"seedpipe","hash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c","index":2,"position":61,"duration":596,
 		"torrent":{"info_hash":"dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c","name":"Big Buck Bunny","title":"Big Buck Bunny (2008)",
 		"category":"movie","description_url":"https://www.themoviedb.org/movie/10378","file_count":2,
@@ -92,12 +92,12 @@ func TestThePlayerSavesWhereAUserStoppedASeedpipeFile(t *testing.T) {
 }
 
 func TestAnAddedServerIsASeedpipe(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	res := sendSignals(t, h, http.MethodPost, "/api/torrservers", `{"tsName":"Seedpipe","tsUrl":"http://localhost:8091"}`, session)
 	if res.Code != http.StatusOK {
 		t.Fatalf("adding a seedpipe = %d:\n%s", res.Code, res.Body)
 	}
-	list, _ := users.TorrServers(context.Background(), "1098765")
+	list, _ := users.TorrentServers(context.Background(), "1098765")
 	if len(list) != 1 || list[0].Engine != store.EngineSeedpipe {
 		t.Fatalf("Ann's servers = %+v, want one seedpipe", list)
 	}
@@ -117,21 +117,21 @@ func TestAnAddedServerIsASeedpipe(t *testing.T) {
 
 // legacyServers are Ann's servers: a TorrServer saved before seedpipe was
 // the only engine, then a seedpipe.
-func legacyServers(t *testing.T, users *store.Memory) (old, pipe store.TorrServer) {
+func legacyServers(t *testing.T, users *store.Memory) (old, pipe store.TorrentServer) {
 	t.Helper()
-	old, err := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Old box", URL: "http://localhost:8090"})
+	old, err := users.SaveTorrentServer(context.Background(), "1098765", store.TorrentServer{Name: "Old box", URL: "http://localhost:8090"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	pipe, err = users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Pipe", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
+	pipe, err = users.SaveTorrentServer(context.Background(), "1098765", store.TorrentServer{Name: "Pipe", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return old, pipe
 }
 
-func TestASavedTorrServerIsKeptButOnlyToBeRemoved(t *testing.T) {
-	h, session, users := torrServers(t)
+func TestASavedTorrentServerIsKeptButOnlyToBeRemoved(t *testing.T) {
+	h, session, users := torrentServers(t)
 	old, pipe := legacyServers(t, users)
 	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
 	for _, want := range []string{"Old box", "Not supported", "Moviestracker no longer works with TorrServer", `aria-label="Remove Old box"`, `|| "http://localhost:7373"`} {
@@ -149,13 +149,13 @@ func TestASavedTorrServerIsKeptButOnlyToBeRemoved(t *testing.T) {
 		t.Errorf("Sources should offer the seedpipe only:\n%s", selector)
 	}
 	editServer(t, h, old.ID, `{"tsName":"Mine","tsUrl":"http://localhost:7373"}`, session)
-	if list, _ := users.TorrServers(context.Background(), "1098765"); len(list) != 2 || list[0] != old || list[1] != pipe {
+	if list, _ := users.TorrentServers(context.Background(), "1098765"); len(list) != 2 || list[0] != old || list[1] != pipe {
 		t.Errorf("servers = %+v, want both unchanged", list)
 	}
 }
 
 func TestRemovingTheLastSeedpipeDoesNotPickATorrServer(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	_, pipe := legacyServers(t, users)
 	res := sendSignals(t, h, http.MethodDelete, "/api/torrservers/"+pipe.ID, `{"tsSelected":"http://localhost:7373"}`, session).Body.String()
 	if !strings.Contains(res, `"tsSelected":""`) {
@@ -164,7 +164,7 @@ func TestRemovingTheLastSeedpipeDoesNotPickATorrServer(t *testing.T) {
 }
 
 func TestAnAddResultNamesSeedpipe(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	res := postPlayer(t, h, "/api/ts/add-result", `{"added":0,"refused":[],"failed":["magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"]}`, session)
 	if !strings.Contains(html.UnescapeString(res.Body.String()), "seedpipe could not add") {
 		t.Errorf("add result = %d, want seedpipe named:\n%s", res.Code, res.Body)
@@ -174,7 +174,7 @@ func TestAnAddResultNamesSeedpipe(t *testing.T) {
 // Public signals go with every Datastar request (signing out, too), so a
 // token typed into the add form must be private.
 func TestATokenTypedIntoTheFormIsNeverSentToMoviestracker(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
 	for _, public := range []string{"data-bind:ts-token", " tsToken:"} {
 		if strings.Contains(page, public) {
@@ -184,7 +184,7 @@ func TestATokenTypedIntoTheFormIsNeverSentToMoviestracker(t *testing.T) {
 }
 
 func TestASeedpipeFilesLinksWaitForSeedpipeToSignOne(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
 	for _, want := range []string{"tsFileLink($tsSelected", "$_file.signing = true", `data-attr:disabled="!$_file.clean"`, "$_file.signFailed", "seedpipe could not make a link to this file."} {
 		if !strings.Contains(page, want) {

@@ -18,7 +18,7 @@ import (
 )
 
 func TestACompletionOfferUsesOnlyTheSignedInUsersKnownMovieAndDoesNotWrite(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	if res := postPlayer(t, h, "/api/progress", duneProgress, session); res.Code != http.StatusNoContent {
 		t.Fatal(res.Code)
 	}
@@ -48,7 +48,7 @@ func TestCompletionOffersRejectUnknownSeriesAndOtherAccounts(t *testing.T) {
 		{"series file", "1098765", "tv", 1399},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h, session, users := torrServers(t)
+			h, session, users := torrentServers(t)
 			if err := users.SaveProgress(t.Context(), tc.uid, store.Progress{Hash: "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111", Index: 2, Kind: tc.kind, TMDBID: tc.id, Title: "Dune", Position: 70 * time.Second, Duration: 2 * time.Hour}); err != nil {
 				t.Fatal(err)
 			}
@@ -58,7 +58,7 @@ func TestCompletionOffersRejectUnknownSeriesAndOtherAccounts(t *testing.T) {
 			}
 		})
 	}
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	path := "/api/player/completion?hash=aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111&index=2&nonce=1"
 	if res := getWith(t, h, path, httptest.NewRecorder()); res.Code != 401 {
 		t.Fatal(res.Code)

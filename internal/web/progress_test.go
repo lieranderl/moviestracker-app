@@ -22,7 +22,7 @@ const duneProgress = `{"engine":"seedpipe","hash":"aaaa1111aaaa1111aaaa1111aaaa1
 	`"files":[{"index":0,"path":["Sample.mkv"]},{"index":1,"path":["Dune.2021.2160p.mkv"]}]}}`
 
 func TestThePlayerSavesWhereAUserStoppedWatching(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	res := postPlayer(t, h, "/api/progress", duneProgress, session)
 	if res.Code != http.StatusNoContent {
 		t.Fatalf("saving progress = %d %s, want 204", res.Code, res.Body)
@@ -38,7 +38,7 @@ func TestThePlayerSavesWhereAUserStoppedWatching(t *testing.T) {
 }
 
 func TestProgressIsSavedOnlyForSignedInUsersAndPlausibleTimes(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	if res := postPlayer(t, h, "/api/progress", duneProgress, nil); res.Code != http.StatusUnauthorized {
 		t.Errorf("signed out = %d, want 401", res.Code)
 	}
@@ -55,7 +55,7 @@ func TestProgressIsSavedOnlyForSignedInUsersAndPlausibleTimes(t *testing.T) {
 }
 
 func TestTheWebPlayerReportsProgressWithTheRelayedTorrentAndOffersToResume(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
 	for _, want := range []string{"@post('/api/progress'", "torrent: $_progressTorrent", "/api/progress/resume?hash=", `id="torr-resume"`} {
 		if !strings.Contains(page, want) {
@@ -83,8 +83,8 @@ func TestTheHomePageListsWhatAUserIsWatching(t *testing.T) {
 	}
 }
 
-func TestContinueWatchingOpensTheWebPlayerOnceTheTorrServerAnswers(t *testing.T) {
-	h, session, _ := torrServers(t)
+func TestContinueWatchingOpensTheWebPlayerOnceTheTorrentServerAnswers(t *testing.T) {
+	h, session, _ := torrentServers(t)
 	postPlayer(t, h, "/api/progress", duneProgress, session)
 	page := html.UnescapeString(getWith(t, h, "/torrents?play=aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111&file=2", session).Body.String())
 	for _, want := range []string{`id="torr-autoplay"`, "$tsSelected && $tsStatus.ok", "$activeHash = 'aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111'", "$activeFileIndex = 2", `$streamTitle = "Dune"`} {
@@ -107,7 +107,7 @@ func TestAWebTitlePageAsksWhereTheUserStopped(t *testing.T) {
 }
 
 func TestTheWebPlayerSharesTimecodesWithTheUsersServer(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
 	for _, want := range []string{"tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time)", "tsTimecode($tsSelected, $activeHash, +$activeFileIndex).then(at =>", "&at=' + (@peek(() => ", " || at)"} {
 		if !strings.Contains(page, want) {
@@ -173,7 +173,7 @@ func TestAUserCanRemoveAContinueWatchingEntryWithoutChangingTheirLibrary(t *test
 }
 
 func TestProgressRemovalRequiresASignedInUserAndValidFile(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	postPlayer(t, h, "/api/progress", duneProgress, session)
 	signedOut := httptest.NewRecorder()
 	h.ServeHTTP(signedOut, httptest.NewRequest(http.MethodDelete, "/api/progress?hash=aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111&index=2", nil))
@@ -192,7 +192,7 @@ func TestProgressRemovalRequiresASignedInUserAndValidFile(t *testing.T) {
 }
 
 func TestRemovingOneContinueWatchingEntryKeepsOtherCards(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	postPlayer(t, h, "/api/progress", duneProgress, session)
 	other := store.Progress{Hash: "bbbb1111aaaa1111aaaa1111aaaa1111aaaa1111", Index: 1, Title: "Arrival", Position: 5 * time.Minute, Duration: 2 * time.Hour}
 	if err := users.SaveProgress(context.Background(), "1098765", other); err != nil {
@@ -261,7 +261,7 @@ func TestProgressRemovalFailuresExplainHowToRetry(t *testing.T) {
 // A file last watched on a TorrServer had another number there: once it is
 // found by its path and plays, only its new record is left to resume.
 func TestAFileFoundUnderAnotherNumberIsListedOnce(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	ctx := context.Background()
 	if err := users.SaveProgress(ctx, "1098765", store.Progress{
 		Hash: "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111", Index: 1, File: "Dune/Dune.2021.2160p.mkv", Title: "Dune",

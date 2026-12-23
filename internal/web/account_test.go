@@ -57,6 +57,10 @@ func TestAUserDownloadsEverythingKeptAboutThem(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || len(got.Favorites) != 1 || got.Favorites[0].Title != "Dune" {
 		t.Errorf("export = %s (%v), want the Dune favourite", res.Body, err)
 	}
+	// Files exported before keep their key for the servers.
+	if !strings.Contains(res.Body.String(), `"torrServers"`) {
+		t.Errorf("export = %s, want the servers under torrServers", res.Body)
+	}
 	if res := get(t, h, "/account/export"); res.Code == http.StatusOK {
 		t.Error("a signed-out visitor downloaded an account")
 	}

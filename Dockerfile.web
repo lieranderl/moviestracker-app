@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# Moviestracker's cloud web app (cmd/web) for Cloud Run: no TorrServer or
-# GStreamer inside, as each visitor's browser talks to their own TorrServer.
+# Moviestracker's cloud web app (cmd/web) for Cloud Run: no seedpipe or
+# GStreamer inside, as each visitor's browser talks to their own seedpipe.
 #
 #   docker build -f Dockerfile.web -t moviestracker-web:local .
 #
@@ -21,7 +21,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-COPY --from=assets /src/static/app.css /src/static/player.js /src/static/theme.js /src/static/torrserver.js /src/static/
+COPY --from=assets /src/static/app.css /src/static/player.js /src/static/theme.js /src/static/torrent-server.js /src/static/
 COPY --from=assets /src/internal/views/icons_gen.go /src/internal/views/icons_gen.go
 ARG TARGETOS TARGETARCH
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \

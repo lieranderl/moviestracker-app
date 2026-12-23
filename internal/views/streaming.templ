@@ -13,7 +13,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
-// torrPageSignals is the client state for the TorrServer page. $gst says
+// torrPageSignals is the client state for the Streaming page. $gst says
 // whether the engine converts to HLS (kept current by the SSE stream) and
 // gates every HLS control; $gstKnown is false while that support could not
 // be checked, so "cannot" is never claimed for "unknown". HLS is a session
@@ -363,12 +363,12 @@ func titlePage(links StreamLinks, hash string) (href, label, icon string) {
 	return href, "Open the movie page", "clapperboard"
 }
 
-// TorrServer is the Streaming page. Its engine's address is set in Settings → Sources.
-templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, info torrents.Info, list []torrents.Torrent, gst GStreamerSetup) {
+// TorrentServer is the Streaming page. Its engine's address is set in Settings → Sources.
+templ TorrentServer(user *auth.User, engine, linkOrigin string, links StreamLinks, info torrents.Info, list []torrents.Torrent, gst GStreamerSetup) {
 	@layoutWithScripts(tr(ctx, "Streaming"), "/static/player.js") {
 		@Navbar(user)
 		<main
-			id="torrserver-app"
+			id="streaming-app"
 			class="grow w-full max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6"
 			data-signals={ torrPageSignals(info.Online(), info.HLS.Available, info.HLS.Known, user.IsAdmin(), linkOrigin) }
 		>
@@ -435,7 +435,7 @@ templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, 
 					data-init="@get('/api/torrents/torrents?stream=true', {retry: 'always'})"
 					data-on:click={ torrListActions(ctx) }
 				>
-					@TorrServerListFragment(links, list)
+					@TorrentServerListFragment(links, list)
 				</div>
 			</section>
 			@torrToast()
@@ -447,14 +447,14 @@ templ TorrServer(user *auth.User, engine, linkOrigin string, links StreamLinks, 
 	}
 }
 
-// TorrServerLiveFragment bundles every server-owned region of the page into one
+// TorrentServerLiveFragment bundles every server-owned region of the page into one
 // SSE patch; Datastar morphs each top-level element by id.
-templ TorrServerLiveFragment(list []torrents.Torrent, info torrents.Info, engine string, links StreamLinks) {
+templ TorrentServerLiveFragment(list []torrents.Torrent, info torrents.Info, engine string, links StreamLinks) {
 	@torrStatus(info)
 	@engineOffline(info)
 	@torrActiveServer(engine)
 	@torrCount(len(list))
-	@TorrServerListFragment(links, list)
+	@TorrentServerListFragment(links, list)
 }
 
 templ torrActiveServer(engine string) {
@@ -476,7 +476,7 @@ templ torrStatus(info torrents.Info) {
 	</div>
 }
 
-templ TorrServerListFragment(links StreamLinks, list []torrents.Torrent) {
+templ TorrentServerListFragment(links StreamLinks, list []torrents.Torrent) {
 	<div id="torr-list-container" class="grid grid-cols-1 xl:grid-cols-2 gap-4">
 		if len(list) == 0 {
 			<div class="xl:col-span-2">
@@ -1426,9 +1426,9 @@ templ TorrPlaylist(videos []torrents.File, browser ...bool) {
 	</div>
 }
 
-// TorrServerAlertFragment replaces the alert region. A fresh element id per
+// TorrentServerAlertFragment replaces the alert region. A fresh element id per
 // render makes Datastar re-initialise the alert (and its $torrAlert signal).
-templ TorrServerAlertFragment(msg, alertType string, container ...string) {
+templ TorrentServerAlertFragment(msg, alertType string, container ...string) {
 	{{
 		id := "torr-alert-container"
 		if len(container) > 0 {

@@ -39,25 +39,25 @@ func TestASignedInUserFindsMovieReleasesWithTheServersJacRedKey(t *testing.T) {
 	}
 }
 
-func TestTitlePagesOfferBrowserSideSourcesAndTheUsersTorrServers(t *testing.T) {
+func TestTitlePagesOfferBrowserSideSourcesAndTheUsersTorrentServers(t *testing.T) {
 	g := newGoogle(t)
 	cfg := withTMDB(t, g.config())
 	users := store.NewMemory()
 	cfg.Store = users
-	if _, err := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe}); err != nil {
+	if _, err := users.SaveTorrentServer(context.Background(), "1098765", store.TorrentServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe}); err != nil {
 		t.Fatal(err)
 	}
 	h := web.New(cfg)
 	session := signIn(t, h)
 	for _, path := range []string{"/movie/438631", "/tv/95396"} {
 		page := getWith(t, h, path, session)
-		for _, want := range []string{`id="sources"`, `/static/torrserver.js`, `/api/ts/selector`, `tsAddTorrent`, `data-media-id=`, `data-media-type=`, `data-title=`, `data-poster=`, `tsSelectorReady: false`, `$tsSelectorReady &amp;&amp; $tsSelected`} {
+		for _, want := range []string{`id="sources"`, `/static/torrent-server.js`, `/api/ts/selector`, `tsAddTorrent`, `data-media-id=`, `data-media-type=`, `data-title=`, `data-poster=`, `tsSelectorReady: false`, `$tsSelectorReady &amp;&amp; $tsSelected`} {
 			if !strings.Contains(page.Body.String(), want) {
 				t.Errorf("%s lacks %q", path, want)
 			}
 		}
 		if strings.Contains(page.Body.String(), `/api/torrents/status`) || strings.Contains(page.Body.String(), `/api/torrents/add`) {
-			t.Errorf("%s contains local-app TorrServer actions", path)
+			t.Errorf("%s contains local-app TorrentServer actions", path)
 		}
 	}
 	selector := getWith(t, h, "/api/ts/selector", session)
@@ -74,9 +74,9 @@ func TestPagesLoadTheirBrowserHelpersBeforeDatastar(t *testing.T) {
 	session := signIn(t, h)
 	for _, path := range []string{"/movie/438631", "/tv/95396", "/torrents"} {
 		body := getWith(t, h, path, session).Body.String()
-		helpers, datastar := strings.Index(body, `src="/static/torrserver.js?v=`), strings.Index(body, `src="/static/datastar.js?v=`)
+		helpers, datastar := strings.Index(body, `src="/static/torrent-server.js?v=`), strings.Index(body, `src="/static/datastar.js?v=`)
 		if helpers < 0 || datastar < 0 || helpers > datastar {
-			t.Errorf("%s loads torrserver.js at %d and datastar.js at %d, want the helpers first", path, helpers, datastar)
+			t.Errorf("%s loads torrent-server.js at %d and datastar.js at %d, want the helpers first", path, helpers, datastar)
 		}
 	}
 }
@@ -133,7 +133,7 @@ func TestJacRedFailureDoesNotSendCloudUsersToLocalSettings(t *testing.T) {
 	}
 }
 
-// selectorReadFailure permits revocation reads but rejects TorrServer queries.
+// selectorReadFailure permits revocation reads but rejects torrent server queries.
 type selectorReadFailure struct {
 	firestorepb.UnimplementedFirestoreServer
 }
@@ -148,7 +148,7 @@ func (*selectorReadFailure) BatchGetDocuments(req *firestorepb.BatchGetDocuments
 }
 
 // This stand-in rejects list requests at Firestore's external gRPC boundary.
-func TestAUserSeesAndCanRetryAFailedTorrServerSelector(t *testing.T) {
+func TestAUserSeesAndCanRetryAFailedTorrentServerSelector(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

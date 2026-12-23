@@ -1,6 +1,6 @@
 // Package web is Moviestracker's cloud web app (cmd/web): the catalog and
 // accounts are served from Cloud Run, while each visitor's browser talks to
-// their own TorrServer. The server never reaches a visitor's TorrServer.
+// their own torrent server. The server never reaches a visitor's torrent server.
 package web
 
 import (
@@ -132,12 +132,12 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("GET /api/favorites/state", a.handleFavoriteState)
 	mux.HandleFunc("POST /api/favorites", a.handleAddFavorite)
 	mux.HandleFunc("DELETE /api/favorites", a.handleRemoveFavorite)
-	mux.HandleFunc("GET /torrents", a.handleTorrServerPage)
+	mux.HandleFunc("GET /torrents", a.handleTorrentServerPage)
 	mux.HandleFunc("GET /torrserver", handlers.MovedTo("/torrents"))
-	mux.HandleFunc("GET /api/ts/selector", a.handleTorrServerSelector)
-	mux.HandleFunc("POST /api/torrservers", a.handleAddTorrServer)
-	mux.HandleFunc("PUT /api/torrservers/{id}", a.handleEditTorrServer)
-	mux.HandleFunc("DELETE /api/torrservers/{id}", a.handleRemoveTorrServer)
+	mux.HandleFunc("GET /api/ts/selector", a.handleTorrentServerSelector)
+	mux.HandleFunc("POST /api/torrservers", a.handleAddTorrentServer)
+	mux.HandleFunc("PUT /api/torrservers/{id}", a.handleEditTorrentServer)
+	mux.HandleFunc("DELETE /api/torrservers/{id}", a.handleRemoveTorrentServer)
 	mux.HandleFunc("POST /api/ts/torrents", a.handleTorrents)
 	mux.HandleFunc("POST /api/ts/recent", a.handleRecentTorrents)
 	mux.HandleFunc("POST /api/ts/player", a.handlePlayer)
@@ -269,12 +269,12 @@ func posterProvider(details tmdb.DetailsProvider) tmdb.PosterProvider {
 	return posters
 }
 
-// torrServerCheck is how the web app's navbar learns whether the visitor's
+// torrentServerCheck is how the web app's navbar learns whether the visitor's
 // torrent server answers: this server cannot reach it, so the browser checks the
 // one last picked ($_tsNavUrl, which the pages that pick one update), at
 // once when the pick changes and again every minute. tsCheck fires
 // ts-status on the element.
-var torrServerCheck = templ.OrderedAttributes{
+var torrentServerCheck = templ.OrderedAttributes{
 	{Key: "data-signals:_ts-nav-url", Value: "localStorage.getItem('mt-ts-selected') || ''"},
 	{Key: "data-effect", Value: "$_tsNavUrl ? tsCheck(el, $_tsNavUrl) : ($_tsNav = 'none')"},
 	{Key: "data-on-interval__duration.60s", Value: "$_tsNavUrl && tsCheck(el, $_tsNavUrl)"},
@@ -296,7 +296,7 @@ var recentTorrents = templ.OrderedAttributes{
 // webSite marks every page as the web app's, served at baseURL, so shared
 // views show its navigation and canonical addresses.
 func webSite(next http.Handler, baseURL string) http.Handler {
-	site := views.Site{Cloud: true, BaseURL: baseURL, TorrServerCheck: torrServerCheck, RecentTorrents: recentTorrents}
+	site := views.Site{Cloud: true, BaseURL: baseURL, TorrentServerCheck: torrentServerCheck, RecentTorrents: recentTorrents}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r.WithContext(views.WithSite(r.Context(), site)))
 	})

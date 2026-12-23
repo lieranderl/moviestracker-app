@@ -26,7 +26,7 @@ var testLinks = views.StreamLinks{
 func torrPage(t *testing.T, gst bool) string {
 	t.Helper()
 	list := []torrents.Torrent{{Hash: "hash1", Title: "Movie", Files: []torrents.File{{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}}}}
-	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, engineInfo(gst), list, views.GStreamerSetup{})))
+	return html.UnescapeString(render(t, views.TorrentServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, engineInfo(gst), list, views.GStreamerSetup{})))
 }
 
 func TestDirectAndHLSAreLabelledAndOnlyDirectIsShared(t *testing.T) {
@@ -68,7 +68,7 @@ func TestHLSControlsShowOnlyWhenTheEngineConverts(t *testing.T) {
 }
 
 func TestTorrentListUsesTwoColumnsOnXL(t *testing.T) {
-	out := render(t, views.TorrServerLiveFragment(nil, engineInfo(false), "http://a", testLinks))
+	out := render(t, views.TorrentServerLiveFragment(nil, engineInfo(false), "http://a", testLinks))
 	if !regexp.MustCompile(`id="torr-list-container" class="[^"]*xl:grid-cols-2`).MatchString(out) {
 		t.Fatalf("torrent list should render two columns on xl screens")
 	}
@@ -141,7 +141,7 @@ func TestPlayerControlsLiveInsideFullscreenContainer(t *testing.T) {
 // after a clean end with retry: 'always', so the live views survive deploys.
 func TestLiveStreamsReconnectAfterAServerRestart(t *testing.T) {
 	pages := map[string]string{
-		"torrserver": torrPage(t, false),
+		"streaming": torrPage(t, false),
 	}
 	for name, body := range pages {
 		if !strings.Contains(html.UnescapeString(body), "?stream=true', {retry: 'always'})") {
@@ -157,7 +157,7 @@ func TestTorrentCardsInARowLineUp(t *testing.T) {
 		{Hash: "a", Title: "Short"},
 		{Hash: "b", Title: "A much longer release title that wraps onto a second line", Files: []torrents.File{{Number: 1, Path: "v.mkv"}}},
 	}
-	out := render(t, views.TorrServerListFragment(testLinks, list))
+	out := render(t, views.TorrentServerListFragment(testLinks, list))
 	if regexp.MustCompile(`id="torr-list-container" class="[^"]*items-start`).MatchString(out) {
 		t.Error("list grid must stretch cards to the row height, not items-start")
 	}
@@ -294,7 +294,7 @@ func TestThePlayerExplainsAStreamThisBrowserCannotPlay(t *testing.T) {
 func torrPageWith(t *testing.T, files ...torrents.File) string {
 	t.Helper()
 	list := []torrents.Torrent{{Hash: "hash1", Title: "Show", Files: files}}
-	return html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, engineInfo(true), list, views.GStreamerSetup{})))
+	return html.UnescapeString(render(t, views.TorrentServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, engineInfo(true), list, views.GStreamerSetup{})))
 }
 
 // A torrent is played from its files: the card itself has no second set of
@@ -606,7 +606,7 @@ func TestATorrentCardKeepsRedForRemovingAndHidesWhatIsEmpty(t *testing.T) {
 	hash := "acf60056170cf53b38411412335b9aaaaaaaaaaa"
 	idle := torrents.Torrent{Hash: hash, Title: "Resident Evil (2026)", State: torrents.StateIdle}
 	working := torrents.Torrent{Hash: "bb" + hash[2:], Title: "Top Gun", State: torrents.StateActive, DownloadRate: 2048, Seeders: 3, TotalPeers: 9}
-	out := html.UnescapeString(render(t, views.TorrServerListFragment(testLinks, []torrents.Torrent{idle, working})))
+	out := html.UnescapeString(render(t, views.TorrentServerListFragment(testLinks, []torrents.Torrent{idle, working})))
 	card := func(h string) string {
 		c, _, _ := strings.Cut(out[strings.Index(out, `id="torr-card-`+h+`"`):], "</article>")
 		return c
@@ -677,7 +677,7 @@ func TestAFilesPlayButtonsAreFingerSizedOnTouchScreens(t *testing.T) {
 
 func TestTheStreamingPageSaysHowSeedpipeIs(t *testing.T) {
 	page := func(info torrents.Info) string {
-		return html.UnescapeString(render(t, views.TorrServer(testUser, "Your seedpipe", "", testLinks, info, nil, views.GStreamerSetup{})))
+		return html.UnescapeString(render(t, views.TorrentServer(testUser, "Your seedpipe", "", testLinks, info, nil, views.GStreamerSetup{})))
 	}
 	online := page(engineInfo(false))
 	if !strings.Contains(online, ">1.5.1<") || strings.Contains(online, "does not answer yet") {

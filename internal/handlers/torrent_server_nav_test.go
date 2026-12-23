@@ -57,7 +57,7 @@ func TestTheAppsHomeListsWhatWasAddedToTheEngineLast(t *testing.T) {
 
 // The torrents page moved from /torrserver; bookmarks and Up next links
 // saved before keep working, query and all.
-func TestTheOldTorrServerAddressLeadsToTheTorrentsPage(t *testing.T) {
+func TestTheOldTorrentServerAddressLeadsToTheTorrentsPage(t *testing.T) {
 	server := newMediaServer(t, &fakeTMDBDetails{}, &fakeJacRed{}, NewSeedpipeDouble(t).URL)
 	rec := get(t, server, "/torrserver?play="+duneHash+"&file=2", true)
 	if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/torrents?play="+duneHash+"&file=2" {

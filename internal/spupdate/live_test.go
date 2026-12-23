@@ -66,7 +66,7 @@ func TestTheNewestRealSeedpipeInstalls(t *testing.T) {
 	program := l.Program()
 	out, err := exec.CommandContext(t.Context(), program.Binary, "--version").CombinedOutput() // #nosec G204 -- the seedpipe just installed
 	t.Logf("%s: %s (%v)", offered, out, err)
-	if err := os.WriteFile(filepath.Join(dir, "binary"), []byte(program.Binary), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "binary"), []byte(program.Binary), 0o600); err != nil { // #nosec G703 -- a folder the person running this names
 		t.Fatal(err)
 	}
 }

@@ -17,9 +17,9 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
 
-// handleTorrServerPage lists the user's torrent servers; their browser does the
-// rest (static/torrserver.js).
-func (a *app) handleTorrServerPage(w http.ResponseWriter, r *http.Request) {
+// handleTorrentServerPage lists the user's torrent servers; their browser does the
+// rest (static/torrent-server.js).
+func (a *app) handleTorrentServerPage(w http.ResponseWriter, r *http.Request) {
 	user, ok := a.currentUser(r)
 	if !ok {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -27,7 +27,7 @@ func (a *app) handleTorrServerPage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
 	defer cancel()
-	servers, err := a.cfg.Store.TorrServers(ctx, user.ID)
+	servers, err := a.cfg.Store.TorrentServers(ctx, user.ID)
 	if err != nil {
 		slog.Warn("reading torrent servers failed", "error", handlers.LogError(err))
 	}
@@ -37,12 +37,12 @@ func (a *app) handleTorrServerPage(w http.ResponseWriter, r *http.Request) {
 	if play, ok := a.progress.PlayRequest(r); ok {
 		page = views.WithPlayRequest(page, play)
 	}
-	if err := views.WebTorrServerPage(a.catalogUser(r), servers).Render(page, w); err != nil {
-		slog.Warn("render failed", "page", "torrserver", "error", err)
+	if err := views.WebTorrentServerPage(a.catalogUser(r), servers).Render(page, w); err != nil {
+		slog.Warn("render failed", "page", "streaming", "error", err)
 	}
 }
 
-func (a *app) handleTorrServerSelector(w http.ResponseWriter, r *http.Request) {
+func (a *app) handleTorrentServerSelector(w http.ResponseWriter, r *http.Request) {
 	user, ok := a.currentUser(r)
 	if !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
@@ -50,7 +50,7 @@ func (a *app) handleTorrServerSelector(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
 	defer cancel()
-	servers, err := a.cfg.Store.TorrServers(ctx, user.ID)
+	servers, err := a.cfg.Store.TorrentServers(ctx, user.ID)
 	if err != nil {
 		slog.Warn("reading torrent servers failed", "error", handlers.LogError(err))
 		w.Header().Set("Cache-Control", "no-store")
@@ -65,11 +65,11 @@ func (a *app) handleTorrServerSelector(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// torrServerSignals are the server form's fields; its token is never sent.
+// torrentServerSignals are the server form's fields; its token is never sent.
 // EditURL is the address of the server the form was
 // opened on, as this page knows it; empty when adding. Selected is the
 // picked server's address.
-type torrServerSignals struct {
+type torrentServerSignals struct {
 	Name     string `json:"tsName"`
 	URL      string `json:"tsUrl"`
 	EditURL  string `json:"tsEditUrl"`
@@ -79,7 +79,7 @@ type torrServerSignals struct {
 // explainUnsavedServer tells in the server form why it was not saved.
 func explainUnsavedServer(ctx context.Context, sse *datastar.ServerSentEventGenerator, err error) {
 	msg := i18n.T(ctx, "The server could not be saved. Please try again.")
-	if errors.Is(err, store.ErrInvalidTorrServer) {
+	if errors.Is(err, store.ErrInvalidTorrentServer) {
 		msg = i18n.T(ctx, "Enter the server's web address, such as http://localhost:7373 or https://nas.example:7373.")
 	} else {
 		slog.Warn("saving a torrent server failed", "error", handlers.LogError(err))
@@ -95,7 +95,7 @@ func explainUnsavedServer(ctx context.Context, sse *datastar.ServerSentEventGene
 // list follows, the form closes empty, the picked server is checked
 // ($_tsRecheck: its token may be all that changed), and the token of the
 // address the form edited is forgotten ($tsForget) if no server is there now.
-func finishServerForm(sse *datastar.ServerSentEventGenerator, form torrServerSignals, saved store.TorrServer, pick bool, servers []store.TorrServer) {
+func finishServerForm(sse *datastar.ServerSentEventGenerator, form torrentServerSignals, saved store.TorrentServer, pick bool, servers []store.TorrentServer) {
 	if err := sse.MarshalAndPatchSignals(map[string]string{"_tsSaved": saved.URL}); err != nil {
 		slog.Warn("patching the saved server failed", "error", err)
 		return
@@ -105,7 +105,7 @@ func finishServerForm(sse *datastar.ServerSentEventGenerator, form torrServerSig
 		"tsAddOpen": false, "_tsEditID": "", "tsEditUrl": "", "_tsKept": false,
 		"tsName": "", "tsUrl": "", "_tsToken": "", "tsFormError": "",
 	}
-	if form.EditURL != "" && !slices.ContainsFunc(servers, func(s store.TorrServer) bool { return s.URL == form.EditURL }) {
+	if form.EditURL != "" && !slices.ContainsFunc(servers, func(s store.TorrentServer) bool { return s.URL == form.EditURL }) {
 		signals["tsForget"] = form.EditURL
 	}
 	if pick {
@@ -117,15 +117,15 @@ func finishServerForm(sse *datastar.ServerSentEventGenerator, form torrServerSig
 	}
 }
 
-// handleAddTorrServer keeps a server's address, picks it in the
+// handleAddTorrentServer keeps a server's address, picks it in the
 // browser, and clears the form; an address that is not one is explained.
-func (a *app) handleAddTorrServer(w http.ResponseWriter, r *http.Request) {
+func (a *app) handleAddTorrentServer(w http.ResponseWriter, r *http.Request) {
 	user, ok := a.currentUser(r)
 	if !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	var form torrServerSignals
+	var form torrentServerSignals
 	if err := datastar.ReadSignals(r, &form); err != nil {
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return
@@ -133,12 +133,12 @@ func (a *app) handleAddTorrServer(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
 	defer cancel()
 	sse := datastar.NewSSE(w, r)
-	servers, err := a.cfg.Store.TorrServers(ctx, user.ID)
+	servers, err := a.cfg.Store.TorrentServers(ctx, user.ID)
 	if err != nil {
 		explainUnsavedServer(r.Context(), sse, err)
 		return
 	}
-	saved, err := a.cfg.Store.SaveTorrServer(ctx, user.ID, store.TorrServer{Name: form.Name, URL: form.URL, Engine: store.EngineSeedpipe})
+	saved, err := a.cfg.Store.SaveTorrentServer(ctx, user.ID, store.TorrentServer{Name: form.Name, URL: form.URL, Engine: store.EngineSeedpipe})
 	if err != nil {
 		explainUnsavedServer(r.Context(), sse, err)
 		return
@@ -146,15 +146,15 @@ func (a *app) handleAddTorrServer(w http.ResponseWriter, r *http.Request) {
 	finishServerForm(sse, form, saved, true, append(servers, saved))
 }
 
-// handleEditTorrServer changes the name and address of one of the user's
+// handleEditTorrentServer changes the name and address of one of the user's
 // servers. One saved as a TorrServer can only be removed.
-func (a *app) handleEditTorrServer(w http.ResponseWriter, r *http.Request) {
+func (a *app) handleEditTorrentServer(w http.ResponseWriter, r *http.Request) {
 	user, ok := a.currentUser(r)
 	if !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	var form torrServerSignals
+	var form torrentServerSignals
 	if err := datastar.ReadSignals(r, &form); err != nil {
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return
@@ -162,12 +162,12 @@ func (a *app) handleEditTorrServer(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
 	defer cancel()
 	sse := datastar.NewSSE(w, r)
-	servers, err := a.cfg.Store.TorrServers(ctx, user.ID)
+	servers, err := a.cfg.Store.TorrentServers(ctx, user.ID)
 	if err != nil {
 		explainUnsavedServer(r.Context(), sse, err)
 		return
 	}
-	i := slices.IndexFunc(servers, func(s store.TorrServer) bool { return s.ID == r.PathValue("id") && s.Supported() })
+	i := slices.IndexFunc(servers, func(s store.TorrentServer) bool { return s.ID == r.PathValue("id") && s.Supported() })
 	if i < 0 {
 		// Saving would add it back unasked: the form becomes Add server
 		// instead, still with the token kept for the server ($tsEditUrl).
@@ -180,7 +180,7 @@ func (a *app) handleEditTorrServer(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	saved, err := a.cfg.Store.SaveTorrServer(ctx, user.ID, store.TorrServer{ID: servers[i].ID, Name: form.Name, URL: form.URL, Engine: store.EngineSeedpipe})
+	saved, err := a.cfg.Store.SaveTorrentServer(ctx, user.ID, store.TorrentServer{ID: servers[i].ID, Name: form.Name, URL: form.URL, Engine: store.EngineSeedpipe})
 	if err != nil {
 		explainUnsavedServer(r.Context(), sse, err)
 		return
@@ -189,10 +189,10 @@ func (a *app) handleEditTorrServer(w http.ResponseWriter, r *http.Request) {
 	finishServerForm(sse, form, saved, form.Selected != "" && form.Selected == form.EditURL, servers)
 }
 
-// handleRemoveTorrServer forgets one of the user's servers. Once it is
+// handleRemoveTorrentServer forgets one of the user's servers. Once it is
 // gone, the browser forgets its token ($tsForget) and, if it was the one
 // picked ($tsSelected), picks the first left to stream from, if any.
-func (a *app) handleRemoveTorrServer(w http.ResponseWriter, r *http.Request) {
+func (a *app) handleRemoveTorrentServer(w http.ResponseWriter, r *http.Request) {
 	user, ok := a.currentUser(r)
 	if !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
@@ -208,9 +208,9 @@ func (a *app) handleRemoveTorrServer(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
 	defer cancel()
 	id := r.PathValue("id")
-	servers, err := a.cfg.Store.TorrServers(ctx, user.ID)
+	servers, err := a.cfg.Store.TorrentServers(ctx, user.ID)
 	if err == nil {
-		err = a.cfg.Store.RemoveTorrServer(ctx, user.ID, id)
+		err = a.cfg.Store.RemoveTorrentServer(ctx, user.ID, id)
 	}
 	if err != nil {
 		slog.Warn("removing a torrent server failed", "error", handlers.LogError(err))
@@ -218,7 +218,7 @@ func (a *app) handleRemoveTorrServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	signals := map[string]string{}
-	var left []store.TorrServer
+	var left []store.TorrentServer
 	for _, s := range servers {
 		if s.ID == id {
 			signals["tsForget"] = s.URL
@@ -230,7 +230,7 @@ func (a *app) handleRemoveTorrServer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if _, repick := signals["tsSelected"]; repick {
-		if i := slices.IndexFunc(left, store.TorrServer.Supported); i >= 0 {
+		if i := slices.IndexFunc(left, store.TorrentServer.Supported); i >= 0 {
 			signals["tsSelected"] = left[i].URL
 		}
 	}
@@ -245,12 +245,12 @@ func (a *app) handleRemoveTorrServer(w http.ResponseWriter, r *http.Request) {
 
 // patchServerList sends the user's servers and the bar that names the
 // picked one.
-func patchServerList(sse *datastar.ServerSentEventGenerator, servers []store.TorrServer) {
-	if err := sse.PatchElementTempl(views.WebTorrServers(servers)); err != nil {
+func patchServerList(sse *datastar.ServerSentEventGenerator, servers []store.TorrentServer) {
+	if err := sse.PatchElementTempl(views.WebTorrentServers(servers)); err != nil {
 		slog.Warn("patching torrent servers failed", "error", err)
 		return
 	}
-	if err := sse.PatchElementTempl(views.WebTorrServerBar(servers)); err != nil {
+	if err := sse.PatchElementTempl(views.WebTorrentServerBar(servers)); err != nil {
 		slog.Warn("patching the server bar failed", "error", err)
 	}
 }
@@ -277,11 +277,11 @@ func (a *app) handleBrowserAddResult(w http.ResponseWriter, r *http.Request) {
 	if kind == "success" {
 		inline = ""
 	}
-	if err := sse.PatchElementTempl(views.TorrServerAlertFragment(inline, kind, "torr-add-result")); err != nil {
+	if err := sse.PatchElementTempl(views.TorrentServerAlertFragment(inline, kind, "torr-add-result")); err != nil {
 		slog.Warn("patching inline add result failed", "error", err)
 		return
 	}
-	if err := sse.PatchElementTempl(views.TorrServerAlertFragment(message, kind)); err != nil {
+	if err := sse.PatchElementTempl(views.TorrentServerAlertFragment(message, kind)); err != nil {
 		slog.Warn("patching add result failed", "error", err)
 	}
 }

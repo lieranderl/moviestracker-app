@@ -13,7 +13,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
 
-var twoServers = []store.TorrServer{
+var twoServers = []store.TorrentServer{
 	{ID: "a", Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe},
 	{ID: "b", Name: "TV box", URL: "https://tv.example:7374", Engine: store.EngineSeedpipe},
 }
@@ -32,7 +32,7 @@ func tagOf(t *testing.T, out, id string) string {
 // names the server and its connection, and the servers and their connection
 // details fold behind it.
 func TestAConnectedStreamingPageOpensOnItsTorrents(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
 
 	bar := tagOf(t, out, "ts-bar")
 	if !strings.Contains(bar, `data-show="$tsStatus.ok || $tsStatus.checking"`) {
@@ -74,7 +74,7 @@ func TestAConnectedStreamingPageOpensOnItsTorrents(t *testing.T) {
 // With no server there is nothing to check: the page opens as before,
 // on the explanation and Add server.
 func TestAPageWithoutServersOpensOnAddingOne(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, nil)))
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, nil)))
 	if !strings.Contains(out, "tsStatus: {checking: false,") {
 		t.Error("a page with no server starts checking one")
 	}
@@ -82,7 +82,7 @@ func TestAPageWithoutServersOpensOnAddingOne(t *testing.T) {
 
 // The header's two add buttons sit together at its end.
 func TestTheStreamingHeaderGroupsItsButtons(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
 	head := regexp.MustCompile(`(?s)<header class="flex[^"]*">.*?</header>`).FindString(out)
 	group := regexp.MustCompile(`(?s)<div class="flex[^"]*">\s*<button[^>]*>.*?Add Torrents.*?Add server.*?</div>`).FindString(head)
 	if group == "" {
@@ -92,7 +92,7 @@ func TestTheStreamingHeaderGroupsItsButtons(t *testing.T) {
 
 // A link to the connection details unfolds them, wherever they are folded.
 func TestTheConnectionLinkUnfoldsTheServers(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
 	link := regexp.MustCompile(`<a href="#ts-status"[^>]*>`).FindString(out)
 	if !strings.Contains(link, "$_tsManageOpen = true") {
 		t.Errorf("the link to the connection details leaves them folded: %s", link)
@@ -102,8 +102,8 @@ func TestTheConnectionLinkUnfoldsTheServers(t *testing.T) {
 // A server's address is quoted as a JavaScript string wherever an
 // expression names it, so an odd address cannot break out of it.
 func TestTheBarQuotesServerAddresses(t *testing.T) {
-	odd := []store.TorrServer{{ID: "x", Name: "Odd", URL: "http://nas:7373/a'b", Engine: store.EngineSeedpipe}}
-	out := render(t, views.WebTorrServerPage(testUser, odd))
+	odd := []store.TorrentServer{{ID: "x", Name: "Odd", URL: "http://nas:7373/a'b", Engine: store.EngineSeedpipe}}
+	out := render(t, views.WebTorrentServerPage(testUser, odd))
 	if strings.Contains(html.UnescapeString(out), "=== 'http://nas:7373/a'b'") {
 		t.Error("the bar puts an address into an expression unquoted")
 	}
@@ -111,7 +111,7 @@ func TestTheBarQuotesServerAddresses(t *testing.T) {
 
 // The bar and the connection card show the connection with the same badges.
 func TestTheBarAndTheConnectionCardShareTheirBadges(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
 	connected := regexp.MustCompile(`<span class="badge badge-success badge-soft gap-1.5"[^>]*>`).FindAllString(out, -1)
 	hls := regexp.MustCompile(`<span class="badge badge-info badge-soft gap-1.5[^"]*"[^>]*>`).FindAllString(out, -1)
 	if len(connected) != 2 || len(hls) != 2 || connected[0] != connected[1] {
@@ -122,7 +122,7 @@ func TestTheBarAndTheConnectionCardShareTheirBadges(t *testing.T) {
 // Removing a server asks first: its bin opens a dialog naming it, and
 // only the dialog's Remove deletes it.
 func TestRemovingAServerAsksFirst(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
 
 	bin := regexp.MustCompile(`<button[^>]*aria-label="Remove Home"[^>]*>`).FindString(out)
 	if strings.Contains(bin, "@delete") || !strings.Contains(bin, "$_tsRemoveID = 'a'; $_tsRemoveName = 'Home'; $_tsRemoveOpen = true") {
@@ -139,7 +139,7 @@ func TestRemovingAServerAsksFirst(t *testing.T) {
 
 // Removing a server and removing a torrent ask with the same dialog.
 func TestBothRemovalsAskWithTheSameDialog(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
 	shape := func(id string) string {
 		d := regexp.MustCompile(`(?s)<dialog id="` + id + `".*?</dialog>`).FindString(out)
 		return regexp.MustCompile(`(?s)(id|aria-labelledby|data-effect|data-on:close|data-on:click|data-text)="[^"]*"|>[^<]*<`).ReplaceAllString(d, "")
@@ -152,7 +152,7 @@ func TestBothRemovalsAskWithTheSameDialog(t *testing.T) {
 // The page and the navbar link to it are called Streaming.
 func TestTheWebStreamingPageNamesNoEngine(t *testing.T) {
 	ctx := views.WithSite(context.Background(), views.Site{Cloud: true})
-	out := html.UnescapeString(renderIn(t, ctx, views.WebTorrServerPage(testUser, twoServers)))
+	out := html.UnescapeString(renderIn(t, ctx, views.WebTorrentServerPage(testUser, twoServers)))
 	if !strings.Contains(out, "<title>Streaming") {
 		t.Errorf("the page is not titled Streaming: %s", regexp.MustCompile(`<title>[^<]*</title>`).FindString(out))
 	}
@@ -179,8 +179,8 @@ func TestTheWebStreamingPageNamesNoEngine(t *testing.T) {
 // The navbar calls the page Streaming and its status is a torrent server's.
 func TestTheNavbarNamesNoEngine(t *testing.T) {
 	for name, ctx := range map[string]context.Context{
-		"web app": views.WithSite(context.Background(), views.Site{Cloud: true, TorrServerCheck: templ.Attributes{}}),
-		"app":     views.WithSite(context.Background(), views.Site{TorrServerCheck: templ.Attributes{}}),
+		"web app": views.WithSite(context.Background(), views.Site{Cloud: true, TorrentServerCheck: templ.Attributes{}}),
+		"app":     views.WithSite(context.Background(), views.Site{TorrentServerCheck: templ.Attributes{}}),
 	} {
 		out := html.UnescapeString(renderIn(t, ctx, views.Navbar(testUser)))
 		for _, want := range []string{"Streaming", "Torrent server is online", "Torrent server does not answer"} {

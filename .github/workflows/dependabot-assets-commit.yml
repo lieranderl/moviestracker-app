@@ -85,7 +85,7 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           # Take only known, tracked generated paths; never execute artifact content.
-          generated='^(static/(app\.css|player\.js|theme\.js|torrserver\.js)|internal/views/(icons_gen|[^/]+_templ)\.go)$'
+          generated='^(static/(app\.css|player\.js|theme\.js|torrent-server\.js)|internal/views/(icons_gen|[^/]+_templ)\.go)$'
           tree="$RUNNER_TEMP/tree.json"
           additions="$RUNNER_TEMP/additions.jsonl"
           request="$RUNNER_TEMP/request.json"

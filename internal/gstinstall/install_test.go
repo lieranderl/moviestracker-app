@@ -94,7 +94,7 @@ func TestInstallingGStreamerShowsProgressThenUsesIt(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if usedDir != filepath.Join(root, "1.28.7") {
-		t.Errorf("TorrServer pointed at %q, want the new folder", usedDir)
+		t.Errorf("the engine pointed at %q, want the new folder", usedDir)
 	}
 }
 
@@ -142,7 +142,7 @@ func TestAnEarlierInstallIsFoundAndAnOlderOneNeedsAnUpdate(t *testing.T) {
 	}
 }
 
-func TestTheInstallIsReadyOnlyOnceTorrServerRunsWithGStreamer(t *testing.T) {
+func TestTheInstallIsReadyOnlyOnceTheEngineRunsWithGStreamer(t *testing.T) {
 	script, gate := fakeScript(t)
 	var ready atomic.Bool
 	inst := gstinstall.New(script, filepath.Join(t.TempDir(), "gstreamer"), nil,
@@ -152,10 +152,10 @@ func TestTheInstallIsReadyOnlyOnceTorrServerRunsWithGStreamer(t *testing.T) {
 		t.Fatal(err)
 	}
 	inst.Start()
-	waitFor(t, "TorrServer to start", func() bool { return inst.Status().Phase == gstinstall.Starting })
+	waitFor(t, "the engine to start", func() bool { return inst.Status().Phase == gstinstall.Starting })
 	time.Sleep(50 * time.Millisecond)
 	if st := inst.Status(); st.Phase != gstinstall.Starting {
-		t.Fatalf("before TorrServer uses GStreamer status = %+v, want still starting", st)
+		t.Fatalf("before the engine uses GStreamer status = %+v, want still starting", st)
 	}
 	ready.Store(true)
 	waitFor(t, "ready", func() bool { return inst.Status().Phase == gstinstall.Done })

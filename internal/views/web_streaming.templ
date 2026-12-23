@@ -10,7 +10,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/store"
 )
 
-// webTorrServerSignals are the Streaming page's signals: the address picked
+// webTorrentServerSignals are the Streaming page's signals: the address picked
 // in this browser (else the first), what it answered, and the server form
 // (closed: with no server, the explanation above it comes first). The form's
 // token is a private signal (_ts…), so no request sends it. It adds a server,
@@ -20,50 +20,50 @@ import (
 // With servers the page starts as checking the picked one, so it opens on
 // the bar and the torrents rather than on the server list (tsCheck always
 // ends in an answer or a problem).
-func webTorrServerSignals(servers []store.TorrServer) string {
+func webTorrentServerSignals(servers []store.TorrentServer) string {
 	first := ""
 	if len(servers) > 0 {
 		first = servers[0].URL
 	}
-	return fmt.Sprintf(`{ _tsToken: '', _tsEditID: '', tsEditUrl: '', _tsKept: false, _tsSaved: '', _tsSaving: false, _tsRecheck: 0, tsSelected: %s.find(url => url === localStorage.getItem('mt-ts-selected')) || %q, _readinessStatus: {}, _readinessHasStatus: false, _readinessServer: '', tsStatus: {checking: %t, ok: false, version: '', hls: false, hlsKnown: false, problem: '', status: 0}, tsAddOpen: false, _tsManageOpen: false, _tsRemoveOpen: false, _tsRemoveID: '', _tsRemoveName: '', tsName: '', tsUrl: '', tsFormError: '', tsForget: '' }`, torrServerURLs(servers), first, len(servers) > 0)
+	return fmt.Sprintf(`{ _tsToken: '', _tsEditID: '', tsEditUrl: '', _tsKept: false, _tsSaved: '', _tsSaving: false, _tsRecheck: 0, tsSelected: %s.find(url => url === localStorage.getItem('mt-ts-selected')) || %q, _readinessStatus: {}, _readinessHasStatus: false, _readinessServer: '', tsStatus: {checking: %t, ok: false, version: '', hls: false, hlsKnown: false, problem: '', status: 0}, tsAddOpen: false, _tsManageOpen: false, _tsRemoveOpen: false, _tsRemoveID: '', _tsRemoveName: '', tsName: '', tsUrl: '', tsFormError: '', tsForget: '' }`, torrentServerURLs(servers), first, len(servers) > 0)
 }
 
-// webTorrServerSave sends the form's name and address, never its token: an
-// edit's to the server it names. The browser keeps the token once the server is saved (webTorrServerKeepLogin),
+// webTorrentServerSave sends the form's name and address, never its token: an
+// edit's to the server it names. The browser keeps the token once the server is saved (webTorrentServerKeepToken),
 // from the form, which $_tsSaving locks until then. A lost connection is not
 // retried, which would hold the lock for minutes and could add a server twice.
-const webTorrServerSave = `$_tsEditID ? @put('/api/torrservers/' + $_tsEditID, {filterSignals: {include: /^ts(Name|Url|EditUrl|Selected)$/}, retryMaxCount: 0}) : @post('/api/torrservers', {filterSignals: {include: /^ts(Name|Url|EditUrl)$/}, retryMaxCount: 0})`
+const webTorrentServerSave = `$_tsEditID ? @put('/api/torrservers/' + $_tsEditID, {filterSignals: {include: /^ts(Name|Url|EditUrl|Selected)$/}, retryMaxCount: 0}) : @post('/api/torrservers', {filterSignals: {include: /^ts(Name|Url|EditUrl)$/}, retryMaxCount: 0})`
 
-// webTorrServerSaveFailed tells in the form that its save got no answer.
-func webTorrServerSaveFailed(ctx context.Context) string {
+// webTorrentServerSaveFailed tells in the form that its save got no answer.
+func webTorrentServerSaveFailed(ctx context.Context) string {
 	return "if (evt.detail.el === el && ['error', 'retries-failed'].includes(evt.detail.type)) $tsFormError = " + trJS(ctx, "The server could not be saved. Please try again.")
 }
 
-// webTorrServerKeepLogin keeps the form's token in this browser for the
+// webTorrentServerKeepToken keeps the form's token in this browser for the
 // address just saved.
-const webTorrServerKeepLogin = `if ($_tsSaved) { tsEditToken($tsEditUrl, $_tsSaved, $_tsToken); $_tsSaved = '' }`
+const webTorrentServerKeepToken = `if ($_tsSaved) { tsEditToken($tsEditUrl, $_tsSaved, $_tsToken); $_tsSaved = '' }`
 
-// webTorrServerLeaveEdit empties the form when it holds an edit, so the next
+// webTorrentServerLeaveEdit empties the form when it holds an edit, so the next
 // Add server starts afresh; what was typed to add a server stays.
-const webTorrServerLeaveEdit = `if ($tsEditUrl) { $_tsEditID = ''; $tsEditUrl = ''; $_tsKept = false; $tsName = ''; $tsUrl = ''; $_tsToken = ''; $tsFormError = '' }`
+const webTorrentServerLeaveEdit = `if ($tsEditUrl) { $_tsEditID = ''; $tsEditUrl = ''; $_tsKept = false; $tsName = ''; $tsUrl = ''; $_tsToken = ''; $tsFormError = '' }`
 
-// webTorrServerEdit opens the form on s; the token this browser keeps for it
+// webTorrentServerEdit opens the form on s; the token this browser keeps for it
 // stays out of the page.
-func webTorrServerEdit(s store.TorrServer) string {
+func webTorrentServerEdit(s store.TorrentServer) string {
 	return fmt.Sprintf(`$_tsEditID = %[1]s; $tsEditUrl = %[2]s; $tsUrl = %[2]s; $tsName = %[3]s; $_tsKept = tsKept(%[2]s); $_tsToken = ''; $tsFormError = ''; $tsAddOpen = true`, jsString(s.ID), jsString(s.URL), jsString(s.Name))
 }
 
-// webTorrServerEffects keep the pick in this browser and tell the navbar's
+// webTorrentServerEffects keep the pick in this browser and tell the navbar's
 // status ($_tsNavUrl), and forget the token
 // of a server that was removed ($tsForget).
-const webTorrServerEffects = `localStorage.setItem('mt-ts-selected', $tsSelected); $_tsNavUrl = $tsSelected; if ($tsForget) { tsSaveToken($tsForget, ''); $tsForget = '' }`
+const webTorrentServerEffects = `localStorage.setItem('mt-ts-selected', $tsSelected); $_tsNavUrl = $tsSelected; if ($tsForget) { tsSaveToken($tsForget, ''); $tsForget = '' }`
 
-// WebTorrServerPage is the web app's Streaming page: the user's
+// WebTorrentServerPage is the web app's Streaming page: the user's
 // torrent servers, reached from their browser.
-templ WebTorrServerPage(user *auth.User, servers []store.TorrServer) {
-	@layoutWithScripts(tr(ctx, "Streaming"), "/static/torrserver.js", "/static/player.js") {
+templ WebTorrentServerPage(user *auth.User, servers []store.TorrentServer) {
+	@layoutWithScripts(tr(ctx, "Streaming"), "/static/torrent-server.js", "/static/player.js") {
 		@Navbar(user)
-		<main class="grow pb-20" data-signals={ webTorrServerSignals(supportedServers(servers)) } data-effect={ webTorrServerKeepLogin + "; " + webTorrServerEffects }>
+		<main class="grow pb-20" data-signals={ webTorrentServerSignals(supportedServers(servers)) } data-effect={ webTorrentServerKeepToken + "; " + webTorrentServerEffects }>
 			<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-6">
 				<header class="flex flex-wrap items-end justify-between gap-4">
 					<div class="space-y-1">
@@ -78,19 +78,19 @@ templ WebTorrServerPage(user *auth.User, servers []store.TorrServer) {
 							@Icon("plus", "size-4")
 							{ tr(ctx, "Add Torrents") }
 						</button>
-						<button type="button" class="btn btn-outline btn-sm gap-2" data-attr:disabled="$_tsSaving" data-on:click={ "const adding = $tsAddOpen && !$tsEditUrl; " + webTorrServerLeaveEdit + "; $tsAddOpen = !adding" }>
+						<button type="button" class="btn btn-outline btn-sm gap-2" data-attr:disabled="$_tsSaving" data-on:click={ "const adding = $tsAddOpen && !$tsEditUrl; " + webTorrentServerLeaveEdit + "; $tsAddOpen = !adding" }>
 							@Icon("plus", "size-4")
 							{ tr(ctx, "Add server") }
 						</button>
 					</div>
 				</header>
-				@WebTorrServerBar(servers)
+				@WebTorrentServerBar(servers)
 				<div id="ts-manage" class="space-y-6" data-attr:inert="$_tsSaving" data-show="!($tsStatus.ok || $tsStatus.checking) || $_tsManageOpen || $tsAddOpen">
-					@WebTorrServers(servers)
-					@webTorrServerForm()
-					@webTorrServerStatus()
+					@WebTorrentServers(servers)
+					@webTorrentServerForm()
+					@webTorrentServerStatus()
 				</div>
-				@webTorrServerRemoveModal()
+				@webTorrentServerRemoveModal()
 				<div data-signals={ webPlayerSignals() }>
 					@webTorrentsBox()
 					@webPlayer()
@@ -101,10 +101,10 @@ templ WebTorrServerPage(user *auth.User, servers []store.TorrServer) {
 	}
 }
 
-// WebTorrServerBar is one line for the picked server while it is checked
+// WebTorrentServerBar is one line for the picked server while it is checked
 // or connected: its name, its connection, and the servers and
 // connection details folded behind it (#ts-manage), so the torrents come first.
-templ WebTorrServerBar(servers []store.TorrServer) {
+templ WebTorrentServerBar(servers []store.TorrentServer) {
 	{{
 		urls := make([]string, 0, len(servers))
 		servers = supportedServers(servers)
@@ -141,10 +141,10 @@ templ WebTorrServerBar(servers []store.TorrServer) {
 	</div>
 }
 
-// webTorrServerRemoveModal asks before removing a server: the address
+// webTorrentServerRemoveModal asks before removing a server: the address
 // and the token this browser keeps for it would have to be typed again.
-templ webTorrServerRemoveModal() {
-	@removeConfirmModal("ts-remove-modal", "_tsRemoveOpen", tr(ctx, "Remove server?"), "_tsRemoveName", tr(ctx, "will be removed from your servers, and this browser forgets its token. Its torrents stay on the server."), "@delete('/api/torrservers/' + $_tsRemoveID, {filterSignals: {include: /^tsSelected$/}}); $_tsRemoveOpen = false; if ($_tsEditID === $_tsRemoveID) { $tsAddOpen = false; "+webTorrServerLeaveEdit+" }")
+templ webTorrentServerRemoveModal() {
+	@removeConfirmModal("ts-remove-modal", "_tsRemoveOpen", tr(ctx, "Remove server?"), "_tsRemoveName", tr(ctx, "will be removed from your servers, and this browser forgets its token. Its torrents stay on the server."), "@delete('/api/torrservers/' + $_tsRemoveID, {filterSignals: {include: /^tsSelected$/}}); $_tsRemoveOpen = false; if ($_tsEditID === $_tsRemoveID) { $tsAddOpen = false; "+webTorrentServerLeaveEdit+" }")
 }
 
 // tsConnectionBadges show a connected server: its version, and whether it
@@ -160,10 +160,10 @@ templ tsConnectionBadges(hlsClass string) {
 	</span>
 }
 
-// webTorrServerForm adds a server, or edits one ($_tsEditID). It scrolls into view as it opens: its buttons sit above it,
+// webTorrentServerForm adds a server, or edits one ($_tsEditID). It scrolls into view as it opens: its buttons sit above it,
 // or far above it under the explanation.
-templ webTorrServerForm() {
-	<form class="card bg-base-200/60 border border-base-content/10" data-show="$tsAddOpen" data-effect="$tsAddOpen && ($_tsEditID, el.scrollIntoView({behavior: 'smooth', block: 'center'}))" data-indicator:_ts-saving data-on:submit={ webTorrServerSave } data-on:datastar-fetch={ webTorrServerSaveFailed(ctx) }>
+templ webTorrentServerForm() {
+	<form class="card bg-base-200/60 border border-base-content/10" data-show="$tsAddOpen" data-effect="$tsAddOpen && ($_tsEditID, el.scrollIntoView({behavior: 'smooth', block: 'center'}))" data-indicator:_ts-saving data-on:submit={ webTorrentServerSave } data-on:datastar-fetch={ webTorrentServerSaveFailed(ctx) }>
 		<div class="card-body gap-4">
 			<h2 class="card-title text-base" data-text={ "$_tsEditID ? " + trJS(ctx, "Edit server") + " : " + trJS(ctx, "Add server") }>{ tr(ctx, "Add server") }</h2>
 			<div class="grid sm:grid-cols-2 gap-3">
@@ -190,7 +190,7 @@ templ webTorrServerForm() {
 				<span data-text="$tsFormError"></span>
 			</div>
 			<div class="card-actions justify-end">
-				<button type="button" class="btn btn-ghost btn-sm" data-on:click={ "$tsAddOpen = false; " + webTorrServerLeaveEdit }>{ tr(ctx, "Cancel") }</button>
+				<button type="button" class="btn btn-ghost btn-sm" data-on:click={ "$tsAddOpen = false; " + webTorrentServerLeaveEdit }>{ tr(ctx, "Cancel") }</button>
 				<button type="submit" class="btn btn-primary btn-sm">
 					<span class="loading loading-spinner loading-xs hidden" data-class:hidden="!$_tsSaving"></span>
 					{ tr(ctx, "Save") }
@@ -200,9 +200,9 @@ templ webTorrServerForm() {
 	</form>
 }
 
-// WebTorrServers is the user's servers, one picked in this browser; those
+// WebTorrentServers is the user's servers, one picked in this browser; those
 // saved as TorrServers can only be removed.
-templ WebTorrServers(servers []store.TorrServer) {
+templ WebTorrentServers(servers []store.TorrentServer) {
 	<section id="ts-servers" class="space-y-2" aria-label={ tr(ctx, "Your servers") }>
 		if supported := supportedServers(servers); len(supported) == 0 {
 			@webStreamingIntro()
@@ -220,10 +220,10 @@ templ WebTorrServers(servers []store.TorrServer) {
 					<p class="font-semibold truncate">{ s.Name }</p>
 					<p class="text-xs font-mono text-base-content/70 truncate">{ s.URL }</p>
 				</div>
-				<button type="button" class="btn btn-ghost btn-sm btn-square" aria-label={ trf(ctx, "Edit %s", s.Name) } data-on:click={ webTorrServerEdit(s) }>
+				<button type="button" class="btn btn-ghost btn-sm btn-square" aria-label={ trf(ctx, "Edit %s", s.Name) } data-on:click={ webTorrentServerEdit(s) }>
 					@Icon("pencil", "size-4")
 				</button>
-				@webTorrServerRemove(s)
+				@webTorrentServerRemove(s)
 			</div>
 		}
 		if old := unsupportedServers(servers); len(old) > 0 {
@@ -240,7 +240,7 @@ templ WebTorrServers(servers []store.TorrServer) {
 						</p>
 						<p class="text-xs font-mono text-base-content/70 truncate">{ s.URL }</p>
 					</div>
-					@webTorrServerRemove(s)
+					@webTorrentServerRemove(s)
 				</div>
 			}
 		}
@@ -248,11 +248,11 @@ templ WebTorrServers(servers []store.TorrServer) {
 }
 
 // unsupportedServers are the servers saved as TorrServers.
-func unsupportedServers(servers []store.TorrServer) []store.TorrServer {
-	return slices.DeleteFunc(slices.Clone(servers), store.TorrServer.Supported)
+func unsupportedServers(servers []store.TorrentServer) []store.TorrentServer {
+	return slices.DeleteFunc(slices.Clone(servers), store.TorrentServer.Supported)
 }
 
-templ webTorrServerRemove(s store.TorrServer) {
+templ webTorrentServerRemove(s store.TorrentServer) {
 	<button
 		type="button"
 		class="btn btn-ghost btn-sm btn-square text-error"
@@ -263,9 +263,9 @@ templ webTorrServerRemove(s store.TorrServer) {
 	</button>
 }
 
-// webTorrServerStatus checks the picked server from this browser
+// webTorrentServerStatus checks the picked server from this browser
 // (tsCheck) and explains what it answered.
-templ webTorrServerStatus() {
+templ webTorrentServerStatus() {
 	<section
 		id="ts-status"
  data-ref:_connection-check

@@ -15,8 +15,8 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/web"
 )
 
-// torrServers is a signed-in session in an app keeping users' data in users.
-func torrServers(t *testing.T) (h http.Handler, session *httptest.ResponseRecorder, users *store.Memory) {
+// torrentServers is a signed-in session in an app keeping users' data in users.
+func torrentServers(t *testing.T) (h http.Handler, session *httptest.ResponseRecorder, users *store.Memory) {
 	t.Helper()
 	g := newGoogle(t)
 	cfg := g.config()
@@ -44,8 +44,8 @@ func sendSignals(t *testing.T, h http.Handler, method, path, signals string, ses
 }
 
 func TestTheStreamingPageListsTheUsersServers(t *testing.T) {
-	h, session, users := torrServers(t)
-	if _, err := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe}); err != nil {
+	h, session, users := torrentServers(t)
+	if _, err := users.SaveTorrentServer(context.Background(), "1098765", store.TorrentServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe}); err != nil {
 		t.Fatal(err)
 	}
 	page := getWith(t, h, "/torrents", session)
@@ -53,7 +53,7 @@ func TestTheStreamingPageListsTheUsersServers(t *testing.T) {
 	if page.Code != http.StatusOK || !strings.Contains(body, "http://localhost:7373") || !strings.Contains(body, "Home") {
 		t.Fatalf("GET /torrents = %d, want Ann's Home server listed", page.Code)
 	}
-	if !strings.Contains(body, `src="/static/torrserver.js?v=`) {
+	if !strings.Contains(body, `src="/static/torrent-server.js?v=`) {
 		t.Error("the Streaming page does not load the browser's client")
 	}
 	if !strings.Contains(getWith(t, h, "/", session).Body.String(), `href="/torrents"`) {
@@ -62,7 +62,7 @@ func TestTheStreamingPageListsTheUsersServers(t *testing.T) {
 }
 
 func TestAUserCanAddALinkOrTorrentFileFromTheBrowser(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	page := getWith(t, h, "/torrents", session)
 	if page.Code != http.StatusOK {
 		t.Fatalf("GET /torrents = %d, want 200", page.Code)
@@ -80,42 +80,42 @@ func TestAUserCanAddALinkOrTorrentFileFromTheBrowser(t *testing.T) {
 }
 
 func TestAUserAddsAServer(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	res := sendSignals(t, h, http.MethodPost, "/api/torrservers", `{"tsName":"NAS","tsUrl":" https://nas.example:7374/ "}`, session)
 	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "https://nas.example:7374") {
 		t.Fatalf("adding NAS = %d, want the list patched with it:\n%s", res.Code, res.Body)
 	}
-	list, _ := users.TorrServers(context.Background(), "1098765")
+	list, _ := users.TorrentServers(context.Background(), "1098765")
 	if len(list) != 1 || list[0].Name != "NAS" || list[0].URL != "https://nas.example:7374" {
 		t.Errorf("Ann's servers = %+v, want NAS at https://nas.example:7374", list)
 	}
 }
 
 func TestAServerAddressMustBeAWebAddress(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	res := sendSignals(t, h, http.MethodPost, "/api/torrservers", `{"tsName":"x","tsUrl":"nas:7373"}`, session)
 	if !strings.Contains(res.Body.String(), "tsFormError") {
 		t.Errorf("adding nas:7373 = %q, want an error for the form", res.Body.String())
 	}
-	if list, _ := users.TorrServers(context.Background(), "1098765"); len(list) != 0 {
+	if list, _ := users.TorrentServers(context.Background(), "1098765"); len(list) != 0 {
 		t.Errorf("servers = %+v, want none", list)
 	}
 }
 
 func TestAUserRemovesAServer(t *testing.T) {
-	h, session, users := torrServers(t)
-	home, _ := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
+	h, session, users := torrentServers(t)
+	home, _ := users.SaveTorrentServer(context.Background(), "1098765", store.TorrentServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
 	res := sendSignals(t, h, http.MethodDelete, "/api/torrservers/"+home.ID, `{}`, session)
 	if res.Code != http.StatusOK || strings.Contains(res.Body.String(), `value="http://localhost:7373"`) {
 		t.Errorf("removing Home = %d, want the list patched without it", res.Code)
 	}
-	if list, _ := users.TorrServers(context.Background(), "1098765"); len(list) != 0 {
+	if list, _ := users.TorrentServers(context.Background(), "1098765"); len(list) != 0 {
 		t.Errorf("servers after removing = %+v, want none", list)
 	}
 }
 
 func TestServersNeedASignedInUser(t *testing.T) {
-	h, _, _ := torrServers(t)
+	h, _, _ := torrentServers(t)
 	if res := get(t, h, "/torrents"); res.Code != http.StatusSeeOther {
 		t.Errorf("GET /torrents signed out = %d, want 303", res.Code)
 	}
@@ -128,10 +128,10 @@ func TestServersNeedASignedInUser(t *testing.T) {
 }
 
 func TestRemovingThePickedServerPicksAnotherAndForgetsItsToken(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	ctx := context.Background()
-	home, _ := users.SaveTorrServer(ctx, "1098765", store.TorrServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
-	if _, err := users.SaveTorrServer(ctx, "1098765", store.TorrServer{Name: "NAS", URL: "https://nas.example:7374", Engine: store.EngineSeedpipe}); err != nil {
+	home, _ := users.SaveTorrentServer(ctx, "1098765", store.TorrentServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
+	if _, err := users.SaveTorrentServer(ctx, "1098765", store.TorrentServer{Name: "NAS", URL: "https://nas.example:7374", Engine: store.EngineSeedpipe}); err != nil {
 		t.Fatal(err)
 	}
 	res := sendSignals(t, h, http.MethodDelete, "/api/torrservers/"+home.ID, `{"tsSelected":"http://localhost:7373"}`, session).Body.String()
@@ -144,9 +144,9 @@ func TestRemovingThePickedServerPicksAnotherAndForgetsItsToken(t *testing.T) {
 }
 
 func TestRemovingAServerThatIsNotPickedKeepsThePick(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	ctx := context.Background()
-	home, _ := users.SaveTorrServer(ctx, "1098765", store.TorrServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
+	home, _ := users.SaveTorrentServer(ctx, "1098765", store.TorrentServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
 	res := sendSignals(t, h, http.MethodDelete, "/api/torrservers/"+home.ID, `{"tsSelected":"https://other.example"}`, session).Body.String()
 	if strings.Contains(res, `"tsSelected"`) {
 		t.Errorf("removing Home changed the pick, which was another server:\n%s", res)
@@ -154,7 +154,7 @@ func TestRemovingAServerThatIsNotPickedKeepsThePick(t *testing.T) {
 }
 
 func TestBrowserBatchesReportPartialProgressWithTheAppAlert(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	res := postPlayer(t, h, "/api/ts/add-result", `{"added":2,"refused":["invalid.txt"],"failed":["failed.torrent"]}`, session)
 	for _, want := range []string{`id="torr-alert-container"`, `id="torr-add-result"`, "Added to seedpipe: 2 torrents.", "invalid.txt", "seedpipe could not add: failed.torrent."} {
 		if !strings.Contains(res.Body.String(), want) {
@@ -164,8 +164,8 @@ func TestBrowserBatchesReportPartialProgressWithTheAppAlert(t *testing.T) {
 }
 
 // The torrents page moved from /torrserver; old links keep their query.
-func TestTheOldTorrServerAddressLeadsToTheTorrentsPage(t *testing.T) {
-	h, _, _ := torrServers(t)
+func TestTheOldTorrentServerAddressLeadsToTheTorrentsPage(t *testing.T) {
+	h, _, _ := torrentServers(t)
 	res := get(t, h, "/torrserver?play=aaaa&file=2")
 	if res.Code != http.StatusMovedPermanently || res.Header().Get("Location") != "/torrents?play=aaaa&file=2" {
 		t.Errorf("GET /torrserver = %d to %q, want 301 to /torrents with the query", res.Code, res.Header().Get("Location"))
@@ -183,11 +183,11 @@ func editServer(t *testing.T, h http.Handler, id, signals string, session *httpt
 }
 
 func TestAUserRenamesAServerAndChangesItsAddress(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	ctx := context.Background()
-	pipe, _ := users.SaveTorrServer(ctx, "1098765", store.TorrServer{Name: "Pipe", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
+	pipe, _ := users.SaveTorrentServer(ctx, "1098765", store.TorrentServer{Name: "Pipe", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
 	res := editServer(t, h, pipe.ID, `{"tsName":"NAS","tsUrl":" https://nas.example:7373/ ","tsEditUrl":"http://localhost:7373","tsSelected":"http://localhost:7373"}`, session)
-	list, _ := users.TorrServers(ctx, "1098765")
+	list, _ := users.TorrentServers(ctx, "1098765")
 	if len(list) != 1 || list[0].ID != pipe.ID || list[0].Name != "NAS" || list[0].URL != "https://nas.example:7373" || list[0].Engine != store.EngineSeedpipe {
 		t.Fatalf("servers = %+v, want the same seedpipe as NAS at https://nas.example:7373", list)
 	}
@@ -209,8 +209,8 @@ func TestAUserRenamesAServerAndChangesItsAddress(t *testing.T) {
 // Only the browser knows the token, so an edit that keeps the address must
 // not forget it, and checks the server again with it.
 func TestEditingThePickedServersTokenChecksItAgain(t *testing.T) {
-	h, session, users := torrServers(t)
-	home, _ := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
+	h, session, users := torrentServers(t)
+	home, _ := users.SaveTorrentServer(context.Background(), "1098765", store.TorrentServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
 	res := editServer(t, h, home.ID, `{"tsName":"Home","tsUrl":"http://localhost:7373","tsEditUrl":"http://localhost:7373","tsSelected":"http://localhost:7373"}`, session)
 	if strings.Contains(res, "tsForget") {
 		t.Errorf("an edit that keeps the address forgets the token:\n%s", res)
@@ -221,8 +221,8 @@ func TestEditingThePickedServersTokenChecksItAgain(t *testing.T) {
 }
 
 func TestEditingAServerThatIsNotPickedKeepsThePick(t *testing.T) {
-	h, session, users := torrServers(t)
-	home, _ := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
+	h, session, users := torrentServers(t)
+	home, _ := users.SaveTorrentServer(context.Background(), "1098765", store.TorrentServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
 	res := editServer(t, h, home.ID, `{"tsName":"Home","tsUrl":"http://localhost:9090","tsEditUrl":"http://localhost:7373","tsSelected":"https://other.example"}`, session)
 	if strings.Contains(res, `"tsSelected"`) || strings.Contains(res, "_tsRecheck") {
 		t.Errorf("editing Home touches the pick, which is another server:\n%s", res)
@@ -231,10 +231,10 @@ func TestEditingAServerThatIsNotPickedKeepsThePick(t *testing.T) {
 
 // Tokens are kept by address: one another server still uses stays.
 func TestMovingAServerKeepsATokenAnotherServerUses(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	ctx := context.Background()
-	home, _ := users.SaveTorrServer(ctx, "1098765", store.TorrServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
-	if _, err := users.SaveTorrServer(ctx, "1098765", store.TorrServer{Name: "Same", URL: "http://localhost:7373", Engine: store.EngineSeedpipe}); err != nil {
+	home, _ := users.SaveTorrentServer(ctx, "1098765", store.TorrentServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
+	if _, err := users.SaveTorrentServer(ctx, "1098765", store.TorrentServer{Name: "Same", URL: "http://localhost:7373", Engine: store.EngineSeedpipe}); err != nil {
 		t.Fatal(err)
 	}
 	res := editServer(t, h, home.ID, `{"tsName":"Home","tsUrl":"http://localhost:9090","tsEditUrl":"http://localhost:7373"}`, session)
@@ -244,13 +244,13 @@ func TestMovingAServerKeepsATokenAnotherServerUses(t *testing.T) {
 }
 
 func TestAnEditNeedsAWebAddress(t *testing.T) {
-	h, session, users := torrServers(t)
-	home, _ := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
+	h, session, users := torrentServers(t)
+	home, _ := users.SaveTorrentServer(context.Background(), "1098765", store.TorrentServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
 	res := editServer(t, h, home.ID, `{"tsName":"x","tsUrl":"nas:7373"}`, session)
 	if !strings.Contains(res, `"tsFormError":"Enter the server's web address`) {
 		t.Errorf("a bad address is not explained:\n%s", res)
 	}
-	if list, _ := users.TorrServers(context.Background(), "1098765"); len(list) != 1 || list[0] != home {
+	if list, _ := users.TorrentServers(context.Background(), "1098765"); len(list) != 1 || list[0] != home {
 		t.Errorf("servers = %+v, want Home unchanged", list)
 	}
 }
@@ -258,8 +258,8 @@ func TestAnEditNeedsAWebAddress(t *testing.T) {
 // failingStore is a store whose servers cannot be saved.
 type failingStore struct{ *store.Memory }
 
-func (failingStore) SaveTorrServer(context.Context, string, store.TorrServer) (store.TorrServer, error) {
-	return store.TorrServer{}, errors.New("firestore unavailable")
+func (failingStore) SaveTorrentServer(context.Context, string, store.TorrentServer) (store.TorrentServer, error) {
+	return store.TorrentServer{}, errors.New("firestore unavailable")
 }
 
 // The browser keeps a token only for a server that was saved, so a failed
@@ -270,7 +270,7 @@ func TestAFailedEditLeavesTheBrowsersTokensAlone(t *testing.T) {
 	cfg.Store = failingStore{users}
 	h := web.New(cfg)
 	session := signIn(t, h)
-	home, _ := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
+	home, _ := users.SaveTorrentServer(context.Background(), "1098765", store.TorrentServer{Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe})
 	res := editServer(t, h, home.ID, `{"tsName":"Home","tsUrl":"http://localhost:9090","tsEditUrl":"http://localhost:7373","tsSelected":"http://localhost:7373"}`, session)
 	if !strings.Contains(res, "The server could not be saved. Please try again.") {
 		t.Errorf("the failure is not explained:\n%s", res)
@@ -285,8 +285,8 @@ func TestAFailedEditLeavesTheBrowsersTokensAlone(t *testing.T) {
 // Another device moved the server meanwhile: this browser's token and pick
 // are still at the address its page shows, and follow the edit from there.
 func TestAnEditFromAStalePageMovesThisBrowsersTokenAndPick(t *testing.T) {
-	h, session, users := torrServers(t)
-	home, _ := users.SaveTorrServer(context.Background(), "1098765", store.TorrServer{Name: "Home", URL: "http://moved.example", Engine: store.EngineSeedpipe})
+	h, session, users := torrentServers(t)
+	home, _ := users.SaveTorrentServer(context.Background(), "1098765", store.TorrentServer{Name: "Home", URL: "http://moved.example", Engine: store.EngineSeedpipe})
 	res := editServer(t, h, home.ID, `{"tsName":"Home","tsUrl":"http://new.example","tsEditUrl":"http://stale.example","tsSelected":"http://stale.example"}`, session)
 	for _, want := range []string{`"tsForget":"http://stale.example"`, `"tsSelected":"http://new.example"`, "_tsRecheck"} {
 		if !strings.Contains(res, want) {
@@ -298,18 +298,18 @@ func TestAnEditFromAStalePageMovesThisBrowsersTokenAndPick(t *testing.T) {
 // A server removed in another tab is not brought back by saving its edit:
 // the form says so and turns into Add server.
 func TestEditingARemovedServerDoesNotBringItBack(t *testing.T) {
-	h, session, users := torrServers(t)
+	h, session, users := torrentServers(t)
 	res := editServer(t, h, "gone", `{"tsName":"Home","tsUrl":"http://localhost:7373"}`, session)
 	if !strings.Contains(res, "no longer in your list") || !strings.Contains(res, `"_tsEditID":""`) || strings.Contains(res, "_tsKept") || strings.Contains(res, "tsEditUrl") {
 		t.Errorf("the edit does not say the server is gone, or drops the token kept for it:\n%s", res)
 	}
-	if list, _ := users.TorrServers(context.Background(), "1098765"); len(list) != 0 {
+	if list, _ := users.TorrentServers(context.Background(), "1098765"); len(list) != 0 {
 		t.Errorf("servers = %+v, want none", list)
 	}
 }
 
 func TestEditingAServerNeedsASignedInUser(t *testing.T) {
-	h, _, _ := torrServers(t)
+	h, _, _ := torrentServers(t)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/torrservers/a", strings.NewReader(`{"tsUrl":"http://x"}`)))
 	if rec.Code != http.StatusUnauthorized {

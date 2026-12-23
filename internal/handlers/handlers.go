@@ -253,8 +253,8 @@ func tryAcquire(slots chan struct{}) bool {
 // so the navbar asks it whether the engine answers, once a page (timers
 // never ask the server).
 var appSite = views.Site{
-	TorrServerCheck: templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrents/state')"}},
-	RecentTorrents:  templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrents/recent')"}},
+	TorrentServerCheck: templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrents/state')"}},
+	RecentTorrents:     templ.OrderedAttributes{{Key: "data-init", Value: "@get('/api/torrents/recent')"}},
 }
 
 // SignedIn marks the pages of visitors user signs in (views.WithSignedIn).
@@ -298,7 +298,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /settings/updates", s.handleUpdatesPage)
 	s.mux.HandleFunc("GET /settings/{section}", s.handleSettingsPage)
 	s.mux.HandleFunc("GET /dashboard", s.handleDashboardPage)
-	s.mux.HandleFunc("GET /torrents", s.handleTorrServerPage)
+	s.mux.HandleFunc("GET /torrents", s.handleTorrentServerPage)
 	s.mux.HandleFunc("GET /torrserver", MovedTo("/torrents"))
 
 	// API Endpoints
@@ -331,23 +331,23 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/dashboard", s.handleDashboardStream)
 	s.mux.HandleFunc("POST /api/torrents/add", s.handleTorrentAdd)
 
-	// TorrServer API Endpoints
-	s.mux.HandleFunc("GET /api/torrents/torrents", s.handleTorrServerTorrents)
+	// Torrent API endpoints
+	s.mux.HandleFunc("GET /api/torrents/torrents", s.handleTorrentServerTorrents)
 	s.mux.HandleFunc("GET /api/torrents/readiness", s.handlePlaybackReadiness)
-	s.mux.HandleFunc("POST /api/torrents/import", s.handleTorrServerAdd)
-	s.mux.HandleFunc("POST /api/torrents/action", s.handleTorrServerAction)
-	s.mux.HandleFunc("GET /api/torrents/files", s.handleTorrServerFiles)
-	s.mux.HandleFunc("POST /api/torrents/files", s.handleTorrServerFiles)
-	s.mux.HandleFunc("GET /api/torrents/tracks", s.handleTorrServerTracks)
+	s.mux.HandleFunc("POST /api/torrents/import", s.handleTorrentServerAdd)
+	s.mux.HandleFunc("POST /api/torrents/action", s.handleTorrentServerAction)
+	s.mux.HandleFunc("GET /api/torrents/files", s.handleTorrentServerFiles)
+	s.mux.HandleFunc("POST /api/torrents/files", s.handleTorrentServerFiles)
+	s.mux.HandleFunc("GET /api/torrents/tracks", s.handleTorrentServerTracks)
 	s.mux.HandleFunc("POST /api/torrents/hls", s.handleStartHLS)
 	s.mux.HandleFunc("GET /api/torrents/hls/{id}", s.handleHLSStatus)
 	s.mux.HandleFunc("DELETE /api/torrents/hls/{id}", s.handleCloseHLS)
 	s.mux.HandleFunc("POST /api/torrents/hls/{id}/rate", s.handleHLSRate)
-	s.mux.HandleFunc("GET /api/torrents/playlist", s.handleTorrServerPlaylist)
-	s.mux.HandleFunc("GET /api/torrents/queue", s.handleTorrServerQueue)
-	s.mux.HandleFunc("GET /api/torrents/player-stats", s.handleTorrServerPlayerStats)
-	s.mux.HandleFunc("GET /api/torrents/status", s.handleTorrServerStatus)
-	s.mux.HandleFunc("GET /api/torrents/state", s.handleTorrServerState)
+	s.mux.HandleFunc("GET /api/torrents/playlist", s.handleTorrentServerPlaylist)
+	s.mux.HandleFunc("GET /api/torrents/queue", s.handleTorrentServerQueue)
+	s.mux.HandleFunc("GET /api/torrents/player-stats", s.handleTorrentServerPlayerStats)
+	s.mux.HandleFunc("GET /api/torrents/status", s.handleTorrentServerStatus)
+	s.mux.HandleFunc("GET /api/torrents/state", s.handleTorrentServerState)
 	s.mux.HandleFunc("GET /api/torrents/recent", s.handleRecentTorrents)
 	s.mux.HandleFunc("GET /api/torrents/torrent-stats", s.handleTorrentStats)
 	s.progress.Register(s.mux)
@@ -366,7 +366,7 @@ func (s *Server) routes() {
 	s.ExcludeFromPicks(library.MarkedFor(s.username))
 	s.PickFromWatchlist(s.titleStates.store, s.username)
 	s.releaseFilterPrefs.Register(s.mux)
-	s.mux.HandleFunc("GET /api/torrents/stream/", s.handleTorrServerStreamProxy)
+	s.mux.HandleFunc("GET /api/torrents/stream/", s.handleTorrentServerStreamProxy)
 
 	// Signed links for external players (VLC, TVs, playlists): no session.
 	s.mux.HandleFunc("GET /s/{rest...}", s.handleShareLink)

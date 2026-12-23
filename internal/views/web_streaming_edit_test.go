@@ -13,8 +13,8 @@ import (
 // Each server's pencil opens the add form on it: its name and
 // address, never the token this browser keeps.
 func TestAServersPencilOpensTheFormOnIt(t *testing.T) {
-	servers := []store.TorrServer{{ID: "a", Name: "Ann's", URL: "http://localhost:7373", Engine: store.EngineSeedpipe}}
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, servers)))
+	servers := []store.TorrentServer{{ID: "a", Name: "Ann's", URL: "http://localhost:7373", Engine: store.EngineSeedpipe}}
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, servers)))
 	pencil := regexp.MustCompile(`<button[^>]*aria-label="Edit Ann's"[^>]*>`).FindString(out)
 	for _, want := range []string{
 		"$_tsEditID = 'a'", "$tsEditUrl = 'http://localhost:7373'", "$tsUrl = 'http://localhost:7373'", `$tsName = 'Ann\'s'`,
@@ -29,7 +29,7 @@ func TestAServersPencilOpensTheFormOnIt(t *testing.T) {
 // One form adds and edits: an edit is sent to its server, without its
 // token.
 func TestTheServerFormAlsoEdits(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
 	form := regexp.MustCompile(`(?s)<form[^>]*data-show="\$tsAddOpen".*?</form>`).FindString(out)
 	for _, want := range []string{
 		"$_tsEditID ? @put('/api/torrservers/' + $_tsEditID, {filterSignals: {include: /^ts(Name|Url|EditUrl|Selected)$/}, retryMaxCount: 0})",
@@ -52,7 +52,7 @@ func TestTheServerFormAlsoEdits(t *testing.T) {
 // until then nothing can change the form: not Cancel, another pencil or
 // Add server. A lost connection is told, not retried behind the lock.
 func TestASaveLocksTheServersUntilItIsAnswered(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
 	if manage := tagOf(t, out, "ts-manage"); !strings.Contains(manage, `data-attr:inert="$_tsSaving"`) {
 		t.Errorf("the servers and the form can change during a save: %s", manage)
 	}
@@ -72,7 +72,7 @@ func TestASaveLocksTheServersUntilItIsAnswered(t *testing.T) {
 
 // Leaving an edit empties the form, so the next Add server starts afresh.
 func TestAddServerAfterAnEditStartsAfresh(t *testing.T) {
-	out := html.UnescapeString(render(t, views.WebTorrServerPage(testUser, twoServers)))
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
 	head := regexp.MustCompile(`(?s)<header class="flex[^"]*">.*?</header>`).FindString(out)
 	if !strings.Contains(head, "if ($tsEditUrl) { $_tsEditID = ''") {
 		t.Errorf("Add server goes on with the edit:\n%s", head)

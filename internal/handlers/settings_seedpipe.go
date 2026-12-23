@@ -25,9 +25,9 @@ const (
 	seedpipeTooOld      = "This seedpipe has no settings to change here. Update it to a newer version."
 )
 
-// seedpipeSections are seedpipe's engine settings, grouped like TorrServer's
-// and at the same addresses. Its update check is left out: Moviestracker
-// brings its own seedpipe, and the one saved is kept.
+// seedpipeSections are seedpipe's engine settings, by topic. Its own update
+// check is left out: Moviestracker updates seedpipe in Settings → Sources,
+// and what is saved for the check is kept.
 var seedpipeSections = []settingsSection{
 	{
 		ID: "engine", Title: "Torrent engine", Icon: "cpu",

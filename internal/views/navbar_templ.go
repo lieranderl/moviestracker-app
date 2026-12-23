@@ -94,14 +94,14 @@ func Navbar(user *auth.User) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		check := siteOf(ctx).TorrServerCheck
+		check := siteOf(ctx).TorrentServerCheck
 		status := user != nil && check != nil
 		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<header id=\"main-navbar\" class=\"sticky top-0 z-50 w-full backdrop-blur-md bg-base-100/80 border-b border-base-content/10\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if status {
-			templ_7745c5c3_Err = torrServerCheck(check).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = torrentServerCheck(check).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -150,15 +150,15 @@ func Navbar(user *auth.User) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				if status && l.Href == torrServerHref {
+				if status && l.Href == torrentServerHref {
 					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, " data-attr:title=\"")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var6 string
-					templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression(torrServerNavTitle(ctx)).Resolve(ctx)
+					templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression(torrentServerNavTitle(ctx)).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/navbar.templ`, Line: 51, Col: 51}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/navbar.templ`, Line: 51, Col: 54}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 					if templ_7745c5c3_Err != nil {
@@ -194,8 +194,8 @@ func Navbar(user *auth.User) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				if status && l.Href == torrServerHref {
-					templ_7745c5c3_Err = torrServerDot().Render(ctx, templ_7745c5c3_Buffer)
+				if status && l.Href == torrentServerHref {
+					templ_7745c5c3_Err = torrentServerDot().Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -359,20 +359,20 @@ func Navbar(user *auth.User) templ.Component {
 	})
 }
 
-// torrServerNavTitle says in words what the dot shows.
-func torrServerNavTitle(ctx context.Context) string {
+// torrentServerNavTitle says in words what the dot shows.
+func torrentServerNavTitle(ctx context.Context) string {
 	return fmt.Sprintf("{ online: %s, offline: %s, none: %s }[$_tsNav] || %s",
 		trJS(ctx, "Torrent server is online"), trJS(ctx, "Torrent server does not answer"),
 		trJS(ctx, "Add a torrent server"), trJS(ctx, "Checking torrent server…"))
 }
 
-// torrServerHref is the TorrServer page, whose link carries its status.
-const torrServerHref = "/torrents"
+// torrentServerHref is the Streaming page, whose link carries its status.
+const torrentServerHref = "/torrents"
 
-// torrServerCheck holds $_tsNav, which check, from the site's adapter,
-// sets: whether TorrServer answers. It shows nothing itself; the dot on
-// the TorrServer link does.
-func torrServerCheck(check templ.Attributer) templ.Component {
+// torrentServerCheck holds $_tsNav, which check, from the site's adapter,
+// sets: whether the torrent server answers. It shows nothing itself; the dot on
+// the Streaming link does.
+func torrentServerCheck(check templ.Attributer) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -419,9 +419,9 @@ func torrServerCheck(check templ.Attributer) templ.Component {
 	})
 }
 
-// torrServerDot is TorrServer's status by its link: green when it answers,
+// torrentServerDot is the torrent server's status by its link: green when it answers,
 // red when it does not, grey while checking or when none is picked yet.
-func torrServerDot() templ.Component {
+func torrentServerDot() templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -443,9 +443,9 @@ func torrServerDot() templ.Component {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var15 string
-		templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression(torrServerNavTitle(ctx)).Resolve(ctx)
+		templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression(torrentServerNavTitle(ctx)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/navbar.templ`, Line: 137, Col: 58}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/navbar.templ`, Line: 137, Col: 61}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var15)
 		if templ_7745c5c3_Err != nil {
@@ -541,15 +541,15 @@ func tabBar(status bool) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if status && l.Href == torrServerHref {
+			if status && l.Href == torrentServerHref {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, " data-attr:title=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var21 string
-				templ_7745c5c3_Var21, templ_7745c5c3_Err = templruntime.NewAttributeExpression(torrServerNavTitle(ctx)).Resolve(ctx)
+				templ_7745c5c3_Var21, templ_7745c5c3_Err = templruntime.NewAttributeExpression(torrentServerNavTitle(ctx)).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/navbar.templ`, Line: 152, Col: 46}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/navbar.templ`, Line: 152, Col: 49}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var21)
 				if templ_7745c5c3_Err != nil {
@@ -585,8 +585,8 @@ func tabBar(status bool) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if status && l.Href == torrServerHref {
-				templ_7745c5c3_Err = torrServerDot().Render(ctx, templ_7745c5c3_Buffer)
+			if status && l.Href == torrentServerHref {
+				templ_7745c5c3_Err = torrentServerDot().Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

@@ -7,7 +7,7 @@
 //
 //	users/{uid}                        preferences and profile
 //	users/{uid}/favorites/{kind}-{id}  one favourite title
-//	users/{uid}/torrservers/{id}       one of the user's TorrServers
+//	users/{uid}/torrservers/{id}       one of the user's torrent servers
 //	users/{uid}/progress/{hash}-{file} where they stopped in one file
 //	users/{uid}/titles/{kind}-{id}     a title they want to watch or watched
 //	users/{uid}/updates/{feed}-{id}    a release they were told about
@@ -65,13 +65,13 @@ type Store interface {
 	// change, so what is worked out from them can be kept until then.
 	LibraryStamp(ctx context.Context, uid string) (string, error)
 
-	// TorrServers are the user's TorrServers, in the order added.
-	TorrServers(ctx context.Context, uid string) ([]TorrServer, error)
-	// SaveTorrServer keeps t: a new one (no ID) gets an ID, one with an ID
+	// TorrentServers are the user's torrent servers, in the order added.
+	TorrentServers(ctx context.Context, uid string) ([]TorrentServer, error)
+	// SaveTorrentServer keeps t: a new one (no ID) gets an ID, one with an ID
 	// has its name and address changed. It returns t as kept.
-	SaveTorrServer(ctx context.Context, uid string, t TorrServer) (TorrServer, error)
-	// RemoveTorrServer forgets one; one not kept is no error.
-	RemoveTorrServer(ctx context.Context, uid, id string) error
+	SaveTorrentServer(ctx context.Context, uid string, t TorrentServer) (TorrentServer, error)
+	// RemoveTorrentServer forgets one; one not kept is no error.
+	RemoveTorrentServer(ctx context.Context, uid, id string) error
 
 	ProgressStore
 	TitleStateStore
@@ -337,10 +337,10 @@ type ProgressStore interface {
 const recentWindow = 200
 
 // Progress is where a user stopped in one file of a torrent. The title,
-// poster and TMDB title (if TorrServer knows it) say what it is.
+// poster and TMDB title (if the server knows it) say what it is.
 type Progress struct {
 	Hash      string // the torrent's info hash
-	Index     int    // the file's TorrServer ID
+	Index     int    // the file's number on the torrent server
 	File      string // the file's path in the torrent
 	Title     string
 	Poster    string // TMDB image path or an http(s) URL
@@ -351,10 +351,10 @@ type Progress struct {
 	UpdatedAt time.Time
 }
 
-// TorrServer is a torrent server a user streams from (the name is from when
+// TorrentServer is a torrent server a user streams from (the name is from when
 // they were all TorrServers). Only its address is kept: its token stays in
 // the user's browser.
-type TorrServer struct {
+type TorrentServer struct {
 	ID      string
 	Name    string
 	URL     string // http(s)://host[:port]
@@ -368,21 +368,21 @@ type TorrServer struct {
 const EngineSeedpipe = "seedpipe"
 
 // Supported says whether Moviestracker can stream from the server.
-func (t TorrServer) Supported() bool { return t.Engine == EngineSeedpipe }
+func (t TorrentServer) Supported() bool { return t.Engine == EngineSeedpipe }
 
-// ErrInvalidTorrServer is why a torrent server cannot be kept as given: its
+// ErrInvalidTorrentServer is why a torrent server cannot be kept as given: its
 // address is not an http(s) URL, or it or its name is too long.
-var ErrInvalidTorrServer = errors.New("invalid torrent server")
+var ErrInvalidTorrentServer = errors.New("invalid torrent server")
 
-// checkTorrServer is t with its name and address tidied, or why it cannot
-// be kept (ErrInvalidTorrServer): the address must be an http(s) URL with a
+// checkTorrentServer is t with its name and address tidied, or why it cannot
+// be kept (ErrInvalidTorrentServer): the address must be an http(s) URL with a
 // host.
-func checkTorrServer(t TorrServer) (TorrServer, error) {
+func checkTorrentServer(t TorrentServer) (TorrentServer, error) {
 	t.Name = strings.TrimSpace(t.Name)
 	t.URL = strings.TrimRight(strings.TrimSpace(t.URL), "/")
 	u, err := url.Parse(t.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
-		return t, fmt.Errorf("%w: address %q is not an http(s) URL", ErrInvalidTorrServer, t.URL)
+		return t, fmt.Errorf("%w: address %q is not an http(s) URL", ErrInvalidTorrentServer, t.URL)
 	}
 	if t.Name == "" {
 		t.Name = u.Host
@@ -390,10 +390,10 @@ func checkTorrServer(t TorrServer) (TorrServer, error) {
 	switch t.Engine {
 	case "", EngineSeedpipe:
 	default:
-		return t, fmt.Errorf("%w: unknown engine %q", ErrInvalidTorrServer, t.Engine)
+		return t, fmt.Errorf("%w: unknown engine %q", ErrInvalidTorrentServer, t.Engine)
 	}
 	if utf8.RuneCountInString(t.Name) > 80 || len(t.URL) > 300 {
-		return t, fmt.Errorf("%w: name or address too long", ErrInvalidTorrServer)
+		return t, fmt.Errorf("%w: name or address too long", ErrInvalidTorrentServer)
 	}
 	return t, nil
 }

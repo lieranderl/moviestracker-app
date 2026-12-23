@@ -31,7 +31,7 @@ func TestTitleSourcesCreditJacRedWithALink(t *testing.T) {
 // Torrents can be added by hand, so the torrent list credits no one.
 func TestTheTorrentListDoesNotCreditJacRed(t *testing.T) {
 	list := []torrents.Torrent{{Hash: "abc", Title: "The Odyssey 2026 1080p"}}
-	out := render(t, views.TorrServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, engineInfo(false), list, views.GStreamerSetup{}))
+	out := render(t, views.TorrentServer(testUser, "http://nas:8090", "http://192.168.1.20:8095", testLinks, engineInfo(false), list, views.GStreamerSetup{}))
 	if strings.Contains(out, "powered by JacRed") {
 		t.Error("the Streaming page credits JacRed for torrents it may not have found")
 	}

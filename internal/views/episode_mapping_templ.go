@@ -13,7 +13,7 @@ import "fmt"
 
 // EpisodeMappingPanel is the file menu's episode section, shared by the app
 // and the web. Its form names the file and the dialog request it answers,
-// never an account or a TorrServer address: the server takes the account
+// never an account or a torrent server address: the server takes the account
 // from the session. Its requests all come from the form, so a newer season
 // load aborts an older one.
 func EpisodeMappingPanel(v EpisodeMappingView) templ.Component {

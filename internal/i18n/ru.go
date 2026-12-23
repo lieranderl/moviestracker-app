@@ -1,7 +1,7 @@
 package i18n
 
 // ru translates the interface into Russian, by English text.
-var ru = map[string]string{
+var ru = map[string]string{ // #nosec G101 -- interface texts about tokens and passwords, not credentials
 	"Your watchlist could not be loaded. Please try again.": "Не удалось загрузить список «Хочу посмотреть». Попробуйте ещё раз.",
 	"No confirmed episodes for this file.":                  "Для этого файла эпизоды не подтверждены.",
 	"Season":                                                "Сезон",
@@ -360,7 +360,6 @@ var ru = map[string]string{
 	"Display name (optional)":                                 "Отображаемое имя (необязательно)",
 	"Password (at least 10 characters)":                       "Пароль (не менее 10 символов)",
 	"Create account and continue":                             "Создать учётную запись и продолжить",
-	"TorrServer":                                              "TorrServer",
 
 	// Titles, home and search
 	"Trending Movies & Series":                   "Фильмы и сериалы в тренде",

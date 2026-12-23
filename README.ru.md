@@ -91,9 +91,10 @@ docker compose pull && docker compose up -d
 
 Войдите через Google на [moviestracker.net](https://moviestracker.net). Избранное
 и настройки хранятся в вашей учётной записи. Своего торрент-сервера у
-веб-версии нет: браузер обращается к вашему TorrServer или seedpipe напрямую, и
-он должен быть по адресу `https://` или на том же компьютере (например,
-`http://localhost:8090` у TorrServer).
+веб-версии нет: браузер обращается к вашему seedpipe напрямую, и он должен быть
+по адресу `https://` или на том же компьютере (например,
+`http://localhost:7373`). С TorrServer веб-версия больше не работает: добавьте
+seedpipe на странице «Стриминг», затем удалите сохранённый там TorrServer.
 
 ### Проверка загрузки
 
@@ -141,7 +142,7 @@ gh attestation verify oci://ghcr.io/lieranderl/moviestracker:<version> -R lieran
 | Интерактивность | [Datastar](https://data-star.dev) v1: состояние на сервере через SSE, без клиентского фреймворка |
 | Стили | [Tailwind CSS](https://tailwindcss.com) v4, [DaisyUI](https://daisyui.com) v5 |
 | Иконки | Lucide, отрисовываются на сервере |
-| Собственный JS | Только там, где Datastar не справится: плеер на hls.js (`frontend/player.js`), обращения браузера к TorrServer и seedpipe в веб-версии (`frontend/torrserver.js`, `frontend/seedpipe.js`), тема (`frontend/theme.js`) |
+| Собственный JS | Только там, где Datastar не справится: плеер на hls.js (`frontend/player.js`), обращения браузера к seedpipe в веб-версии (`frontend/torrent-server.js`, `frontend/seedpipe.js`), тема (`frontend/theme.js`) |
 | Сборка фронтенда | Bun (CSS, JS-бандлы, генерация иконок) |
 | Воспроизведение | seedpipe (дочерний процесс) с обработчиком HLS и GStreamer |
 | Источники данных | TMDB (метаданные), JacRed (источники), сервис рейтингов IMDb |

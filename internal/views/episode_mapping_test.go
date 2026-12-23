@@ -17,7 +17,7 @@ import (
 // Both apps' file menus hold one episode section, asked for only for a
 // known series' video and bound to the file and the opening it answers.
 func TestBothFileMenusOfferEpisodeConfirmationForKnownSeriesFiles(t *testing.T) {
-	for app, page := range map[string]string{"local": torrPage(t, true), "web": html.UnescapeString(render(t, views.WebTorrServerPage(testUser, nil)))} {
+	for app, page := range map[string]string{"local": torrPage(t, true), "web": html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, nil)))} {
 		menu := regexp.MustCompile(`(?s)<dialog id="torr-file-menu".*?</dialog>`).FindString(page)
 		if !strings.Contains(menu, `data-show="$_file.video && $_file.tv > 0"`) {
 			t.Errorf("%s menu shows its episode section for every file", app)
@@ -60,7 +60,7 @@ func TestSeriesFileRowsCarryTheirSeriesAndMoviesDoNot(t *testing.T) {
 		torrent := torrents.Torrent{Hash: "hash1", Title: "Show", TMDB: tc.tmdb}
 		torrent.Files = files
 		list := []torrents.Torrent{torrent}
-		out := html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "", testLinks, engineInfo(false), list, views.GStreamerSetup{})))
+		out := html.UnescapeString(render(t, views.TorrentServer(testUser, "http://nas:8090", "", testLinks, engineInfo(false), list, views.GStreamerSetup{})))
 		more := regexp.MustCompile(`<button[^>]*data-action="more"[^>]*>`).FindString(out)
 		if !strings.Contains(more, tc.want) {
 			t.Errorf("%+v: file menu button lacks %s: %s", tc.tmdb, tc.want, more)
@@ -73,7 +73,7 @@ func TestSeriesFileRowsUseTheAppsOwnTitleMatch(t *testing.T) {
 	links := testLinks
 	links.Page = func(string) string { return "/tv/95396" }
 	list := []torrents.Torrent{{Hash: "hash1", Title: "Show (2024)", Files: []torrents.File{{Number: 1, Path: "Show/episode.mkv", Size: 1 << 30}}}}
-	out := html.UnescapeString(render(t, views.TorrServer(testUser, "http://nas:8090", "", links, engineInfo(false), list, views.GStreamerSetup{})))
+	out := html.UnescapeString(render(t, views.TorrentServer(testUser, "http://nas:8090", "", links, engineInfo(false), list, views.GStreamerSetup{})))
 	if more := regexp.MustCompile(`<button[^>]*data-action="more"[^>]*>`).FindString(out); !strings.Contains(more, `data-tv="95396"`) {
 		t.Errorf("a matched series' file lacks its series: %s", more)
 	}

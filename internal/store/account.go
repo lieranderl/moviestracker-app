@@ -8,15 +8,15 @@ import (
 
 // Account is everything kept for one user, as they can take it away.
 type Account struct {
-	Preferences    Preferences    `json:"preferences"`
-	Favorites      []Favorite     `json:"favorites"`
-	TorrServers    []TorrServer   `json:"torrServers"`
-	Progress       []Progress     `json:"progress"`
-	TitleStates    []TitleState   `json:"watchStates"`
-	Updates        []Update       `json:"releaseAlerts"`
-	ReleaseFilters ReleaseFilters `json:"releaseFilters"`
-	Lists          []CustomList   `json:"lists"`
-	Reviews        []Review       `json:"reviews"`
+	Preferences    Preferences     `json:"preferences"`
+	Favorites      []Favorite      `json:"favorites"`
+	TorrentServers []TorrentServer `json:"torrServers"`
+	Progress       []Progress      `json:"progress"`
+	TitleStates    []TitleState    `json:"watchStates"`
+	Updates        []Update        `json:"releaseAlerts"`
+	ReleaseFilters ReleaseFilters  `json:"releaseFilters"`
+	Lists          []CustomList    `json:"lists"`
+	Reviews        []Review        `json:"reviews"`
 	// Episodes are the watched episodes, by series and then season.
 	Episodes map[int]map[int][]int `json:"watchedEpisodes"`
 	Follows  []FollowedSeries      `json:"followedSeries"`

@@ -4,7 +4,7 @@ const originalFetch = globalThis.fetch;
 const originalWindow = globalThis.window;
 const originalStorage = globalThis.localStorage;
 globalThis.window = { location: { protocol: "https:" } };
-await import("./torrserver.js");
+await import("./torrent-server.js");
 const client = globalThis.window;
 const server = "https://seedpipe.example:8443";
 const hash = "08ada5a7a6183aae1e09d831df6748d566095a10";
@@ -426,12 +426,12 @@ test("TorrServer logins and picks kept by older versions are forgotten once", as
     "mt-ts-selected": "http://localhost:8090", "mt-ts-login:http://localhost:8090": "{}", "mt-engine:http://localhost:7373": "seedpipe",
     "mt-sp-token:http://localhost:7373": "s3cret", "mt-theme": "dark",
   });
-  await import("./torrserver.js?old-torrserver");
+  await import("./torrent-server.js?old-torrserver");
   expect({ ...localStorage }).toEqual({ "mt-sp-token:http://localhost:7373": "s3cret", "mt-theme": "dark", "mt-seedpipe-only": "1" });
   // A seedpipe that was picked stays picked, and so does a later pick.
   globalThis.localStorage = browser({ "mt-ts-selected": "http://localhost:7373", "mt-engine:http://localhost:7373": "seedpipe" });
-  await import("./torrserver.js?old-seedpipe");
+  await import("./torrent-server.js?old-seedpipe");
   expect(localStorage.getItem("mt-ts-selected")).toBe("http://localhost:7373");
-  await import("./torrserver.js?again");
+  await import("./torrent-server.js?again");
   expect(localStorage.getItem("mt-ts-selected")).toBe("http://localhost:7373");
 });

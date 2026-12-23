@@ -16,7 +16,7 @@ func TestSavedServersRemainSelectableWhenTheSelectorIsPatched(t *testing.T) {
 	cfg := withTMDB(t, g.config())
 	users := store.NewMemory()
 	cfg.Store = users
-	if _, err := users.SaveTorrServer(t.Context(), "1098765", store.TorrServer{Name: "TVbox", URL: "https://tvbox.example:7373", Engine: store.EngineSeedpipe}); err != nil {
+	if _, err := users.SaveTorrentServer(t.Context(), "1098765", store.TorrentServer{Name: "TVbox", URL: "https://tvbox.example:7373", Engine: store.EngineSeedpipe}); err != nil {
 		t.Fatal(err)
 	}
 	h := web.New(cfg)

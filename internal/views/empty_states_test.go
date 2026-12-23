@@ -43,7 +43,7 @@ func TestNoFavouritesYetLeadsToSomethingToKeep(t *testing.T) {
 }
 
 func TestNoServerYetOffersToAddOne(t *testing.T) {
-	out := renderIn(t, context.Background(), views.WebTorrServers(nil))
+	out := renderIn(t, context.Background(), views.WebTorrentServers(nil))
 	card := emptyState(t, out, "No server yet")
 	if !strings.Contains(card, `data-on:click="$tsAddOpen = true"`) || !strings.Contains(card, "Add server") {
 		t.Error("the empty server list does not offer to add one")
@@ -54,7 +54,7 @@ func TestNoServerYetOffersToAddOne(t *testing.T) {
 }
 
 func TestANewcomerIsShownHowToRunSeedpipe(t *testing.T) {
-	out := renderIn(t, context.Background(), views.WebTorrServers(nil))
+	out := renderIn(t, context.Background(), views.WebTorrentServers(nil))
 	for _, want := range []string{
 		"What is seedpipe?",
 		`viewBox="0 0 223 163"`,
@@ -68,7 +68,7 @@ func TestANewcomerIsShownHowToRunSeedpipe(t *testing.T) {
 	if strings.Contains(out, "TorrServer") || strings.Contains(out, "streaming-guide-engine") {
 		t.Error("the guide still offers another server than seedpipe")
 	}
-	saved := renderIn(t, context.Background(), views.WebTorrServers([]store.TorrServer{{ID: "1", Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe}}))
+	saved := renderIn(t, context.Background(), views.WebTorrentServers([]store.TorrentServer{{ID: "1", Name: "Home", URL: "http://localhost:7373", Engine: store.EngineSeedpipe}}))
 	if strings.Contains(saved, "What is seedpipe?") {
 		t.Error("the explanation stays once the user has a server")
 	}
@@ -83,7 +83,7 @@ func TestASearchWithNoMatchesLeadsBackToTrending(t *testing.T) {
 }
 
 func TestOpeningTheAddServerFormScrollsToIt(t *testing.T) {
-	out := renderIn(t, context.Background(), views.WebTorrServerPage(&auth.User{Name: "Ann"}, nil))
+	out := renderIn(t, context.Background(), views.WebTorrentServerPage(&auth.User{Name: "Ann"}, nil))
 	form := regexp.MustCompile(`<form[^>]*data-show="\$tsAddOpen"[^>]*>`).FindString(out)
 	if form == "" {
 		t.Fatal("no add server form")
@@ -96,7 +96,7 @@ func TestOpeningTheAddServerFormScrollsToIt(t *testing.T) {
 // The web app says a server cannot convert only when it answered so;
 // a failed check is reported as such.
 func TestTheWebServerPanelTellsAFailedHLSCheckFromNoHLS(t *testing.T) {
-	out := html.UnescapeString(renderIn(t, context.Background(), views.WebTorrServerPage(testUser, nil)))
+	out := html.UnescapeString(renderIn(t, context.Background(), views.WebTorrentServerPage(testUser, nil)))
 	for _, want := range []string{
 		`data-show="$tsStatus.hlsKnown && !$tsStatus.hls"`,
 		`data-show="!$tsStatus.hlsKnown"`, "Couldn't check whether this server can convert to HLS",

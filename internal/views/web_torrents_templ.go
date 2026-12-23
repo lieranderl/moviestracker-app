@@ -168,7 +168,7 @@ func WebTorrents(list []torrents.Torrent, page func(hash string) string) templ.C
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = TorrServerListFragment(webStreamLinks(list, page), list).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = TorrentServerListFragment(webStreamLinks(list, page), list).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

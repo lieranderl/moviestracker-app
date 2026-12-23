@@ -37,7 +37,7 @@ func TestTheHomePageAsksTheBrowserForTheServersLatestTorrents(t *testing.T) {
 }
 
 func TestTheTenTorrentsAddedLastAreACarouselNewestFirst(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	var torrents []string
 	for i := 1; i <= 12; i++ {
 		torrents = append(torrents, fmt.Sprintf(`{"info_hash":"%040d","title":"Torrent %d","poster_url":"https://image.tmdb.org/t/p/w500/p%d.jpg","added_at":%d,"file_count":1}`, i, i, i, 1_700_000_000+i))

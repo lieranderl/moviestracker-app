@@ -1,5 +1,5 @@
 // The cloud web app's seedpipe client: the visitor's own seedpipe is reached
-// from their browser, never from Moviestracker's server. torrserver.js gives
+// from their browser, never from Moviestracker's server. torrent-server.js gives
 // the page what these calls return.
 // It returns seedpipe's own JSON (docs/openapi.yaml in
 // github.com/lieranderl/seedpipe); internal/seedpipe maps what the page

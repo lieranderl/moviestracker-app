@@ -64,7 +64,7 @@ func runFake() {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/status", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"version":%q}`, version)
+		_, _ = fmt.Fprintf(w, `{"version":%q}`, version) // #nosec G705 -- JSON from a stand-in, read by no browser
 	})
 	mux.HandleFunc("POST /api/v1/shutdown", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
@@ -115,7 +115,7 @@ func newGitHub(t *testing.T) *github {
 // must not be installed.
 func archive(t *testing.T, version, asset string) []byte {
 	t.Helper()
-	self, err := os.ReadFile(os.Args[0])
+	self, err := os.ReadFile(os.Args[0]) // #nosec G703 -- this test program
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,12 +227,12 @@ func setup(t *testing.T, g *github, bare bool, change ...func(*fixture)) *fixtur
 			t.Fatal(err)
 		}
 		cfg.Binary, cfg.HLSWorker = filepath.Join(at, exe("seedpipe")), filepath.Join(at, exe("seedpipe-hls-worker"))
-		self, err := os.ReadFile(os.Args[0])
+		self, err := os.ReadFile(os.Args[0]) // #nosec G703 -- this test program
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, p := range []string{cfg.Binary, cfg.HLSWorker} {
-			if err := os.WriteFile(p, self, 0o700); err != nil { // #nosec G306 -- a program
+			if err := os.WriteFile(p, self, 0o700); err != nil { // #nosec G306 G703 -- a program, in the test's folder
 				t.Fatal(err)
 			}
 		}

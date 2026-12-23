@@ -209,76 +209,76 @@ func (f *Firestore) RemoveFavorite(ctx context.Context, uid, kind string, tmdbID
 	return nil
 }
 
-// torrServerRecord is a users/{uid}/torrservers/{id} document.
-type torrServerRecord struct {
+// torrentServerRecord is a users/{uid}/torrservers/{id} document.
+type torrentServerRecord struct {
 	Name    string    `firestore:"name"`
 	URL     string    `firestore:"url"`
 	Engine  string    `firestore:"engine,omitempty"` // missing: TorrServer
 	AddedAt time.Time `firestore:"addedAt"`
 }
 
-func (f *Firestore) torrServers(uid string) *firestore.CollectionRef {
+func (f *Firestore) torrentServers(uid string) *firestore.CollectionRef {
 	return f.userDoc(uid).Collection("torrservers")
 }
 
-// TorrServers implements Store.
-func (f *Firestore) TorrServers(ctx context.Context, uid string) ([]TorrServer, error) {
-	docs, err := f.torrServers(uid).OrderBy("addedAt", firestore.Asc).Documents(ctx).GetAll()
+// TorrentServers implements Store.
+func (f *Firestore) TorrentServers(ctx context.Context, uid string) ([]TorrentServer, error) {
+	docs, err := f.torrentServers(uid).OrderBy("addedAt", firestore.Asc).Documents(ctx).GetAll()
 	if err != nil {
-		return nil, fmt.Errorf("read TorrServers: %w", err)
+		return nil, fmt.Errorf("read TorrentServers: %w", err)
 	}
-	out := make([]TorrServer, 0, len(docs))
+	out := make([]TorrentServer, 0, len(docs))
 	for _, doc := range docs {
-		var rec torrServerRecord
+		var rec torrentServerRecord
 		if err := doc.DataTo(&rec); err != nil {
-			return nil, fmt.Errorf("read TorrServer %s: %w", doc.Ref.ID, err)
+			return nil, fmt.Errorf("read TorrentServer %s: %w", doc.Ref.ID, err)
 		}
-		out = append(out, TorrServer{ID: doc.Ref.ID, Name: rec.Name, URL: rec.URL, Engine: rec.Engine, AddedAt: rec.AddedAt})
+		out = append(out, TorrentServer{ID: doc.Ref.ID, Name: rec.Name, URL: rec.URL, Engine: rec.Engine, AddedAt: rec.AddedAt})
 	}
 	return out, nil
 }
 
-// SaveTorrServer implements Store.
-func (f *Firestore) SaveTorrServer(ctx context.Context, uid string, t TorrServer) (TorrServer, error) {
-	t, err := checkTorrServer(t)
+// SaveTorrentServer implements Store.
+func (f *Firestore) SaveTorrentServer(ctx context.Context, uid string, t TorrentServer) (TorrentServer, error) {
+	t, err := checkTorrentServer(t)
 	if err != nil {
-		return TorrServer{}, err
+		return TorrentServer{}, err
 	}
 	if t.ID != "" {
-		doc := f.torrServers(uid).Doc(t.ID)
+		doc := f.torrentServers(uid).Doc(t.ID)
 		err := f.accountUpdate(ctx, uid, doc, []firestore.Update{{Path: "name", Value: t.Name}, {Path: "url", Value: t.URL}})
 		if err == nil {
 			snap, err := doc.Get(ctx)
 			if err != nil {
-				return TorrServer{}, fmt.Errorf("read TorrServer: %w", err)
+				return TorrentServer{}, fmt.Errorf("read TorrentServer: %w", err)
 			}
-			var rec torrServerRecord
+			var rec torrentServerRecord
 			if err := snap.DataTo(&rec); err != nil {
-				return TorrServer{}, fmt.Errorf("read TorrServer: %w", err)
+				return TorrentServer{}, fmt.Errorf("read TorrentServer: %w", err)
 			}
-			return TorrServer{ID: t.ID, Name: rec.Name, URL: rec.URL, Engine: rec.Engine, AddedAt: rec.AddedAt}, nil
+			return TorrentServer{ID: t.ID, Name: rec.Name, URL: rec.URL, Engine: rec.Engine, AddedAt: rec.AddedAt}, nil
 		}
 		if !notFound(err) {
-			return TorrServer{}, fmt.Errorf("save TorrServer: %w", err)
+			return TorrentServer{}, fmt.Errorf("save TorrentServer: %w", err)
 		}
 	}
 	if t.ID == "" {
 		t.ID = newID()
 	}
 	t.AddedAt = f.opts.now().UTC()
-	if err := f.accountSet(ctx, uid, f.torrServers(uid).Doc(t.ID), torrServerRecord{Name: t.Name, URL: t.URL, Engine: t.Engine, AddedAt: t.AddedAt}); err != nil {
-		return TorrServer{}, fmt.Errorf("save TorrServer: %w", err)
+	if err := f.accountSet(ctx, uid, f.torrentServers(uid).Doc(t.ID), torrentServerRecord{Name: t.Name, URL: t.URL, Engine: t.Engine, AddedAt: t.AddedAt}); err != nil {
+		return TorrentServer{}, fmt.Errorf("save TorrentServer: %w", err)
 	}
 	return t, nil
 }
 
-// RemoveTorrServer implements Store.
-func (f *Firestore) RemoveTorrServer(ctx context.Context, uid, id string) error {
+// RemoveTorrentServer implements Store.
+func (f *Firestore) RemoveTorrentServer(ctx context.Context, uid, id string) error {
 	if id == "" || strings.Contains(id, "/") {
 		return nil
 	}
-	if err := f.accountDelete(ctx, uid, f.torrServers(uid).Doc(id)); err != nil {
-		return fmt.Errorf("remove TorrServer: %w", err)
+	if err := f.accountDelete(ctx, uid, f.torrentServers(uid).Doc(id)); err != nil {
+		return fmt.Errorf("remove TorrentServer: %w", err)
 	}
 	return nil
 }
@@ -1113,7 +1113,7 @@ func (f *Firestore) ExportAccount(ctx context.Context, uid string) (Account, err
 	if a.Favorites, err = f.Favorites(ctx, uid); err != nil {
 		return Account{}, err
 	}
-	if a.TorrServers, err = f.TorrServers(ctx, uid); err != nil {
+	if a.TorrentServers, err = f.TorrentServers(ctx, uid); err != nil {
 		return Account{}, err
 	}
 	if a.ReleaseFilters, err = f.ReleaseFilters(ctx, uid); err != nil {

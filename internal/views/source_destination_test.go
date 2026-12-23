@@ -22,7 +22,7 @@ func TestTheSendButtonNamesTheSelectedServer(t *testing.T) {
 			t.Errorf("send button lacks %q:\n%s", want, send)
 		}
 	}
-	selector := html.UnescapeString(renderIn(t, ctx, views.WebSourceSelector([]store.TorrServer{{Name: "Living room", URL: "http://tv:7373", Engine: store.EngineSeedpipe}, {Name: "Home", URL: "http://nas:7373", Engine: store.EngineSeedpipe}})))
+	selector := html.UnescapeString(renderIn(t, ctx, views.WebSourceSelector([]store.TorrentServer{{Name: "Living room", URL: "http://tv:7373", Engine: store.EngineSeedpipe}, {Name: "Home", URL: "http://nas:7373", Engine: store.EngineSeedpipe}})))
 	if !strings.Contains(selector, `data-server-names="{"http://nas:7373":"Home","http://tv:7373":"Living room"}"`) || !strings.Contains(selector, "$_tsSelectedName = JSON.parse(el.dataset.serverNames)[$tsSelected] || ''") {
 		t.Errorf("selector does not keep the selected server's name:\n%s", selector)
 	}

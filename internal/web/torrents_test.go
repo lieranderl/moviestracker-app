@@ -28,7 +28,7 @@ func postTorrents(t *testing.T, h http.Handler, body string, session *httptest.R
 }
 
 func TestTheBrowsersTorrentListIsShownAsCards(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	res := postTorrents(t, h, twoTorrents, session)
 	body := res.Body.String()
 	if res.Code != http.StatusOK || !strings.Contains(body, `id="torr-list-container"`) {
@@ -42,14 +42,14 @@ func TestTheBrowsersTorrentListIsShownAsCards(t *testing.T) {
 }
 
 func TestAnEmptyServerSaysSo(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	if body := postTorrents(t, h, `{"engine":"seedpipe","torrents":[]}`, session).Body.String(); !strings.Contains(body, "No torrents") {
 		t.Errorf("an empty list = %q, want a no-torrents note", body)
 	}
 }
 
 func TestTorrentListsNeedASignedInUserAndAreBounded(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	if res := postTorrents(t, h, twoTorrents, nil); res.Code != http.StatusUnauthorized {
 		t.Errorf("signed out = %d, want 401", res.Code)
 	}
@@ -60,7 +60,7 @@ func TestTorrentListsNeedASignedInUserAndAreBounded(t *testing.T) {
 }
 
 func TestTooManyTorrentsOrFilesAreRefused(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	many := `{"engine":"seedpipe","torrents":[` + strings.TrimSuffix(strings.Repeat(`{},`, 501), ",") + `]}`
 	if res := postTorrents(t, h, many, session); res.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("501 torrents = %d, want 413", res.Code)
@@ -74,7 +74,7 @@ func TestTooManyTorrentsOrFilesAreRefused(t *testing.T) {
 // A page open since Moviestracker still streamed from TorrServers posts
 // theirs: it is refused rather than read as seedpipe's.
 func TestATorrServersListIsRefused(t *testing.T) {
-	h, session, _ := torrServers(t)
+	h, session, _ := torrentServers(t)
 	for _, body := range []string{`{"torrents":[]}`, `{"engine":"","torrents":[]}`, `{"engine":"torrserver","torrents":[]}`} {
 		if res := postTorrents(t, h, body, session); res.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", body, res.Code)

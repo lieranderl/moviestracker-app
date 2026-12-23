@@ -29,8 +29,8 @@ import (
 	"github.com/starfederation/datastar-go/datastar"
 )
 
-// handleTorrServerPage serves the Streaming page.
-func (s *Server) handleTorrServerPage(w http.ResponseWriter, r *http.Request) {
+// handleTorrentServerPage serves the Streaming page.
+func (s *Server) handleTorrentServerPage(w http.ResponseWriter, r *http.Request) {
 	user := s.userFromRequest(r)
 	if user == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -69,13 +69,13 @@ func (s *Server) handleTorrServerPage(w http.ResponseWriter, r *http.Request) {
 		page = views.WithPlayRequest(page, play)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.TorrServer(user, s.engineLabel(), s.linkOrigin(r), s.streamLinks(), info, list, s.gstSetup(user, s.gstStatus(), info)).Render(page, w); err != nil {
+	if err := views.TorrentServer(user, s.engineLabel(), s.linkOrigin(r), s.streamLinks(), info, list, s.gstSetup(user, s.gstStatus(), info)).Render(page, w); err != nil {
 		slog.Error("failed to render the Streaming page", "error", err)
 	}
 }
 
-// handleTorrServerTorrents streams or snapshots the active torrents list.
-func (s *Server) handleTorrServerTorrents(w http.ResponseWriter, r *http.Request) {
+// handleTorrentServerTorrents streams or snapshots the active torrents list.
+func (s *Server) handleTorrentServerTorrents(w http.ResponseWriter, r *http.Request) {
 	user := s.userFromRequest(r)
 	if user == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
@@ -100,7 +100,7 @@ func (s *Server) handleTorrServerTorrents(w http.ResponseWriter, r *http.Request
 		list, _ := engine.List(ctx)
 		info, _ := engine.Info(ctx)
 		if _, err := s.patchTorrLiveIfChanged(r.Context(), sse, "", list, info); err != nil {
-			logSSEError(r, "patch torrserver list snapshot", err)
+			logSSEError(r, "patch torrent server list snapshot", err)
 		}
 		return
 	}
@@ -126,7 +126,7 @@ func (s *Server) handleTorrServerTorrents(w http.ResponseWriter, r *http.Request
 		info := liveValue[torrents.Info](sub, topicEngine)
 		var err error
 		if last, err = s.patchTorrLiveIfChanged(streamCtx, sse, last, tList, info); err != nil {
-			logSSEError(r, "patch torrserver list stream", err)
+			logSSEError(r, "patch torrent server list stream", err)
 			return
 		}
 	}
@@ -135,7 +135,7 @@ func (s *Server) handleTorrServerTorrents(w http.ResponseWriter, r *http.Request
 // torrLiveFragment renders every server-owned region of the Streaming page.
 func (s *Server) torrLiveFragment(list []torrents.Torrent, info torrents.Info) templ.Component {
 	s.matchTitles(list)
-	return views.TorrServerLiveFragment(list, info, s.engineLabel(), s.streamLinks())
+	return views.TorrentServerLiveFragment(list, info, s.engineLabel(), s.streamLinks())
 }
 
 // patchTorrLive patches every server-owned region plus the $gst capability
@@ -203,10 +203,10 @@ func torrentLink(link string) bool {
 	return false
 }
 
-// handleTorrServerAdd adds the torrents of the Add Torrents form: links (one
+// handleTorrentServerAdd adds the torrents of the Add Torrents form: links (one
 // per line) and .torrent files. The title names the torrent when only one is
 // added.
-func (s *Server) handleTorrServerAdd(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTorrentServerAdd(w http.ResponseWriter, r *http.Request) {
 	if s.apiUser(w, r) == nil {
 		return
 	}
@@ -291,8 +291,8 @@ func (s *Server) handleTorrServerAdd(w http.ResponseWriter, r *http.Request) {
 	if kind == "success" {
 		inline = ""
 	}
-	_ = sse.PatchElementTempl(views.TorrServerAlertFragment(inline, kind, "torr-add-result"))
-	_ = sse.PatchElementTempl(views.TorrServerAlertFragment(msg, kind))
+	_ = sse.PatchElementTempl(views.TorrentServerAlertFragment(inline, kind, "torr-add-result"))
+	_ = sse.PatchElementTempl(views.TorrentServerAlertFragment(msg, kind))
 	if added > 0 && len(refused)+len(failed) == 0 {
 		// A fresh form clears the chosen files too.
 		_ = sse.PatchElementTempl(views.TorrAddForm())
@@ -345,8 +345,8 @@ func TorrentAddResult(ctx context.Context, engine string, added int, refused, fa
 	return strings.Join(parts, " "), "error"
 }
 
-// handleTorrServerAction performs an action on a torrent: "rem" removes it.
-func (s *Server) handleTorrServerAction(w http.ResponseWriter, r *http.Request) {
+// handleTorrentServerAction performs an action on a torrent: "rem" removes it.
+func (s *Server) handleTorrentServerAction(w http.ResponseWriter, r *http.Request) {
 	user := s.userFromRequest(r)
 	if user == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
@@ -383,26 +383,26 @@ func (s *Server) handleTorrServerAction(w http.ResponseWriter, r *http.Request) 
 
 	sse := datastar.NewSSE(w, r)
 	if err != nil {
-		slog.Warn("torrserver action failed", "op", logValue(op), "hash", logValue(hash), "error", logError(err))
+		slog.Warn("torrent action failed", "op", logValue(op), "hash", logValue(hash), "error", logError(err))
 		patchTorrAlert(r, sse, failure, "error")
 		return
 	}
 	tList, _ := engine.List(ctx)
 	info, _ := engine.Info(ctx)
 	if err := s.patchTorrLive(sse, tList, info); err != nil {
-		logSSEError(r, "patch torrserver list after action", err)
+		logSSEError(r, "patch torrent server list after action", err)
 	}
 }
 
 // patchTorrAlert shows a dismissible alert on the Streaming page.
 func patchTorrAlert(r *http.Request, sse *datastar.ServerSentEventGenerator, message, kind string) {
-	if err := sse.PatchElementTempl(views.TorrServerAlertFragment(message, kind)); err != nil {
-		logSSEError(r, "patch torrserver alert", err)
+	if err := sse.PatchElementTempl(views.TorrentServerAlertFragment(message, kind)); err != nil {
+		logSSEError(r, "patch torrent server alert", err)
 	}
 }
 
-// handleTorrServerFiles inspects/fetches files within a torrent upon user request.
-func (s *Server) handleTorrServerFiles(w http.ResponseWriter, r *http.Request) {
+// handleTorrentServerFiles inspects/fetches files within a torrent upon user request.
+func (s *Server) handleTorrentServerFiles(w http.ResponseWriter, r *http.Request) {
 	user := s.userFromRequest(r)
 	if user == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
@@ -433,17 +433,17 @@ func (s *Server) handleTorrServerFiles(w http.ResponseWriter, r *http.Request) {
 		_ = s.patchTorrLive(sse, tList, info)
 	}
 	if len(details.Files) == 0 {
-		_ = sse.PatchElementTempl(views.TorrServerAlertFragment(i18n.Tf(r.Context(), "%s is still getting its info from peers; its files show up once it has it.", details.DisplayName()), "info"))
+		_ = sse.PatchElementTempl(views.TorrentServerAlertFragment(i18n.Tf(r.Context(), "%s is still getting its info from peers; its files show up once it has it.", details.DisplayName()), "info"))
 		return
 	}
 	msg := i18n.Tf(r.Context(), "Loaded %d file(s) for %s", len(details.Files), details.DisplayName())
-	_ = sse.PatchElementTempl(views.TorrServerAlertFragment(msg, "success"))
+	_ = sse.PatchElementTempl(views.TorrentServerAlertFragment(msg, "success"))
 }
 
-// handleTorrServerTracks lists a file's audio and subtitle tracks for the
+// handleTorrentServerTracks lists a file's audio and subtitle tracks for the
 // player and picks the one matching the viewer's remembered language.
 // Patching $audioTrack is what starts playback.
-func (s *Server) handleTorrServerTracks(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTorrentServerTracks(w http.ResponseWriter, r *http.Request) {
 	user := s.userFromRequest(r)
 	if user == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
@@ -537,9 +537,9 @@ func (s *Server) isMKV(ctx context.Context, hash string, index int) bool {
 	return true
 }
 
-// handleTorrServerPlaylist downloads an M3U playlist of signed links to the
+// handleTorrentServerPlaylist downloads an M3U playlist of signed links to the
 // files on this server, which play directly.
-func (s *Server) handleTorrServerPlaylist(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTorrentServerPlaylist(w http.ResponseWriter, r *http.Request) {
 	if s.userFromRequest(r) == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
@@ -570,10 +570,10 @@ func (s *Server) handleTorrServerPlaylist(w http.ResponseWriter, r *http.Request
 	_, _ = w.Write([]byte(playlist)) // #nosec G705 -- a text/x-mpegurl download
 }
 
-// handleTorrServerQueue gives the player a torrent's videos, in order: the
+// handleTorrentServerQueue gives the player a torrent's videos, in order: the
 // playlist menu and $_queue, which Next and the end of a file follow. A
 // torrent it cannot load has an empty playlist.
-func (s *Server) handleTorrServerQueue(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTorrentServerQueue(w http.ResponseWriter, r *http.Request) {
 	if s.userFromRequest(r) == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
@@ -604,10 +604,10 @@ func (s *Server) handleTorrServerQueue(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleTorrServerPlayerStats patches the stats row under the player and the
+// handleTorrentServerPlayerStats patches the stats row under the player and the
 // media info. With stream=true it keeps them current from the shared player topic; stop=1
 // answers at once, so the player can end its previous stream.
-func (s *Server) handleTorrServerPlayerStats(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTorrentServerPlayerStats(w http.ResponseWriter, r *http.Request) {
 	user := s.userFromRequest(r)
 	if user == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
@@ -663,9 +663,9 @@ func isMediaPath(subpath string) bool {
 	return subpath == "stream" || strings.HasPrefix(subpath, "stream/") || strings.HasPrefix(subpath, "hls/")
 }
 
-// handleTorrServerStreamProxy streams media to the signed-in player: the
+// handleTorrentServerStreamProxy streams media to the signed-in player: the
 // /stream play endpoint and a conversion's media under /hls/.
-func (s *Server) handleTorrServerStreamProxy(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTorrentServerStreamProxy(w http.ResponseWriter, r *http.Request) {
 	if s.userFromRequest(r) == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return

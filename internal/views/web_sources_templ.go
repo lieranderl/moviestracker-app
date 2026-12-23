@@ -16,7 +16,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/store"
 )
 
-func torrServerURLs(servers []store.TorrServer) string {
+func torrentServerURLs(servers []store.TorrentServer) string {
 	urls := make([]string, 0, len(servers))
 	for _, s := range servers {
 		urls = append(urls, s.URL)
@@ -27,8 +27,8 @@ func torrServerURLs(servers []store.TorrServer) string {
 
 // supportedServers are the servers Moviestracker streams from: one saved as
 // a TorrServer, before seedpipe was the only engine, is only listed.
-func supportedServers(servers []store.TorrServer) []store.TorrServer {
-	var out []store.TorrServer
+func supportedServers(servers []store.TorrentServer) []store.TorrentServer {
+	var out []store.TorrentServer
 	for _, s := range servers {
 		if s.Supported() {
 			out = append(out, s)
@@ -37,8 +37,8 @@ func supportedServers(servers []store.TorrServer) []store.TorrServer {
 	return out
 }
 
-// torrServerNames are the servers' names by address.
-func torrServerNames(servers []store.TorrServer) string {
+// torrentServerNames are the servers' names by address.
+func torrentServerNames(servers []store.TorrentServer) string {
 	names := make(map[string]string, len(servers))
 	for _, s := range servers {
 		names[s.URL] = s.Name
@@ -50,7 +50,7 @@ func torrServerNames(servers []store.TorrServer) string {
 // WebSourceSelector chooses among the signed-in user's servers. A
 // stale browser selection falls back to the first saved address; the
 // selected server's name ($_tsSelectedName) labels the send buttons.
-func WebSourceSelector(servers []store.TorrServer) templ.Component {
+func WebSourceSelector(servers []store.TorrentServer) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -77,9 +77,9 @@ func WebSourceSelector(servers []store.TorrServer) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var2 string
-		templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(torrServerURLs(servers)).Resolve(ctx)
+		templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(torrentServerURLs(servers)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_sources.templ`, Line: 47, Col: 49}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_sources.templ`, Line: 47, Col: 52}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
 		if templ_7745c5c3_Err != nil {
@@ -90,9 +90,9 @@ func WebSourceSelector(servers []store.TorrServer) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var3 string
-		templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(torrServerNames(servers)).Resolve(ctx)
+		templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(torrentServerNames(servers)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_sources.templ`, Line: 48, Col: 46}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_sources.templ`, Line: 48, Col: 49}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var3)
 		if templ_7745c5c3_Err != nil {
