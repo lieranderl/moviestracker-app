@@ -207,11 +207,11 @@ const hlsPlayable = `($gst && $_mkv)`
 
 // torrPlayerStatsStream keeps the stats row and the media info current from
 // one server stream while the player is open. The effect reruns when the file
-// changes: Datastar then cancels the element's previous request, and closing
-// the player sends stop=1 so the old stream ends.
+// changes or the player closes: 'cleanup' ends the stream before, which
+// Datastar otherwise does only for a request to the same address.
 const torrPlayerStatsStream = `$playerOpen && $activeHash
-	? @get('/api/torrents/player-stats?stream=true&hash=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex, {filterSignals: {include: /^$/}})
-	: @get('/api/torrents/player-stats?stop=1', {filterSignals: {include: /^$/}})`
+	? @get('/api/torrents/player-stats?stream=true&hash=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex, {filterSignals: {include: /^$/}, requestCancellation: 'cleanup'})
+	: @get('/api/torrents/player-stats?stop=1', {filterSignals: {include: /^$/}, requestCancellation: 'cleanup'})`
 
 // torrControlsShown keeps the control bar up while paused, while the pointer
 // moved in the last 3s, or while a track or playlist menu is open.
@@ -3465,14 +3465,14 @@ func torrPlayerModalFor(browser bool) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 249, "\" class=\"w-full flex flex-wrap items-center gap-2\" data-show=\"$streamCleanUrl\"><span class=\"badge badge-sm badge-primary badge-soft font-bold w-14 justify-center\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 249, "\" class=\"w-full flex flex-wrap items-center gap-2\" data-show=\"$streamCleanUrl\"><span class=\"badge badge-sm badge-primary badge-soft font-bold min-w-14 justify-center\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var156 string
 			templ_7745c5c3_Var156, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Direct"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1034, Col: 107}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1034, Col: 111}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var156))
 			if templ_7745c5c3_Err != nil {
@@ -4747,11 +4747,11 @@ func TorrPlayerStats(t *torrents.Torrent, file int, info torrents.MediaInfo) tem
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 341, " ")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 341, "  ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if playing && stream.BufferKnown {
+			if playing && stream.BufferKnown && (stream.Buffered >= time.Second || stream.Health != torrents.HealthOK) {
 				templ_7745c5c3_Err = torrStatBadge("database", tr(ctx, "Video ready ahead of the player"), bufferSeconds(ctx, stream)).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -4826,7 +4826,7 @@ func torrStatBadge(icon, title, value string) templ.Component {
 		var templ_7745c5c3_Var224 string
 		templ_7745c5c3_Var224, templ_7745c5c3_Err = templruntime.NewAttributeExpression(title).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1321, Col: 71}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1322, Col: 71}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var224)
 		if templ_7745c5c3_Err != nil {
@@ -4847,7 +4847,7 @@ func torrStatBadge(icon, title, value string) templ.Component {
 		var templ_7745c5c3_Var225 string
 		templ_7745c5c3_Var225, templ_7745c5c3_Err = templ.JoinStringErrs(value)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1323, Col: 9}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1324, Col: 9}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var225))
 		if templ_7745c5c3_Err != nil {
@@ -4909,7 +4909,7 @@ func TorrSubtitleMenu(tracks []torrents.MediaTrack) templ.Component {
 				var templ_7745c5c3_Var228 string
 				templ_7745c5c3_Var228, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Off"))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1339, Col: 98}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1340, Col: 98}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var228))
 				if templ_7745c5c3_Err != nil {
@@ -4927,7 +4927,7 @@ func TorrSubtitleMenu(tracks []torrents.MediaTrack) templ.Component {
 					var templ_7745c5c3_Var229 string
 					templ_7745c5c3_Var229, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprint(trk.ID)).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1343, Col: 59}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1344, Col: 59}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var229)
 					if templ_7745c5c3_Err != nil {
@@ -4940,7 +4940,7 @@ func TorrSubtitleMenu(tracks []torrents.MediaTrack) templ.Component {
 					var templ_7745c5c3_Var230 string
 					templ_7745c5c3_Var230, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("$subTrack === %d", trk.ID)).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1343, Col: 126}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1344, Col: 126}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var230)
 					if templ_7745c5c3_Err != nil {
@@ -4953,7 +4953,7 @@ func TorrSubtitleMenu(tracks []torrents.MediaTrack) templ.Component {
 					var templ_7745c5c3_Var231 string
 					templ_7745c5c3_Var231, templ_7745c5c3_Err = templ.JoinStringErrs(trackLabel(ctx, trk))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1343, Col: 151}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1344, Col: 151}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var231))
 					if templ_7745c5c3_Err != nil {
@@ -5008,7 +5008,7 @@ func trackMenu(title, icon, openSignal, toggle, highlight, pick string) templ.Co
 		var templ_7745c5c3_Var233 string
 		templ_7745c5c3_Var233, templ_7745c5c3_Err = templruntime.NewAttributeExpression(openSignal).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1356, Col: 80}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1357, Col: 80}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var233)
 		if templ_7745c5c3_Err != nil {
@@ -5021,7 +5021,7 @@ func trackMenu(title, icon, openSignal, toggle, highlight, pick string) templ.Co
 		var templ_7745c5c3_Var234 string
 		templ_7745c5c3_Var234, templ_7745c5c3_Err = templruntime.NewAttributeExpression(openSignal + " = false").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1356, Col: 131}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1357, Col: 131}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var234)
 		if templ_7745c5c3_Err != nil {
@@ -5034,7 +5034,7 @@ func trackMenu(title, icon, openSignal, toggle, highlight, pick string) templ.Co
 		var templ_7745c5c3_Var235 string
 		templ_7745c5c3_Var235, templ_7745c5c3_Err = templruntime.NewAttributeExpression(title).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1359, Col: 21}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1360, Col: 21}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var235)
 		if templ_7745c5c3_Err != nil {
@@ -5047,7 +5047,7 @@ func trackMenu(title, icon, openSignal, toggle, highlight, pick string) templ.Co
 		var templ_7745c5c3_Var236 string
 		templ_7745c5c3_Var236, templ_7745c5c3_Err = templruntime.NewAttributeExpression(title).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1360, Col: 16}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1361, Col: 16}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var236)
 		if templ_7745c5c3_Err != nil {
@@ -5060,7 +5060,7 @@ func trackMenu(title, icon, openSignal, toggle, highlight, pick string) templ.Co
 		var templ_7745c5c3_Var237 string
 		templ_7745c5c3_Var237, templ_7745c5c3_Err = templruntime.NewAttributeExpression(highlight).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1361, Col: 38}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1362, Col: 38}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var237)
 		if templ_7745c5c3_Err != nil {
@@ -5073,7 +5073,7 @@ func trackMenu(title, icon, openSignal, toggle, highlight, pick string) templ.Co
 		var templ_7745c5c3_Var238 string
 		templ_7745c5c3_Var238, templ_7745c5c3_Err = templruntime.NewAttributeExpression(toggle).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1362, Col: 34}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1363, Col: 34}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var238)
 		if templ_7745c5c3_Err != nil {
@@ -5094,7 +5094,7 @@ func trackMenu(title, icon, openSignal, toggle, highlight, pick string) templ.Co
 		var templ_7745c5c3_Var239 string
 		templ_7745c5c3_Var239, templ_7745c5c3_Err = templruntime.NewAttributeExpression(pick).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1366, Col: 224}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1367, Col: 224}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var239)
 		if templ_7745c5c3_Err != nil {
@@ -5107,7 +5107,7 @@ func trackMenu(title, icon, openSignal, toggle, highlight, pick string) templ.Co
 		var templ_7745c5c3_Var240 string
 		templ_7745c5c3_Var240, templ_7745c5c3_Err = templ.JoinStringErrs(title)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1367, Col: 33}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1368, Col: 33}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var240))
 		if templ_7745c5c3_Err != nil {
@@ -5185,7 +5185,7 @@ func TorrAudioPicker(tracks []torrents.MediaTrack, selected int) templ.Component
 					var templ_7745c5c3_Var243 string
 					templ_7745c5c3_Var243, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprint(trk.ID)).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1393, Col: 59}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1394, Col: 59}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var243)
 					if templ_7745c5c3_Err != nil {
@@ -5198,7 +5198,7 @@ func TorrAudioPicker(tracks []torrents.MediaTrack, selected int) templ.Component
 					var templ_7745c5c3_Var244 string
 					templ_7745c5c3_Var244, templ_7745c5c3_Err = templruntime.NewAttributeExpression(trk.Language).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1393, Col: 86}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1394, Col: 86}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var244)
 					if templ_7745c5c3_Err != nil {
@@ -5211,7 +5211,7 @@ func TorrAudioPicker(tracks []torrents.MediaTrack, selected int) templ.Component
 					var templ_7745c5c3_Var245 string
 					templ_7745c5c3_Var245, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("$audioTrack === %d", trk.ID)).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1393, Col: 155}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1394, Col: 155}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var245)
 					if templ_7745c5c3_Err != nil {
@@ -5224,7 +5224,7 @@ func TorrAudioPicker(tracks []torrents.MediaTrack, selected int) templ.Component
 					var templ_7745c5c3_Var246 string
 					templ_7745c5c3_Var246, templ_7745c5c3_Err = templ.JoinStringErrs(trackLabel(ctx, trk))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1393, Col: 180}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1394, Col: 180}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var246))
 					if templ_7745c5c3_Err != nil {
@@ -5298,7 +5298,7 @@ func TorrPlaylist(videos []torrents.File, browser ...bool) templ.Component {
 					var templ_7745c5c3_Var249 string
 					templ_7745c5c3_Var249, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprint(i)).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1415, Col: 51}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1416, Col: 51}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var249)
 					if templ_7745c5c3_Err != nil {
@@ -5311,7 +5311,7 @@ func TorrPlaylist(videos []torrents.File, browser ...bool) templ.Component {
 					var templ_7745c5c3_Var250 string
 					templ_7745c5c3_Var250, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("$activeFileIndex === %d", f.Number)).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1415, Col: 127}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1416, Col: 127}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var250)
 					if templ_7745c5c3_Err != nil {
@@ -5324,7 +5324,7 @@ func TorrPlaylist(videos []torrents.File, browser ...bool) templ.Component {
 					var templ_7745c5c3_Var251 string
 					templ_7745c5c3_Var251, templ_7745c5c3_Err = templruntime.NewAttributeExpression(f.Path).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1415, Col: 144}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1416, Col: 144}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var251)
 					if templ_7745c5c3_Err != nil {
@@ -5337,7 +5337,7 @@ func TorrPlaylist(videos []torrents.File, browser ...bool) templ.Component {
 					var templ_7745c5c3_Var252 string
 					templ_7745c5c3_Var252, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("%d.", i+1))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1416, Col: 55}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1417, Col: 55}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var252))
 					if templ_7745c5c3_Err != nil {
@@ -5355,7 +5355,7 @@ func TorrPlaylist(videos []torrents.File, browser ...bool) templ.Component {
 						var templ_7745c5c3_Var253 string
 						templ_7745c5c3_Var253, templ_7745c5c3_Err = templ.JoinStringErrs(code)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1418, Col: 76}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1419, Col: 76}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var253))
 						if templ_7745c5c3_Err != nil {
@@ -5373,7 +5373,7 @@ func TorrPlaylist(videos []torrents.File, browser ...bool) templ.Component {
 					var templ_7745c5c3_Var254 string
 					templ_7745c5c3_Var254, templ_7745c5c3_Err = templ.JoinStringErrs(path.Base(f.Path))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1420, Col: 49}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1421, Col: 49}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var254))
 					if templ_7745c5c3_Err != nil {
@@ -5429,7 +5429,7 @@ func TorrentServerAlertFragment(msg, alertType string, container ...string) temp
 		var templ_7745c5c3_Var256 string
 		templ_7745c5c3_Var256, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1438, Col: 13}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1439, Col: 13}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var256)
 		if templ_7745c5c3_Err != nil {
@@ -5451,7 +5451,7 @@ func TorrentServerAlertFragment(msg, alertType string, container ...string) temp
 				var templ_7745c5c3_Var257 string
 				templ_7745c5c3_Var257, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("torr-alert-%d", time.Now().UnixNano())).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1441, Col: 60}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1442, Col: 60}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var257)
 				if templ_7745c5c3_Err != nil {
@@ -5511,7 +5511,7 @@ func TorrentServerAlertFragment(msg, alertType string, container ...string) temp
 			var templ_7745c5c3_Var260 string
 			templ_7745c5c3_Var260, templ_7745c5c3_Err = templ.JoinStringErrs(msg)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1452, Col: 48}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1453, Col: 48}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var260))
 			if templ_7745c5c3_Err != nil {
@@ -5524,7 +5524,7 @@ func TorrentServerAlertFragment(msg, alertType string, container ...string) temp
 			var templ_7745c5c3_Var261 string
 			templ_7745c5c3_Var261, templ_7745c5c3_Err = templruntime.NewAttributeExpression(tr(ctx, "Dismiss")).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1457, Col: 36}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1458, Col: 36}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var261)
 			if templ_7745c5c3_Err != nil {
@@ -5617,7 +5617,7 @@ func streamKindsLegend() templ.Component {
 		var templ_7745c5c3_Var263 string
 		templ_7745c5c3_Var263, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Got it"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1500, Col: 23}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1501, Col: 23}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var263))
 		if templ_7745c5c3_Err != nil {
@@ -5779,7 +5779,7 @@ func streamKind(label, title, text, icon string, hls bool) templ.Component {
 		var templ_7745c5c3_Var271 string
 		templ_7745c5c3_Var271, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1513, Col: 118}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1514, Col: 118}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var271))
 		if templ_7745c5c3_Err != nil {
@@ -5792,7 +5792,7 @@ func streamKind(label, title, text, icon string, hls bool) templ.Component {
 		var templ_7745c5c3_Var272 string
 		templ_7745c5c3_Var272, templ_7745c5c3_Err = templ.JoinStringErrs(title)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1514, Col: 61}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1515, Col: 61}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var272))
 		if templ_7745c5c3_Err != nil {
@@ -5805,7 +5805,7 @@ func streamKind(label, title, text, icon string, hls bool) templ.Component {
 		var templ_7745c5c3_Var273 string
 		templ_7745c5c3_Var273, templ_7745c5c3_Err = templ.JoinStringErrs(text)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1516, Col: 49}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1517, Col: 49}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var273))
 		if templ_7745c5c3_Err != nil {
@@ -5861,7 +5861,7 @@ func streamGroup(kind string, play templ.Attributes) templ.Component {
 			var templ_7745c5c3_Var275 string
 			templ_7745c5c3_Var275, templ_7745c5c3_Err = templruntime.NewAttributeExpression(aria).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1540, Col: 19}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1541, Col: 19}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var275)
 			if templ_7745c5c3_Err != nil {
@@ -5957,7 +5957,7 @@ func streamGroup(kind string, play templ.Attributes) templ.Component {
 		var templ_7745c5c3_Var280 string
 		templ_7745c5c3_Var280, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1547, Col: 170}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1548, Col: 170}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var280))
 		if templ_7745c5c3_Err != nil {
@@ -5978,7 +5978,7 @@ func streamGroup(kind string, play templ.Attributes) templ.Component {
 			var templ_7745c5c3_Var281 string
 			templ_7745c5c3_Var281, templ_7745c5c3_Err = templruntime.NewAttributeExpression(kind).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1551, Col: 19}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1552, Col: 19}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var281)
 			if templ_7745c5c3_Err != nil {
@@ -6017,7 +6017,7 @@ func streamGroup(kind string, play templ.Attributes) templ.Component {
 			var templ_7745c5c3_Var284 string
 			templ_7745c5c3_Var284, templ_7745c5c3_Err = templruntime.NewAttributeExpression(trf(ctx, "Play %s", label)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1554, Col: 42}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1555, Col: 42}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var284)
 			if templ_7745c5c3_Err != nil {
@@ -6030,7 +6030,7 @@ func streamGroup(kind string, play templ.Attributes) templ.Component {
 			var templ_7745c5c3_Var285 string
 			templ_7745c5c3_Var285, templ_7745c5c3_Err = templruntime.NewAttributeExpression(playHelp).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1555, Col: 19}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1556, Col: 19}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var285)
 			if templ_7745c5c3_Err != nil {
@@ -6048,7 +6048,7 @@ func streamGroup(kind string, play templ.Attributes) templ.Component {
 				var templ_7745c5c3_Var286 string
 				templ_7745c5c3_Var286, templ_7745c5c3_Err = templruntime.NewAttributeExpression(playHelpHLS).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1557, Col: 33}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1558, Col: 33}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var286)
 				if templ_7745c5c3_Err != nil {
@@ -6110,7 +6110,7 @@ func playlistButton(hash string, browser bool) templ.Component {
 		var templ_7745c5c3_Var288 string
 		templ_7745c5c3_Var288, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(playlistPath(hash))).ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1568, Col: 42}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1569, Col: 42}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var288)
 		if templ_7745c5c3_Err != nil {
@@ -6128,7 +6128,7 @@ func playlistButton(hash string, browser bool) templ.Component {
 			var templ_7745c5c3_Var289 string
 			templ_7745c5c3_Var289, templ_7745c5c3_Err = templruntime.NewAttributeExpression(hash).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1572, Col: 19}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1573, Col: 19}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var289)
 			if templ_7745c5c3_Err != nil {
@@ -6146,7 +6146,7 @@ func playlistButton(hash string, browser bool) templ.Component {
 		var templ_7745c5c3_Var290 string
 		templ_7745c5c3_Var290, templ_7745c5c3_Err = templruntime.NewAttributeExpression(tr(ctx, "Direct: the original file")).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1574, Col: 51}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1575, Col: 51}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var290)
 		if templ_7745c5c3_Err != nil {
@@ -6167,7 +6167,7 @@ func playlistButton(hash string, browser bool) templ.Component {
 		var templ_7745c5c3_Var291 string
 		templ_7745c5c3_Var291, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Direct"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1578, Col: 21}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1579, Col: 21}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var291))
 		if templ_7745c5c3_Err != nil {
@@ -6232,7 +6232,7 @@ func seekZoneHint(dir string) templ.Component {
 			var templ_7745c5c3_Var295 string
 			templ_7745c5c3_Var295, templ_7745c5c3_Err = templruntime.NewAttributeExpression(shown).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1590, Col: 177}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1591, Col: 177}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var295)
 			if templ_7745c5c3_Err != nil {
@@ -6259,7 +6259,7 @@ func seekZoneHint(dir string) templ.Component {
 		var templ_7745c5c3_Var296 string
 		templ_7745c5c3_Var296, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("$_seekHint !== '%s'", dir)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1593, Col: 66}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1594, Col: 66}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var296)
 		if templ_7745c5c3_Err != nil {
@@ -6282,7 +6282,7 @@ func seekZoneHint(dir string) templ.Component {
 		var templ_7745c5c3_Var297 string
 		templ_7745c5c3_Var297, templ_7745c5c3_Err = templruntime.NewAttributeExpression(text).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1598, Col: 25}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1599, Col: 25}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var297)
 		if templ_7745c5c3_Err != nil {
@@ -6295,7 +6295,7 @@ func seekZoneHint(dir string) templ.Component {
 		var templ_7745c5c3_Var298 string
 		templ_7745c5c3_Var298, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "s"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1598, Col: 45}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1599, Col: 45}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var298))
 		if templ_7745c5c3_Err != nil {
@@ -6346,7 +6346,7 @@ func playKindSwitch(browser ...bool) templ.Component {
 		var templ_7745c5c3_Var300 string
 		templ_7745c5c3_Var300, templ_7745c5c3_Err = templruntime.NewAttributeExpression(tr(ctx, "Stream")).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1610, Col: 49}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1611, Col: 49}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var300)
 		if templ_7745c5c3_Err != nil {
@@ -6359,7 +6359,7 @@ func playKindSwitch(browser ...bool) templ.Component {
 		var templ_7745c5c3_Var301 string
 		templ_7745c5c3_Var301, templ_7745c5c3_Err = templruntime.NewAttributeExpression(trf(ctx, "Play %s", tr(ctx, "Direct"))).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1615, Col: 54}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1616, Col: 54}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var301)
 		if templ_7745c5c3_Err != nil {
@@ -6372,7 +6372,7 @@ func playKindSwitch(browser ...bool) templ.Component {
 		var templ_7745c5c3_Var302 string
 		templ_7745c5c3_Var302, templ_7745c5c3_Err = templruntime.NewAttributeExpression("if ($playKind !== 'direct') { $playKind = 'direct'\n" + playerStart(cloud) + "\n}").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1616, Col: 102}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1617, Col: 102}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var302)
 		if templ_7745c5c3_Err != nil {
@@ -6385,7 +6385,7 @@ func playKindSwitch(browser ...bool) templ.Component {
 		var templ_7745c5c3_Var303 string
 		templ_7745c5c3_Var303, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Direct"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1617, Col: 22}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1618, Col: 22}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var303))
 		if templ_7745c5c3_Err != nil {
@@ -6398,7 +6398,7 @@ func playKindSwitch(browser ...bool) templ.Component {
 		var templ_7745c5c3_Var304 string
 		templ_7745c5c3_Var304, templ_7745c5c3_Err = templruntime.NewAttributeExpression(hlsPlayable).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1622, Col: 26}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1623, Col: 26}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var304)
 		if templ_7745c5c3_Err != nil {
@@ -6411,7 +6411,7 @@ func playKindSwitch(browser ...bool) templ.Component {
 		var templ_7745c5c3_Var305 string
 		templ_7745c5c3_Var305, templ_7745c5c3_Err = templruntime.NewAttributeExpression(trf(ctx, "Play %s", "HLS")).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1623, Col: 42}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1624, Col: 42}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var305)
 		if templ_7745c5c3_Err != nil {
@@ -6424,7 +6424,7 @@ func playKindSwitch(browser ...bool) templ.Component {
 		var templ_7745c5c3_Var306 string
 		templ_7745c5c3_Var306, templ_7745c5c3_Err = templruntime.NewAttributeExpression("if ($playKind !== 'hls') { $playKind = 'hls'\n" + playerStart(cloud) + "\n}").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1624, Col: 96}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1625, Col: 96}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var306)
 		if templ_7745c5c3_Err != nil {
@@ -6470,7 +6470,7 @@ func torrListToolbar(n int) templ.Component {
 		var templ_7745c5c3_Var308 string
 		templ_7745c5c3_Var308, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Torrents"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1634, Col: 25}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1635, Col: 25}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var308))
 		if templ_7745c5c3_Err != nil {
@@ -6487,7 +6487,7 @@ func torrListToolbar(n int) templ.Component {
 		var templ_7745c5c3_Var309 string
 		templ_7745c5c3_Var309, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Live Sync"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1639, Col: 26}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1640, Col: 26}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var309))
 		if templ_7745c5c3_Err != nil {
@@ -6508,7 +6508,7 @@ func torrListToolbar(n int) templ.Component {
 		var templ_7745c5c3_Var310 string
 		templ_7745c5c3_Var310, templ_7745c5c3_Err = templruntime.NewAttributeExpression(tr(ctx, "Search torrents…")).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1644, Col: 90}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1645, Col: 90}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var310)
 		if templ_7745c5c3_Err != nil {
@@ -6521,7 +6521,7 @@ func torrListToolbar(n int) templ.Component {
 		var templ_7745c5c3_Var311 string
 		templ_7745c5c3_Var311, templ_7745c5c3_Err = templruntime.NewAttributeExpression(tr(ctx, "Search torrents")).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1644, Col: 132}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/streaming.templ`, Line: 1645, Col: 132}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var311)
 		if templ_7745c5c3_Err != nil {

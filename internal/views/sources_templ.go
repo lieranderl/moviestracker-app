@@ -175,9 +175,9 @@ func SourcesPage(user *auth.User, v SourcesView) templ.Component {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var6 string
-					templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Search already works with Moviestracker's shared TMDB key. Check JacRed and choose your torrent engine; you can change all of this later under Settings."))
+					templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Search already works with Moviestracker's shared TMDB key. Check JacRed and the torrent engine; you can change all of this later under Settings."))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/sources.templ`, Line: 87, Col: 190}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/sources.templ`, Line: 87, Col: 182}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 					if templ_7745c5c3_Err != nil {
@@ -193,9 +193,9 @@ func SourcesPage(user *auth.User, v SourcesView) templ.Component {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var7 string
-					templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Add a TMDB key, check JacRed and choose your torrent engine. You can change all of this later under Settings."))
+					templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "Add a TMDB key, then check JacRed and the torrent engine. You can change all of this later under Settings."))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/sources.templ`, Line: 89, Col: 147}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/sources.templ`, Line: 89, Col: 144}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 					if templ_7745c5c3_Err != nil {

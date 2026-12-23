@@ -201,10 +201,17 @@ templ webTorrentServerForm() {
 }
 
 // WebTorrentServers is the user's servers, one picked in this browser; those
-// saved as TorrServers can only be removed.
+// saved as TorrServers can only be removed, which is told first.
 templ WebTorrentServers(servers []store.TorrentServer) {
 	<section id="ts-servers" class="space-y-2" aria-label={ tr(ctx, "Your servers") }>
-		if supported := supportedServers(servers); len(supported) == 0 {
+		{{ old := unsupportedServers(servers) }}
+		if len(old) > 0 {
+			<div role="note" class="alert alert-warning alert-soft text-sm">
+				@Icon("triangle-alert", "size-4")
+				<span>{ tr(ctx, "Moviestracker no longer works with TorrServer. Add a seedpipe server to keep streaming, then remove the TorrServer entries below.") }</span>
+			</div>
+		}
+		if len(supportedServers(servers)) == 0 {
 			@webStreamingIntro()
 			@emptyState("server", tr(ctx, "No server yet"), tr(ctx, "Once your streaming server is running, add its address here to list and play its torrents.")) {
 				<button type="button" class="btn btn-primary btn-sm gap-2" data-on:click="$tsAddOpen = true">
@@ -226,23 +233,17 @@ templ WebTorrentServers(servers []store.TorrentServer) {
 				@webTorrentServerRemove(s)
 			</div>
 		}
-		if old := unsupportedServers(servers); len(old) > 0 {
-			<div role="note" class="alert alert-warning alert-soft text-sm">
-				@Icon("triangle-alert", "size-4")
-				<span>{ tr(ctx, "Moviestracker no longer works with TorrServer. Add a seedpipe server to keep streaming, then remove the TorrServer entries below.") }</span>
-			</div>
-			for _, s := range old {
-				<div class="flex items-center gap-3 rounded-box bg-base-200/60 border border-base-content/10 px-4 py-3">
-					<div class="min-w-0 grow opacity-70">
-						<p class="font-semibold truncate">
-							{ s.Name }
-							<span class="badge badge-warning badge-soft badge-sm ms-1">{ tr(ctx, "Not supported") }</span>
-						</p>
-						<p class="text-xs font-mono text-base-content/70 truncate">{ s.URL }</p>
-					</div>
-					@webTorrentServerRemove(s)
+		for _, s := range old {
+			<div class="flex items-center gap-3 rounded-box bg-base-200/60 border border-base-content/10 px-4 py-3">
+				<div class="min-w-0 grow opacity-70">
+					<p class="font-semibold truncate">
+						{ s.Name }
+						<span class="badge badge-warning badge-soft badge-sm ms-1">{ tr(ctx, "Not supported") }</span>
+					</p>
+					<p class="text-xs font-mono text-base-content/70 truncate">{ s.URL }</p>
 				</div>
-			}
+				@webTorrentServerRemove(s)
+			</div>
 		}
 	</section>
 }

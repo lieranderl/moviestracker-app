@@ -198,11 +198,11 @@ const hlsPlayable = `($gst && $_mkv)`
 
 // torrPlayerStatsStream keeps the stats row and the media info current from
 // one server stream while the player is open. The effect reruns when the file
-// changes: Datastar then cancels the element's previous request, and closing
-// the player sends stop=1 so the old stream ends.
+// changes or the player closes: 'cleanup' ends the stream before, which
+// Datastar otherwise does only for a request to the same address.
 const torrPlayerStatsStream = `$playerOpen && $activeHash
-	? @get('/api/torrents/player-stats?stream=true&hash=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex, {filterSignals: {include: /^$/}})
-	: @get('/api/torrents/player-stats?stop=1', {filterSignals: {include: /^$/}})`
+	? @get('/api/torrents/player-stats?stream=true&hash=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex, {filterSignals: {include: /^$/}, requestCancellation: 'cleanup'})
+	: @get('/api/torrents/player-stats?stop=1', {filterSignals: {include: /^$/}, requestCancellation: 'cleanup'})`
 
 // torrControlsShown keeps the control bar up while paused, while the pointer
 // moved in the last 3s, or while a track or playlist menu is open.
@@ -1031,7 +1031,7 @@ templ torrPlayerModalFor(browser bool) {
 		</div>
 		<div class="mt-4 flex flex-wrap items-center gap-2 pt-3 border-t border-base-content/10">
 			<div role="group" aria-label={ tr(ctx, "Direct: the original file") } class="w-full flex flex-wrap items-center gap-2" data-show="$streamCleanUrl">
-				<span class="badge badge-sm badge-primary badge-soft font-bold w-14 justify-center">{ tr(ctx, "Direct") }</span>
+				<span class="badge badge-sm badge-primary badge-soft font-bold min-w-14 justify-center">{ tr(ctx, "Direct") }</span>
 				<button type="button" data-on:click={ "window.copyLink($streamCleanUrl, $linkOrigin).then(ok => { $toastError = !ok; $toast = ok ? " + trJS(ctx, "Direct link copied") + " : " + trJS(ctx, "Copy failed") + " })" } class="btn btn-xs btn-outline btn-primary gap-1.5">
 					@Icon("link", "size-3.5")
 					{ tr(ctx, "Copy link") }
@@ -1300,7 +1300,8 @@ templ TorrPlayerStats(t *torrents.Torrent, file int, info torrents.MediaInfo) {
 					{ tr(ctx, health.Label) }
 				</span>
 			}
-			if playing && stream.BufferKnown {
+			// Nothing ahead while it keeps up: the player has read the file to its end.
+			if playing && stream.BufferKnown && (stream.Buffered >= time.Second || stream.Health != torrents.HealthOK) {
 				@torrStatBadge("database", tr(ctx, "Video ready ahead of the player"), bufferSeconds(ctx, stream))
 			}
 			@torrStatBadge("arrow-down", tr(ctx, "Download speed"), t.FormattedDownloadSpeed())

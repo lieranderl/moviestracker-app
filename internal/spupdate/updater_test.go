@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -202,6 +203,7 @@ type fixture struct {
 	managed  bool
 	enabled  bool
 	library  func(context.Context) (int, error)
+	answers  string // the version seedpipe says it is, "" for the bundled one
 }
 
 // setup is an updater for a running seedpipe of the bundled version, or for
@@ -222,7 +224,7 @@ func setup(t *testing.T, g *github, bare bool, change ...func(*fixture)) *fixtur
 	}
 	if !bare {
 		cfg.Version = seedpipe.Bundled().Version
-		at := filepath.Join(t.TempDir(), cfg.Version)
+		at := filepath.Join(t.TempDir(), cmp.Or(f.answers, cfg.Version))
 		if err := os.MkdirAll(at, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -312,6 +314,28 @@ func TestANewerReleaseIsFoundAndInstalled(t *testing.T) {
 	if st := f.Status(); st.Phase != spupdate.Idle {
 		t.Errorf("phase after closing the message = %q", st.Phase)
 	}
+}
+
+// Someone may put another seedpipe beside Moviestracker than the one it ships
+// with. Pages name the one that runs; the shipped version is not offered,
+// since the next start would prefer the one beside Moviestracker again.
+func TestTheVersionThatRunsIsShown(t *testing.T) {
+	g := newGitHub(t)
+	g.release(t, seedpipe.Bundled().Version)
+	f := setup(t, g, false, func(f *fixture) { f.answers = "1.0.0" })
+	f.RefreshIfDue(t.Context())
+	if st := f.Status(); st.Installed != "1.0.0" || st.Newest != "" {
+		t.Fatalf("status = %+v, want 1.0.0 in use and nothing offered", st)
+	}
+	v := next(t, 1, 0)
+	g.release(t, v)
+	if err := f.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.ends(t); st.Phase != spupdate.Done || st.Installed != v {
+		t.Fatalf("status = %+v, want %s installed", st, v)
+	}
+	f.runs(t, v)
 }
 
 func TestOnlyStableCompatibleReleasesAreOffered(t *testing.T) {

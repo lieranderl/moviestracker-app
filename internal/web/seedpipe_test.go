@@ -154,6 +154,20 @@ func TestASavedTorrentServerIsKeptButOnlyToBeRemoved(t *testing.T) {
 	}
 }
 
+// Someone who only ever had a TorrServer is told first why it stopped, above
+// the long guide to seedpipe.
+func TestAUserWithOnlyATorrServerIsToldBeforeTheGuide(t *testing.T) {
+	h, session, users := torrentServers(t)
+	if _, err := users.SaveTorrentServer(context.Background(), "1098765", store.TorrentServer{Name: "Old box", URL: "http://localhost:8090"}); err != nil {
+		t.Fatal(err)
+	}
+	page := getWith(t, h, "/torrents", session).Body.String()
+	note, guide := strings.Index(page, "Moviestracker no longer works with TorrServer"), strings.Index(page, "What is seedpipe?")
+	if note < 0 || guide < 0 || note > guide {
+		t.Errorf("the notice is at %d and the guide at %d, want the notice first", note, guide)
+	}
+}
+
 func TestRemovingTheLastSeedpipeDoesNotPickATorrServer(t *testing.T) {
 	h, session, users := torrentServers(t)
 	_, pipe := legacyServers(t, users)

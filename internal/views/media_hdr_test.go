@@ -80,3 +80,17 @@ func TestTheStatsRowShowsHowThePlayingFileDownloads(t *testing.T) {
 		}
 	}
 }
+
+// A player that has read the file to its end has nothing ahead of it: that
+// is no empty buffer, unlike in a file that downloads too slowly.
+func TestAnEmptyBufferIsShownOnlyWhenPlaybackMaySuffer(t *testing.T) {
+	stats := func(health torrents.Health) string {
+		return render(t, views.TorrPlayerStats(&torrents.Torrent{Streams: []torrents.Stream{{File: 1, Health: health, BufferKnown: true}}}, 1, torrents.MediaInfo{}))
+	}
+	if out := stats(torrents.HealthOK); strings.Contains(out, "Buffer") {
+		t.Errorf("a file read to its end shows an empty buffer:\n%s", out)
+	}
+	if out := stats(torrents.HealthTooSlow); !strings.Contains(out, "Buffer 0 s") {
+		t.Errorf("a file too slow to play hides its empty buffer:\n%s", out)
+	}
+}

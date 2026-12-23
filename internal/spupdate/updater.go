@@ -186,12 +186,14 @@ func (u *Updater) Close() {
 	}
 }
 
-// installed is the version in use, when known.
+// installed is the version in use, when known: what the running seedpipe says
+// it is, since one put beside Moviestracker by hand is not always the version
+// Moviestracker ships with.
 func (u *Updater) installed() string {
-	if v := u.cfg.Launcher.Program().Version; v != "" {
-		return v
+	if st := u.cfg.Launcher.Status(); st.State == seedpipe.Running && st.Version != "" {
+		return st.Version
 	}
-	return u.cfg.Launcher.Status().Version
+	return u.cfg.Launcher.Program().Version
 }
 
 // Status reports the update and what there is to install.
@@ -203,7 +205,7 @@ func (u *Updater) Status() Status {
 	if u.phase == Downloading {
 		st.Downloaded, st.Total = u.downloaded.Load(), u.total
 	}
-	if u.newest != nil && (missing || newer(u.newest.version, installed)) {
+	if u.newest != nil && (missing || u.newer(u.newest.version, installed)) {
 		st.Newest, st.Notes = u.newest.version.String(), u.newest.notes
 		bad, err := seedpipe.BadVersions(u.cfg.DataDir)
 		st.Bad = err == nil && bad[st.Newest] != ""
@@ -211,11 +213,16 @@ func (u *Updater) Status() Status {
 	return st
 }
 
-// newer reports whether v comes after installed; an unknown version is
+// newer reports whether v comes after installed, and after the program's own
+// version, which the next start would prefer to v; an unknown version is
 // taken as older.
-func newer(v seedpipe.Version, installed string) bool {
-	have, ok := seedpipe.ParseVersion(installed)
-	return !ok || have.Less(v)
+func (u *Updater) newer(v seedpipe.Version, installed string) bool {
+	for _, have := range []string{installed, u.cfg.Launcher.Program().Version} {
+		if have, ok := seedpipe.ParseVersion(have); ok && !have.Less(v) {
+			return false
+		}
+	}
+	return true
 }
 
 // Start begins installing the newest release unless an update runs; it
@@ -274,7 +281,7 @@ func (u *Updater) update(ctx context.Context) error {
 	known := func() *release {
 		u.mu.Lock()
 		defer u.mu.Unlock()
-		if u.newest == nil || (!first && !newer(u.newest.version, u.installed())) {
+		if u.newest == nil || (!first && !u.newer(u.newest.version, u.installed())) {
 			return nil
 		}
 		return u.newest
