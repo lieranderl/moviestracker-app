@@ -296,7 +296,7 @@ test("a file played as HLS offers seedpipe's tracks, once it has read them", asy
   const tracks = [{ id: "2", kind: "audio", codec: "A_AC3", language: "rus", name: "Dub", default: true, enabled: true, supported: true }];
   serveTorrent([{ index: 0, path: ["Sintel", "Sintel.mkv"], bytes: 10 }, { index: 1, path: ["Sintel", "Trailer.mp4"], bytes: 1 }, { index: 2, path: ["Sintel", "Sintel 3D.mk3d"], bytes: 9 }], {
     "/files/2/tracks": () => Response.json({ state: "ready", tracks }),
-    "/files/0/tracks": () => Response.json(reads++ === 0 ? { state: "pending", tracks: [] } : { state: "ready", tracks }),
+    "/files/0/tracks": () => Response.json(reads++ === 0 ? { state: "pending" } : { state: "ready", tracks }),
   });
   const { el, events } = heard("ts-player");
   await client.tsPlayerLoad(el, "https://tracks.example", hash, 1, "hls", 7);
@@ -309,6 +309,21 @@ test("a file played as HLS offers seedpipe's tracks, once it has read them", asy
   // An MK3D is an MKV in 3D.
   await client.tsPlayerLoad(el, "https://tracks.example", hash, 3, "hls", 9);
   expect(events.at(-1)).toMatchObject({ nonce: 9, mkv: true, tracks: { state: "ready", tracks } });
+});
+
+test("a film seedpipe has only stored is loaded, so its tracks can be offered", async () => {
+  let loaded = false;
+  const tracks = [{ id: "2", kind: "audio", codec: "A_AC3", language: "rus", name: "Dub", default: true, enabled: true, supported: true }];
+  serveTorrent([{ index: 0, path: ["Sintel.mkv"], bytes: 10 }], {
+    "/files/0/tracks": () => Response.json(loaded ? { state: "ready", tracks } : { state: "pending" }),
+    "/files/0/prebuffer": () => {
+      loaded = true;
+      return Response.json({ session_id: 1, ready: false });
+    },
+  });
+  const { el, events } = heard("ts-player");
+  await client.tsPlayerLoad(el, "https://stored.example", hash, 1, "hls", 7);
+  expect(events.at(-1)).toMatchObject({ nonce: 7, tracks: { state: "ready", tracks } });
 });
 
 test("a file whose name could not be read is still offered for conversion", async () => {

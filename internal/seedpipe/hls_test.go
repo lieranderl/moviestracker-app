@@ -30,6 +30,7 @@ const (
 // hlsFake is a seedpipe 0.7.0 with desktop HLS: its control routes take the
 // token, its signed /hls paths none.
 type hlsFake struct {
+	loaded bool   // the torrent of file 3 is loaded, not only stored
 	off    bool   // desktop HLS is off
 	busy   bool   // both sessions are in use
 	status string // GET /api/v1/hls/{sessionID}
@@ -83,6 +84,15 @@ func (f *hlsFake) start(t *testing.T) *seedpipe.Engine {
 			_, _ = w.Write([]byte(mkvTracks))
 		case p == "/api/v1/torrents/"+bunnyHash+"/files/0/tracks":
 			_, _ = w.Write([]byte(`{"state":"unavailable"}`))
+		// A torrent seedpipe has only stored, as after a restart: nothing
+		// reads its files until something loads it.
+		case p == "/api/v1/torrents/"+bunnyHash+"/files/2/tracks" && !f.loaded:
+			_, _ = w.Write([]byte(`{"state":"pending"}`))
+		case p == "/api/v1/torrents/"+bunnyHash+"/files/2/tracks":
+			_, _ = w.Write([]byte(mkvTracks))
+		case p == "/api/v1/torrents/"+bunnyHash+"/files/2/prebuffer" && r.Method == http.MethodPost:
+			f.loaded = true
+			_, _ = w.Write([]byte(`{"session_id":1,"ready":false}`))
 		case p == "/api/v1/torrents/"+bunnyHash+"/files/1/hls" && r.Method == http.MethodPost:
 			if f.busy {
 				problemReply(w, http.StatusTooManyRequests, "https://seedpipe.dev/problems/hls-busy")
@@ -129,6 +139,18 @@ func TestAFilesTracksReadAsMoviestrackersOwn(t *testing.T) {
 	}
 	if _, err := eng.MediaTracks(context.Background(), bunnyHash, 0); err == nil {
 		t.Error("file 0 was asked for: files are numbered from 1")
+	}
+}
+
+func TestTheTracksOfATorrentSeedpipeHasOnlyStoredAreReadOnceItIsLoaded(t *testing.T) {
+	eng := (&hlsFake{}).start(t)
+	first, err := eng.MediaTracks(context.Background(), bunnyHash, 3)
+	if err != nil || first.State != torrents.TracksPending {
+		t.Fatalf("first answer = %+v, %v, want pending", first, err)
+	}
+	second, err := eng.MediaTracks(context.Background(), bunnyHash, 3)
+	if err != nil || second.State != torrents.TracksReady || len(second.Tracks) != 4 {
+		t.Errorf("asked again = %+v, %v, want the file's tracks", second, err)
 	}
 }
 

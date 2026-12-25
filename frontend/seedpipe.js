@@ -287,12 +287,15 @@ const absolute = (url, value) => {
 
 // tracks is a file's (numbered from 1) Matroska tracks: { state: "pending" |
 // "unavailable" | "ready", tracks: [{ id, kind, codec, language, name,
-// default, forced, enabled, supported }] } as seedpipe lists them.
+// default, forced, enabled, supported }] } as seedpipe lists them. While they
+// are pending seedpipe is told to read the file: it reads nothing of a torrent
+// it has only stored, as after a restart, until something loads it.
 export const tracks = async (url, hash, index, signal) => {
   const res = await call(url, `${fileHls(hash, index)}/tracks`, { signal });
-  const value = must(res);
-  if (typeof value?.state !== "string" || !Array.isArray(value.tracks)) throw malformed(res.status);
-  return { state: value.state, tracks: value.tracks };
+  const { state, tracks: list = [] } = must(res) ?? {};
+  if (typeof state !== "string" || !Array.isArray(list)) throw malformed(res.status);
+  if (state === "pending") await call(url, `${fileHls(hash, index)}/prebuffer`, { method: "POST", json: { seconds: 1 }, signal });
+  return { state, tracks: list };
 };
 
 // hlsStart starts converting a file (numbered from 1) at startMs, with the

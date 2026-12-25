@@ -200,8 +200,9 @@ const hashOK = (hash) => /^[a-f0-9]{40}$/i.test(hash);
 const fileOK = (url, hash, index) => webAddress(url) && hashOK(hash) && Number.isSafeInteger(index) && index > 0;
 
 // readTracks reads the tracks seedpipe can convert, asking again while it
-// still reads the file's header. null when it cannot tell: the conversion
-// then plays the file's default audio.
+// still reads the file's header (it holds each answer for up to 3 s while it
+// waits for it). null when it cannot tell: the conversion then plays the
+// file's default audio.
 const readTracks = async (url, hash, index, signal) => {
   for (let attempt = 0; attempt < 6 && !signal.aborted; attempt++) {
     let tracks;
@@ -212,7 +213,7 @@ const readTracks = async (url, hash, index, signal) => {
     }
     if (tracks.state === "ready") return tracks;
     if (tracks.state !== "pending") return null;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
   return null;
 };
@@ -234,8 +235,9 @@ window.tsPlayerLoad = async (el, url, hash, index, kind, nonce) => {
   const files = result.value?.files;
   const file = files?.find((f) => f.index === index - 1);
   if ((result.problem === "status" && result.status === 404) || (files?.length && !file)) result = { problem: "missing", status: 404 };
-  // seedpipe converts only MKV files (MK3D is one in 3D): others play Direct. A file whose name
-  // could not be read may be one: seedpipe then says if it converts.
+  // seedpipe converts only MKV files (MK3D is one in 3D): others play Direct.
+  // A file whose name could not be read may be one: seedpipe then says if it
+  // converts.
   const mkv = !file || /\.mk(v|3d)$/i.test(filePath(file));
   const [tracks, media] = result.problem
     ? [null, null]
