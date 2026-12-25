@@ -215,6 +215,26 @@ func TestADownloadedGStreamerRestartsTheSeedpipeMoviestrackerRuns(t *testing.T) 
 	}
 }
 
+// A seedpipe update is rolled back when the torrents are gone after it. A
+// restart forgets magnets that failed or whose info has not come, so they
+// are no torrents to lose.
+func TestASeedpipeUpdateCountsOnlyTorrentsARestartKeeps(t *testing.T) {
+	sp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/torrents":
+			_, _ = w.Write([]byte(`[{"info_hash":"aa","file_count":1,"asleep":true}]`))
+		case "/api/v1/torrents/aa/files":
+			_, _ = w.Write([]byte(`[{"index":0,"path":["film.mkv"],"bytes":5}]`))
+		case "/api/v1/adds":
+			_, _ = w.Write([]byte(`[{"info_hash":"bb","state":"resolving"},{"info_hash":"cc","state":"failed"}]`))
+		}
+	}))
+	t.Cleanup(sp.Close)
+	if n, err := torrentsKept(t.Context(), seedpipe.NewEngine(sp.URL, "")); err != nil || n != 1 {
+		t.Errorf("counted %d torrents (%v), want 1", n, err)
+	}
+}
+
 func TestAnExternalSeedpipeChosenDuringTheRestartIsLeftInUse(t *testing.T) {
 	managed := true
 	var used []string

@@ -122,6 +122,9 @@ const (
 	StateClosed
 	// StateIdle is a torrent kept by the engine but not connected.
 	StateIdle
+	// StateFailed is a magnet the engine gave up on: no peer sent its info,
+	// so it holds no torrent, only that it failed.
+	StateFailed
 )
 
 // Torrent is a torrent the engine holds, with its live stats.
@@ -235,6 +238,8 @@ func (t Torrent) StatusLabel() string {
 		return "Closed"
 	case StateIdle:
 		return "Idle · saved"
+	case StateFailed:
+		return "Failed"
 	default:
 		return "Dropped"
 	}
@@ -249,6 +254,8 @@ func (t Torrent) StatusBadgeClass() string {
 		return "badge-warning badge-soft text-warning"
 	case StateIdle:
 		return "badge-neutral badge-soft text-base-content/70"
+	case StateFailed:
+		return "badge-error badge-soft text-error"
 	default:
 		return "badge-ghost text-base-content/60"
 	}

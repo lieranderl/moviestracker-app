@@ -177,6 +177,7 @@ func TestARecentTorrentOpensItsTitle(t *testing.T) {
 		{Hash: "a", Title: "Dune", Added: time.Unix(3, 0), TMDB: torrents.TitleRef{Kind: "movie", ID: 438631}},
 		{Hash: "b", Title: "Andor", Added: time.Unix(2, 0)},
 		{Hash: "c", Title: "Unknown", Added: time.Unix(1, 0)},
+		{Hash: "d", State: torrents.StateFailed}, // was not added after all
 	}
 	page := func(hash string) string {
 		if hash == "b" {

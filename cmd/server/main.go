@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -29,6 +30,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/sources"
 	"github.com/lieranderl/moviestracker-app/internal/spupdate"
 	"github.com/lieranderl/moviestracker-app/internal/streams"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/tsimport"
 	"github.com/lieranderl/moviestracker-app/internal/update"
 )
@@ -381,10 +383,18 @@ func newSeedpipeUpdater(dataDir string, env config.Env, store *config.Store, l *
 		Managed:  func() bool { return managedChosen(env, store.State().Seedpipe) },
 		Enabled:  func() bool { return !store.State().Updates.Off },
 		Library: func(ctx context.Context) (int, error) {
-			list, err := seedpipe.NewEngine(l.Endpoint()).List(ctx)
-			return len(list), err
+			return torrentsKept(ctx, seedpipe.NewEngine(l.Endpoint()))
 		},
 	})
+}
+
+// torrentsKept counts the torrents a restart of seedpipe keeps: not magnets
+// whose info has not come, or that failed for want of it.
+func torrentsKept(ctx context.Context, engine *seedpipe.Engine) (int, error) {
+	list, err := engine.List(ctx)
+	return len(slices.DeleteFunc(list, func(t torrents.Torrent) bool {
+		return t.GettingInfo() || t.State == torrents.StateFailed
+	})), err
 }
 
 // startSeedpipe starts the seedpipe Moviestracker runs, if it runs one, and

@@ -725,6 +725,15 @@ func TestPickingThePlayingAudioTrackKeepsTheRememberedLanguage(t *testing.T) {
 	}
 }
 
+// The card a release's page shows of its download says when it failed,
+// without empty peers and speed.
+func TestADownloadThatFailedSaysWhy(t *testing.T) {
+	out := html.UnescapeString(render(t, views.TorrActivityStats(&torrents.Torrent{Hash: "hash1", State: torrents.StateFailed})))
+	if !strings.Contains(out, ">Failed<") || !strings.Contains(out, "No peer sent its info") || strings.Contains(out, "0 B/s") {
+		t.Errorf("a failed download reads:\n%s", out)
+	}
+}
+
 // A torrent card stays calm: only removing is red, an idle torrent shows no
 // empty peers and speeds, and the hash stays out of the text.
 func TestATorrentCardKeepsRedForRemovingAndHidesWhatIsEmpty(t *testing.T) {

@@ -673,6 +673,11 @@ templ torrentCard(links StreamLinks, t torrents.Torrent) {
 						</div>
 					</div>
 				</details>
+			} else if t.State == torrents.StateFailed {
+				<p class="flex items-center gap-2 text-xs text-base-content/70 bg-base-100/50 p-2.5 rounded-field border border-base-content/10 mt-auto">
+					@Icon("triangle-alert", "size-3.5 text-error")
+					{ tr(ctx, "No peer sent its info") }
+				</p>
 			} else {
 				<div class="flex items-center justify-between text-xs text-base-content/70 bg-base-100/50 p-2.5 rounded-field border border-base-content/10 mt-auto">
 					<span class="flex items-center gap-2 font-mono">

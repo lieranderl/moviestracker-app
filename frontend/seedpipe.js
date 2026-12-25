@@ -130,8 +130,8 @@ const withFiles = async (url, summary, signal) => {
 const maxListed = 500;
 
 // list is the torrents seedpipe holds, page by page, each with its files,
-// then the magnets it is still resolving, up to maxListed: { value } or a
-// problem.
+// then the magnets it is still resolving and those it gave up on (state
+// "failed"), up to maxListed: { value } or a problem.
 export const list = async (url, signal) => {
   const out = [];
   const seen = new Set();
@@ -151,7 +151,9 @@ export const list = async (url, signal) => {
   }
   const adds = await call(url, "api/v1/adds", { signal });
   for (const job of Array.isArray(adds.value) ? adds.value : []) {
-    if (job?.state === "resolving" && !seen.has(job.info_hash)) out.push({ info_hash: job.info_hash, file_count: 0 });
+    if (seen.has(job?.info_hash)) continue;
+    if (job?.state === "resolving") out.push({ info_hash: job.info_hash, file_count: 0 });
+    if (job?.state === "failed") out.push({ info_hash: job.info_hash, file_count: 0, state: "failed" });
   }
   return { value: out.slice(0, maxListed) };
 };

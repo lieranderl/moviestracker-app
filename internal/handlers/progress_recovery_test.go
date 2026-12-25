@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"html"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -33,6 +34,20 @@ func TestContinuingAFileTheEngineNoLongerHasLeadsBackToItsSources(t *testing.T) 
 		if !strings.Contains(page, want) {
 			t.Errorf("the torrents page lacks %q", want)
 		}
+	}
+}
+
+// A torrent added again whose magnet no peer answers has no file to play
+// either, and nothing to save over where the account stopped.
+func TestContinuingATorrentThatFailedLeadsBackToItsSources(t *testing.T) {
+	s, sp := goneServer(t)
+	sp.Hold(SeedpipeTorrent{Hash: duneHash, Failed: true})
+	page := html.UnescapeString(get(t, s, "/torrents?play="+duneHash+"&file=2", true).Body.String())
+	if strings.Contains(page, `id="torr-autoplay"`) || !strings.Contains(page, `id="resume-missing"`) {
+		t.Error("the player opens on a torrent that failed")
+	}
+	if code := postProgress(t, s, `{"hash":"`+duneHash+`","index":2,"position":9,"duration":9360.2}`, true).Code; code != http.StatusBadRequest {
+		t.Errorf("saving progress in a torrent that failed = %d, want 400", code)
 	}
 }
 

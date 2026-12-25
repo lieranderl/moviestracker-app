@@ -153,8 +153,8 @@ func TestSeedpipeTorrentsReadAsMoviestrackersOwn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 3 {
-		t.Fatalf("listed %d torrents, want both pages and the add still resolving", len(list))
+	if len(list) != 4 {
+		t.Fatalf("listed %d torrents, want both pages, the add still resolving and the one that failed", len(list))
 	}
 	b := list[0]
 	if b.Hash != bunnyHash || b.Title != "Big Buck Bunny (2008)" || b.Name != "Big Buck Bunny" || b.Poster != "https://example.org/p.jpg" {
@@ -184,6 +184,9 @@ func TestSeedpipeTorrentsReadAsMoviestrackersOwn(t *testing.T) {
 	}
 	if list[2].Hash != "cccc" || !list[2].GettingInfo() {
 		t.Errorf("a magnet still resolving = %+v", list[2])
+	}
+	if f := list[3]; f.Hash != "dddd" || f.StatusLabel() != "Failed" || f.GettingInfo() || f.Active() {
+		t.Errorf("a magnet no peer sent the info of = %+v (%s), want it listed as failed", f, f.StatusLabel())
 	}
 }
 
@@ -378,7 +381,7 @@ func TestTheSeedpipeEndpointCanChange(t *testing.T) {
 		t.Errorf("endpoint = %q, want %q", got, url)
 	}
 	list, err := eng.List(context.Background())
-	if err != nil || len(list) != 2 || list[0].Hash != "bbbb" {
+	if err != nil || len(list) != 3 || list[0].Hash != "bbbb" {
 		t.Errorf("list after the switch = %+v, %v", list, err)
 	}
 	if err := eng.SetEndpoint("ftp://x", token); err == nil {
@@ -388,13 +391,13 @@ func TestTheSeedpipeEndpointCanChange(t *testing.T) {
 
 func TestTorrentsABrowserReadFromSeedpipeReadAsMoviestrackersOwn(t *testing.T) {
 	raw := `[{` + strings.TrimPrefix(bunny, "{")[:len(bunny)-2] + `,"files":` + bunnyFiles + `},` +
-		`{"info_hash":"cccc","file_count":0}]`
+		`{"info_hash":"cccc","file_count":0},{"info_hash":"dddd","file_count":0,"state":"failed"}]`
 	var listed []seedpipe.Listed
 	if err := json.Unmarshal([]byte(raw), &listed); err != nil {
 		t.Fatal(err)
 	}
 	list := seedpipe.FromBrowser(listed)
-	if len(list) != 2 {
+	if len(list) != 3 {
 		t.Fatalf("got %d torrents", len(list))
 	}
 	b := list[0]
@@ -406,5 +409,8 @@ func TestTorrentsABrowserReadFromSeedpipeReadAsMoviestrackersOwn(t *testing.T) {
 	}
 	if list[1].Hash != "cccc" || !list[1].GettingInfo() {
 		t.Errorf("a magnet still resolving = %+v", list[1])
+	}
+	if f := list[2]; f.Hash != "dddd" || f.StatusLabel() != "Failed" || f.GettingInfo() {
+		t.Errorf("a magnet no peer sent the info of = %+v (%s), want it failed", f, f.StatusLabel())
 	}
 }

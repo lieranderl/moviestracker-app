@@ -48,10 +48,10 @@ func (s *Server) handleTorrentServerPage(w http.ResponseWriter, r *http.Request)
 	if play, ok := s.progress.PlayRequest(r); ok {
 		// The file is gone when the engine answered without its torrent, or
 		// listed the torrent's files without it; a torrent listed without
-		// file metadata may still have it.
+		// file metadata may still have it, unless it failed.
 		gone := listErr == nil && info.Online()
 		for _, t := range list {
-			if !strings.EqualFold(t.Hash, play.Hash) {
+			if !strings.EqualFold(t.Hash, play.Hash) || t.State == torrents.StateFailed {
 				continue
 			}
 			gone = gone && len(t.Files) > 0

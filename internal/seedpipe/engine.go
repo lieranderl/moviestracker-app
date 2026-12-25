@@ -175,14 +175,18 @@ type file struct {
 	ResumeFinished   bool     `json:"resume_finished"`
 }
 
-// addJob is a magnet seedpipe is still resolving.
+// addJob is a magnet seedpipe is still resolving, or gave up on in the last
+// ten minutes.
 type addJob struct {
 	InfoHash string `json:"info_hash"`
 	State    string `json:"state"`
 }
 
+// addStates are an addJob's states as the engine model's.
+var addStates = map[string]torrents.State{"resolving": torrents.StateResolving, "failed": torrents.StateFailed}
+
 // List is every torrent seedpipe holds, page by page, then the magnets it is
-// still resolving.
+// still resolving and those it gave up on.
 func (e *Engine) List(ctx context.Context) ([]torrents.Torrent, error) {
 	c, err := e.client()
 	if err != nil {
@@ -216,8 +220,8 @@ func (e *Engine) List(ctx context.Context) ([]torrents.Torrent, error) {
 	var adds []addJob
 	if _, err := c.get(ctx, "/api/v1/adds", &adds); err == nil {
 		for _, a := range adds {
-			if a.State == "resolving" && !seen[a.InfoHash] {
-				out = append(out, torrents.Torrent{Hash: a.InfoHash, State: torrents.StateResolving})
+			if state, ok := addStates[a.State]; ok && !seen[a.InfoHash] {
+				out = append(out, torrents.Torrent{Hash: a.InfoHash, State: state})
 			}
 		}
 	}
@@ -291,9 +295,11 @@ func toFiles(raw []file) []torrents.File {
 // Listed is a torrent as a browser read it from seedpipe for the web app:
 // its summary (GET /api/v1/torrents) and, once read, its files (GET
 // /api/v1/torrents/{ih}/files) and live stats (GET …/status, for the torrent
-// it plays). A magnet still resolving is just its info_hash.
+// it plays). A magnet still resolving is just its info_hash, one seedpipe
+// gave up on also its state, "failed".
 type Listed struct {
 	summary
+	State  string         `json:"state,omitempty"`
 	Files  []file         `json:"files,omitempty"`
 	Status *torrentStatus `json:"status,omitempty"`
 }
@@ -304,6 +310,9 @@ func FromBrowser(list []Listed) []torrents.Torrent {
 	out := make([]torrents.Torrent, 0, len(list))
 	for _, l := range list {
 		t := toTorrent(l.summary)
+		if state, ok := addStates[l.State]; ok {
+			t.State = state
+		}
 		if len(l.Files) > 0 {
 			t.Files = toFiles(l.Files)
 		}

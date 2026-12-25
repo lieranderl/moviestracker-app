@@ -23,6 +23,7 @@ func TestATorrentSaysPlainlyWhetherItIsIdleOrActive(t *testing.T) {
 		{torrents.Torrent{State: torrents.StateClosed}, "Closed", false},
 		{torrents.Torrent{State: torrents.StateResolving}, "Getting Info", false},
 		{torrents.Torrent{State: torrents.StateAdded}, "Added", false},
+		{torrents.Torrent{State: torrents.StateFailed}, "Failed", false},
 		{torrents.Torrent{}, "Dropped", false},
 	} {
 		if got := c.t.StatusLabel(); got != c.label {

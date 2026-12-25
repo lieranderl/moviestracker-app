@@ -53,18 +53,20 @@ test("an http seedpipe on another computer cannot be reached from the https page
   expect(requests).not.toHaveBeenCalled();
 });
 
-test("a seedpipe's list holds every page of torrents with their files, and the magnets it is resolving", async () => {
+test("a seedpipe's list holds every page of torrents with their files, and the magnets it is resolving or gave up on", async () => {
   const other = "1111111111111111111111111111111111111111";
   const resolving = "2222222222222222222222222222222222222222";
+  const failed = "3333333333333333333333333333333333333333";
   routes["GET /api/v1/torrents?limit=500"] = () => json([{ info_hash: hash, name: "Sintel", file_count: 1 }], { headers: { "X-Next-Cursor": "c2" } });
   routes["GET /api/v1/torrents?limit=500&cursor=c2"] = () => json([{ info_hash: other, name: "Waiting", file_count: 0 }]);
   routes[`GET /api/v1/torrents/${hash}/files`] = () => json([{ index: 0, path: "Sintel.mkv", length: 10 }]);
-  routes["GET /api/v1/adds"] = () => json([{ info_hash: resolving, state: "resolving" }, { info_hash: hash, state: "done" }]);
+  routes["GET /api/v1/adds"] = () => json([{ info_hash: resolving, state: "resolving" }, { info_hash: failed, state: "failed", error: "metadata timeout" }, { info_hash: hash, state: "failed" }]);
   expect(await seedpipe.list(server)).toEqual({
     value: [
       { info_hash: hash, name: "Sintel", file_count: 1, files: [{ index: 0, path: "Sintel.mkv", length: 10 }] },
       { info_hash: other, name: "Waiting", file_count: 0 },
       { info_hash: resolving, file_count: 0 },
+      { info_hash: failed, file_count: 0, state: "failed" },
     ],
   });
 });
