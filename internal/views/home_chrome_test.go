@@ -169,6 +169,61 @@ func TestTheBillboardLeavesRoomForTheFirstRow(t *testing.T) {
 	}
 }
 
+// billboard is the billboard of two movies: its own tag, with the timer and
+// what the pointer and the keyboard do to it, and the whole of it.
+func billboard(t *testing.T) (tag, out string) {
+	t.Helper()
+	out = html.UnescapeString(render(t, views.HeroBillboard([]tmdb.MediaItem{
+		{ID: 1, Title: "Dune", MediaType: "movie", TrailerKey: "abc"}, {ID: 2, Title: "Arrival", MediaType: "movie"},
+	})))
+	tag, _, _ = strings.Cut(out, `class="relative w-full`)
+	return tag, out
+}
+
+// Stop Preview stops the trailer that plays, however it started, and the
+// pointer resting on the button does not start it again.
+func TestAStoppedTrailerStaysStoppedUnderTheRestingPointer(t *testing.T) {
+	tag, out := billboard(t)
+	button := regexp.MustCompile(`(?s)<button[^>]*data-on:click="\$heroPlayTrailer = [^>]*>.*?</button>`).FindString(out)
+	if button == "" {
+		t.Fatal("the preview button does not act on the trailer that plays")
+	}
+	for _, want := range []string{
+		`$heroPlayTrailer = !$heroPlayTrailer; $heroPaused = $heroPlayTrailer; $heroStopped = !$heroPlayTrailer`,
+		`data-attr:aria-pressed="$heroPlayTrailer"`,
+		`data-text="$heroPlayTrailer ? 'Stop Preview' : 'Play Preview'"`,
+		`data-class:hidden="$heroPlayTrailer"`, `data-class:hidden="!$heroPlayTrailer"`,
+	} {
+		if !strings.Contains(button, want) {
+			t.Errorf("the preview button lacks %q:\n%s", want, button)
+		}
+	}
+	if !strings.Contains(tag, "if ($heroElapsed >= 3 && !$heroStopped) { $heroPlayTrailer = true }") {
+		t.Errorf("the timer starts a stopped trailer again: %s", tag)
+	}
+	if enter := regexp.MustCompile(`data-on:mouseenter="[^"]*"`).FindString(tag); !strings.Contains(enter, "$heroStopped = false") {
+		t.Errorf("pointing at the billboard anew does not allow trailers again: %s", enter)
+	}
+	if next := regexp.MustCompile(`<button[^>]*aria-label="Next slide"`).FindString(out); !strings.Contains(next, "$heroStopped = false") {
+		t.Errorf("the next slide keeps its trailer stopped: %s", next)
+	}
+}
+
+// A slide a keyboard user is on stays until they leave the billboard; a
+// mouse click on one of its buttons does not hold it.
+func TestTheBillboardWaitsForAKeyboardUser(t *testing.T) {
+	tag, _ := billboard(t)
+	for _, want := range []string{
+		"else if ($heroElapsed >= 5 && !$heroFocused)",
+		`data-on:focusin="$heroFocused = evt.target.matches(':focus-visible')"`,
+		`data-on:focusout="if ($heroFocused && !el.contains(evt.relatedTarget)) { $heroFocused = false; $heroElapsed = 0 }"`,
+	} {
+		if !strings.Contains(tag, want) {
+			t.Errorf("the billboard lacks %q:\n%s", want, tag)
+		}
+	}
+}
+
 // A torrent in "Recently added torrents" opens its title's page when
 // the title is known (from the torrent's data, or the app's own match),
 // and torrent server when it is not.
