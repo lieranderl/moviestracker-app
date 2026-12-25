@@ -70,7 +70,6 @@ type Server struct {
 	progress           *Progress                         // where each account stopped watching
 	titleStates        *TitleStates                      // what each account wants to watch or watched
 	accountData        sync.RWMutex
-	localPresets       *store.DiscoveryPresetFile
 	localMappings      *store.EpisodeMappingFile
 	localProgress      *store.ProgressFile
 	customLists        *CustomLists        // the lists each account makes
@@ -152,7 +151,6 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.localPresets = presets
 	presetHandlers := NewDiscoveryPresets(presets, s.username, s.Catalog)
 	presetHandlers.guard = &s.accountData
 	s.KeepDiscoveryPresets(presetHandlers)
