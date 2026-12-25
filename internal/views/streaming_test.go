@@ -175,6 +175,26 @@ func TestTorrentCardsInARowLineUp(t *testing.T) {
 	}
 }
 
+// A torrent is shown by its title, with the release's own name below: that
+// is what tells two releases of one film apart, and it can be searched for.
+func TestATorrentCardKeepsTheReleaseNameBelowItsTitle(t *testing.T) {
+	out := render(t, views.TorrentServerListFragment(testLinks, []torrents.Torrent{
+		{Hash: "a", CleanName: "Sintel (2010)", Name: "Sintel.2010.1080p.BluRay"},
+		{Hash: "b", Name: "Cosmos.Laundromat"},
+	}))
+	for _, want := range []string{
+		`title="Sintel (2010)"`, `data-name="sintel (2010) sintel.2010.1080p.bluray"`, `>Sintel.2010.1080p.BluRay</p>`,
+		`data-name="cosmos.laundromat"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the list lacks %s", want)
+		}
+	}
+	if strings.Contains(out, ">Cosmos.Laundromat</p>") {
+		t.Error("a torrent shown by its release name repeats it")
+	}
+}
+
 func TestThePlayerNoLongerPollsFromTheBrowser(t *testing.T) {
 	out := torrPage(t, true)
 	// Timers may tidy the page (the double-tap hint), never ask the server.

@@ -149,6 +149,7 @@ type summary struct {
 	InfoHash         string `json:"info_hash"`
 	Name             string `json:"name"`
 	Title            string `json:"title"`
+	DisplayTitle     string `json:"display_title"` // the title, else one made from the name
 	SizeBytes        int64  `json:"size_bytes"`
 	ConnectedSeeders int    `json:"connected_seeders"`
 	Category         string `json:"category"`
@@ -327,7 +328,7 @@ func toTorrent(s summary) torrents.Torrent {
 		resident = s.SizeBytes * s.PiecesResident / s.PiecesTotal
 	}
 	t := torrents.Torrent{
-		Hash: s.InfoHash, Title: s.Title, Name: s.Name, Poster: s.PosterURL,
+		Hash: s.InfoHash, Title: s.Title, CleanName: s.DisplayTitle, Name: s.Name, Poster: s.PosterURL,
 		Category: categoryOf(s.Category), TMDB: TitleOf(s.DescriptionURL),
 		Size: s.SizeBytes, State: state, Loaded: resident, Buffered: resident,
 		DownloadRate: float64(s.DownloadRate), UploadRate: float64(s.UploadRate),

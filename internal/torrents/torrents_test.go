@@ -108,6 +108,13 @@ func TestATorrentIsNamedByItsTitleElseItsNameElseItsHash(t *testing.T) {
 	if got := (torrents.Torrent{Hash: hash, Title: "Custom Title", Name: "Lanterns.S01"}).DisplayName(); got != "Custom Title" {
 		t.Errorf("expected 'Custom Title', got %q", got)
 	}
+	clean := torrents.Torrent{Hash: hash, CleanName: "Lanterns S01", Name: "Lanterns.S01.1080p"}
+	if got := clean.DisplayName(); got != "Lanterns S01" {
+		t.Errorf("a torrent with a clean name is shown as %q", got)
+	}
+	if !strings.Contains(clean.MagnetLink(), "dn=Lanterns.S01.1080p") {
+		t.Errorf("the magnet link lost the release's name: %q", clean.MagnetLink())
+	}
 	named := torrents.Torrent{Hash: hash, Name: "Lanterns.S01"}
 	if named.DisplayName() != "Lanterns.S01" {
 		t.Errorf("expected 'Lanterns.S01', got %q", named.DisplayName())

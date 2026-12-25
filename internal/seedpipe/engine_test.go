@@ -117,7 +117,7 @@ const (
 		"category":"movie","title":"Big Buck Bunny (2008)","poster_url":"https://example.org/p.jpg","description_url":"https://www.themoviedb.org/movie/10378",
 		"asleep":false,"loaded":true,"persisted":true,"peers":12,"pieces_resident":250,"pieces_total":1000,"streams":1,"added_at":1796478981,
 		"download_bytes_per_sec":2048,"upload_bytes_per_sec":512,"file_count":2,"health":"good","magnet_uri":"magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"}`
-	severance = `{"info_hash":"bbbb","name":"Severance.S01","size_bytes":5000,"connected_seeders":0,"category":"series","title":"",
+	severance = `{"info_hash":"bbbb","name":"Severance.S01","display_title":"Severance S01","size_bytes":5000,"connected_seeders":0,"category":"series","title":"",
 		"description_url":"https://www.themoviedb.org/tv/95396","asleep":true,"loaded":false,"persisted":true,"peers":0,
 		"pieces_resident":0,"pieces_total":10,"streams":0,"added_at":1700000000,"download_bytes_per_sec":0,"upload_bytes_per_sec":0,"file_count":1}`
 	bunnyFiles = `[{"index":0,"path":["Big Buck Bunny.en.srt"],"bytes":140,"stream":"/stream/dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c/0/Big%20Buck%20Bunny.en.srt","watched":false},
@@ -175,6 +175,9 @@ func TestSeedpipeTorrentsReadAsMoviestrackersOwn(t *testing.T) {
 	s := list[1]
 	if s.State != torrents.StateIdle || s.Category != "tv" || s.TMDB != (torrents.TitleRef{Kind: "tv", ID: 95396}) {
 		t.Errorf("an asleep series = state %v, category %q, tmdb %+v", s.State, s.Category, s.TMDB)
+	}
+	if s.DisplayName() != "Severance S01" || s.Name != "Severance.S01" || s.Title != "" {
+		t.Errorf("a torrent without a title = %q (name %q, title %q), want seedpipe's clean name", s.DisplayName(), s.Name, s.Title)
 	}
 	if len(s.Files) != 1 || s.Files[0].Path != "Severance.S01/Severance.S01E01.mkv" {
 		t.Errorf("severance files = %+v", s.Files)

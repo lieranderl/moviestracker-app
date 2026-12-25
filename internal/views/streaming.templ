@@ -498,6 +498,11 @@ templ TorrentServerListFragment(links StreamLinks, list []torrents.Torrent) {
 templ torrentCard(links StreamLinks, t torrents.Torrent) {
 	{{
 		name := t.DisplayName()
+		// The release's own name, when it is not what the card is called.
+		release := t.Name
+		if release == name {
+			release = ""
+		}
 		videos := t.VideoFiles()
 		videoCount := len(videos)
 		page, pageLabel, pageIcon := titlePage(links, t.Hash)
@@ -505,7 +510,7 @@ templ torrentCard(links StreamLinks, t torrents.Torrent) {
 	<article
 		id={ "torr-card-" + t.Hash }
 		class="@container card bg-base-200/80 border border-base-content/10 shadow-sm hover:shadow-md transition-shadow"
-		data-name={ strings.ToLower(name) }
+		data-name={ strings.ToLower(strings.TrimSpace(name + " " + release)) }
 		data-show="!$filterQuery || el.dataset.name.includes($filterQuery.trim().toLowerCase())"
 	>
 		<div class="card-body p-4 sm:p-5 gap-3">
@@ -534,6 +539,9 @@ templ torrentCard(links StreamLinks, t torrents.Torrent) {
 								{ name }
 							}
 						</h3>
+						if release != "" {
+							<p class="text-xs text-base-content/60 truncate" title={ release }>{ release }</p>
+						}
 						<div class="flex flex-wrap items-center gap-2 text-xs">
 							<span class="badge badge-sm badge-soft badge-primary font-mono">{ t.FormattedSize() }</span>
 							<span class={ "badge badge-sm font-medium", t.StatusBadgeClass() }>{ tr(ctx, t.StatusLabel()) }</span>
