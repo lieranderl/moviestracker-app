@@ -2,12 +2,17 @@ package handlers_test
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/config"
 	"github.com/lieranderl/moviestracker-app/internal/handlers"
@@ -97,4 +102,97 @@ func TestLinksAndFilesTheEngineMustNotOpenAreRefused(t *testing.T) {
 			t.Errorf("response does not mention %q:\n%s", want, body)
 		}
 	}
+}
+
+// slowSeedpipe is the network to a seedpipe whose magnets no peer has sent
+// the info of yet. Like seedpipe it takes a magnet at once and holds the
+// answer for wait_seconds (20 when not given), then says it keeps looking.
+// The site of a .torrent link does not answer it either: it gives up on that
+// after 20 seconds, whatever wait_seconds says.
+type slowSeedpipe struct{ taken []string }
+
+func (s *slowSeedpipe) RoundTrip(r *http.Request) (*http.Response, error) {
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
+	rec := httptest.NewRecorder()
+	switch {
+	case r.URL.Path == "/api/v1/status":
+		_, _ = rec.WriteString(`{"version":"1.6.0"}`)
+	case r.URL.Path == "/api/v1/adds":
+		jobs := []map[string]string{}
+		for _, hash := range s.taken {
+			jobs = append(jobs, map[string]string{"info_hash": hash, "state": "resolving"})
+		}
+		_ = json.NewEncoder(rec).Encode(jobs)
+	case r.Method == http.MethodPost:
+		var add struct{ Link string }
+		_ = json.NewDecoder(r.Body).Decode(&add)
+		wait := 20 * time.Second
+		hash, magnet := strings.CutPrefix(add.Link, "magnet:?xt=urn:btih:")
+		if magnet {
+			if seconds, err := strconv.Atoi(r.URL.Query().Get("wait_seconds")); err == nil {
+				wait = time.Duration(seconds) * time.Second
+			}
+			s.taken = append(s.taken, hash)
+		}
+		select {
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		case <-time.After(wait):
+		}
+		if !magnet {
+			rec.WriteHeader(http.StatusBadGateway)
+			break
+		}
+		rec.Header().Set("Location", "/api/v1/adds/"+hash)
+		rec.WriteHeader(http.StatusServiceUnavailable)
+	default:
+		_, _ = rec.WriteString(`[]`)
+	}
+	return rec.Result(), nil
+}
+
+// onSlowSeedpipe runs test on a clock of its own, against a server whose
+// seedpipe is a slowSeedpipe.
+func onSlowSeedpipe(t *testing.T, test func(t *testing.T, l *local, engine *slowSeedpipe)) {
+	t.Helper()
+	engine, network := &slowSeedpipe{}, http.DefaultTransport
+	http.DefaultTransport = engine
+	t.Cleanup(func() { http.DefaultTransport = network })
+	synctest.Test(t, func(t *testing.T) {
+		test(t, newLocal(t, withAdmin(t), withSeedpipeAt(t, "http://seedpipe.test")), engine)
+	})
+}
+
+func TestAReleaseWhosePeersAreSlowIsAddedWithinSeconds(t *testing.T) {
+	onSlowSeedpipe(t, func(t *testing.T, l *local, _ *slowSeedpipe) {
+		start := time.Now()
+		body := l.action(t, "/api/torrents/add?type=movie&id=27205", `{"torrMagnet":"magnet:?xt=urn:btih:`+duneHash+`"}`, l.admin(t)).Body.String()
+		if !strings.Contains(body, "Added to seedpipe") || !strings.Contains(body, `id="torr-activity"`) || strings.Contains(body, "did not accept") {
+			t.Errorf("a release seedpipe is still looking for is not shown as added:\n%s", body)
+		}
+		if took := time.Since(start); took > 5*time.Second {
+			t.Errorf("the answer took %v", took)
+		}
+	})
+}
+
+func TestASlowTorrentDoesNotTakeTheTimeOfTheOthersInTheForm(t *testing.T) {
+	onSlowSeedpipe(t, func(t *testing.T, l *local, engine *slowSeedpipe) {
+		links := []string{"https://dead.example/show.torrent"}
+		for i := range 15 {
+			links = append(links, fmt.Sprintf("magnet:?xt=urn:btih:%040d", i))
+		}
+		body := addForm(t, l, l.admin(t), strings.Join(links, "\n"), "", nil).Body.String()
+		if len(engine.taken) != 15 {
+			t.Errorf("seedpipe was given %d of 15 magnets", len(engine.taken))
+		}
+		if want := "Added to seedpipe: 15 torrents. seedpipe could not add: https://dead.example/show.torrent."; !strings.Contains(body, want) {
+			t.Errorf("the answer lacks %q:\n%s", want, body)
+		}
+		if strings.Contains(body, "Offline") || strings.Contains(body, "No torrents added yet") || !strings.Contains(body, fmt.Sprintf("torr-card-%040d", 14)) {
+			t.Errorf("the page does not show seedpipe with its new torrents:\n%s", body)
+		}
+	})
 }

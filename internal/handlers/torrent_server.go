@@ -255,12 +255,18 @@ func (s *Server) handleTorrentServerAdd(w http.ResponseWriter, r *http.Request) 
 		title = strings.TrimSpace(r.FormValue("addTitle"))
 	}
 	engine := s.torrentEngine()
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
 	added := 0
 	var failed []string
+	// Each has its own time, so a slow one leaves the others theirs.
+	timed := func(add func(ctx context.Context) error) error {
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		return add(ctx)
+	}
 	for _, link := range links {
-		if err := engine.Add(ctx, torrents.Add{Link: link, Title: title}); err != nil {
+		if err := timed(func(ctx context.Context) error {
+			return engine.Add(ctx, torrents.Add{Link: link, Title: title})
+		}); err != nil {
 			slog.Warn("the engine did not add a torrent link", "error", logError(err))
 			failed = append(failed, link)
 			continue
@@ -268,7 +274,9 @@ func (s *Server) handleTorrentServerAdd(w http.ResponseWriter, r *http.Request) 
 		added++
 	}
 	for _, f := range files {
-		if err := engine.Upload(ctx, f.name, f.data, title); err != nil {
+		if err := timed(func(ctx context.Context) error {
+			return engine.Upload(ctx, f.name, f.data, title)
+		}); err != nil {
 			slog.Warn("the engine did not add a torrent file", "file", logValue(f.name), "error", logError(err))
 			failed = append(failed, f.name)
 			continue
@@ -283,6 +291,8 @@ func (s *Server) handleTorrentServerAdd(w http.ResponseWriter, r *http.Request) 
 	msg, kind := TorrentAddResult(r.Context(), s.engineName(), added, refused, failed)
 	sse := datastar.NewSSE(w, r)
 	if added > 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
 		list, _ := engine.List(ctx)
 		info, _ := engine.Info(ctx)
 		_ = s.patchTorrLive(sse, list, info)

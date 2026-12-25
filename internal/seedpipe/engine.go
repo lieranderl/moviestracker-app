@@ -419,13 +419,17 @@ func refusesDetails(err error) bool {
 	return errors.As(err, &p) && p.slug() == "invalid-torrent-details"
 }
 
+// addWaitSeconds is how long seedpipe holds an add for a magnet's info before
+// it answers that it keeps looking (20 when not told).
+const addWaitSeconds = "3"
+
 func (e *Engine) add(ctx context.Context, link string, body map[string]string) error {
 	c, err := e.client()
 	if err != nil {
 		return err
 	}
 	body["link"] = link
-	header, err := c.sendJSON(ctx, http.MethodPost, "/api/v1/torrents", body)
+	header, err := c.sendJSON(ctx, http.MethodPost, "/api/v1/torrents?wait_seconds="+addWaitSeconds, body)
 	// A 503 pointing at an add job is a magnet seedpipe keeps resolving, which
 	// the list shows; without one seedpipe was busy and added nothing.
 	var p *problem

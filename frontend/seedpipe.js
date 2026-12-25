@@ -188,8 +188,9 @@ export const media = async (url, hash, index, signal) => {
 const tmdbPage = (type, id) => `https://www.themoviedb.org/${type}/${id}`;
 
 // add sends a link or a .torrent file, with the title it was added for:
-// { hash } or a problem. A magnet seedpipe keeps resolving after its wait
-// answers 503 with its add job: that is added, and the list shows it.
+// { hash } or a problem. seedpipe holds a magnet's add for wait_seconds (20
+// when not told), then answers 503 with its add job and keeps resolving it:
+// that is added, and the list shows it.
 export const add = async (url, { link, file, title, poster, mediaId, mediaType }, signal) => {
   const meta = {};
   if (title) meta.title = title;
@@ -207,7 +208,7 @@ export const add = async (url, { link, file, title, poster, mediaId, mediaType }
   } else {
     init = { method: "POST", json: { link, ...meta } };
   }
-  const res = await call(url, "api/v1/torrents", { ...init, signal, timeout: 30000, ok: [503] });
+  const res = await call(url, `api/v1/torrents${file ? "" : "?wait_seconds=3"}`, { ...init, signal, timeout: 30000, ok: [503] });
   if (res.problem) return res;
   if (res.status === 503) {
     const job = /\/api\/v1\/adds\/([a-f0-9]{40})$/i.exec(res.headers?.get("Location") || "");

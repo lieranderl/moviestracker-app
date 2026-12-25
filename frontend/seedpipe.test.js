@@ -70,7 +70,7 @@ test("a seedpipe's list holds every page of torrents with their files, and the m
 });
 
 test("a user adds a magnet to their seedpipe with the title and its TMDB page", async () => {
-  routes["POST /api/v1/torrents"] = () => json({ info_hash: hash }, { status: 201 });
+  routes["POST /api/v1/torrents?wait_seconds=3"] = () => json({ info_hash: hash }, { status: 201 });
   const res = await seedpipe.add(server, { link: `magnet:?xt=urn:btih:${hash}`, title: "Sintel", poster: "https://image.tmdb.org/p.jpg", mediaId: 45745, mediaType: "movie" });
   expect(res).toEqual({ hash });
   expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({
@@ -82,13 +82,13 @@ test("a user adds a magnet to their seedpipe with the title and its TMDB page", 
   });
 });
 
-test("a magnet seedpipe is still resolving counts as added", async () => {
-  routes["POST /api/v1/torrents"] = () => new Response("", { status: 503, headers: { Location: `/api/v1/adds/${hash}` } });
+test("a magnet seedpipe still looks for after 3 seconds counts as added", async () => {
+  routes["POST /api/v1/torrents?wait_seconds=3"] = () => new Response("", { status: 503, headers: { Location: `/api/v1/adds/${hash}` } });
   expect(await seedpipe.add(server, { link: `magnet:?xt=urn:btih:${hash}` })).toEqual({ hash });
 });
 
 test("a busy seedpipe without an add job did not add", async () => {
-  routes["POST /api/v1/torrents"] = () => new Response("", { status: 503 });
+  routes["POST /api/v1/torrents?wait_seconds=3"] = () => new Response("", { status: 503 });
   expect((await seedpipe.add(server, { link: `magnet:?xt=urn:btih:${hash}` })).problem).toBe("status");
 });
 

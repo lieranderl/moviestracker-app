@@ -64,7 +64,7 @@ test("a user adds a magnet straight to their seedpipe with title and poster", as
   });
   expect(requests).toHaveBeenCalledTimes(1);
   const [target, init] = requests.mock.calls[0];
-  expect(target.href).toBe(`${server}/api/v1/torrents`);
+  expect(target.href).toBe(`${server}/api/v1/torrents?wait_seconds=3`);
   expect(init.method).toBe("POST");
   expect(JSON.parse(init.body)).toEqual({ link: `magnet:?xt=urn:btih:${hash}`, title: "Sintel", poster_url: "https://image.tmdb.org/t/p/w500/sintel.jpg" });
   expect(events).toEqual([
@@ -163,7 +163,7 @@ test("an HTTPS page can add to localhost with its saved token", async () => {
   client.tsSaveToken("http://localhost:7373", "s3cret");
   const { el, events } = form();
   await client.tsAddTorrent(el, "http://localhost:7373", { link: "https://example.com/movie.torrent" });
-  expect(requests.mock.calls[0][0].href).toBe("http://localhost:7373/api/v1/torrents");
+  expect(requests.mock.calls[0][0].href).toBe("http://localhost:7373/api/v1/torrents?wait_seconds=3");
   expect(requests.mock.calls[0][1].headers.Authorization).toBe("Bearer s3cret");
   expect(events.at(-1).ok).toBe(true);
 });
