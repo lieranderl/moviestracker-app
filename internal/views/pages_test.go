@@ -235,6 +235,24 @@ func TestLoginErrorAlertIsSignalDriven(t *testing.T) {
 	}
 }
 
+// The server refuses the 11th attempt in a minute without a page to show, so
+// the forms say it themselves; other failures get words too.
+func TestTheSignInAndSetupFormsSayWhenAnAttemptIsRefused(t *testing.T) {
+	const refused = `data-on:datastar-fetch="if (evt.detail.el === el && ['error', 'retries-failed'].includes(evt.detail.type)) `
+	const tooMany = ` = evt.detail.argsRaw.status === '429' ? 'Too many attempts. Try again in a minute.' : `
+	for name, c := range map[string]struct {
+		page templ.Component
+		want string
+	}{
+		"sign-in": {views.Login(true, ""), refused + "$errorMessage" + tooMany + `'Could not sign in. Please try again.'"`},
+		"setup":   {views.Setup(true), refused + "$setupError" + tooMany + `'The account could not be created. Reload the page and try again.'"`},
+	} {
+		if out := html.UnescapeString(render(t, c.page)); !strings.Contains(out, c.want) {
+			t.Errorf("the %s form lacks %s", name, c.want)
+		}
+	}
+}
+
 func TestLogoutSubmitsOnce(t *testing.T) {
 	out := render(t, views.Navbar(testUser))
 	if strings.Contains(out, `data-on:click="@post('/api/logout')"`) {
