@@ -243,7 +243,8 @@ const torrTimeText = `new Date(($_time || 0) * 1000).toISOString().slice($_dur >
 	new Date(($_dur || 0) * 1000).toISOString().slice($_dur >= 3600 ? 12 : 14, 19)`
 
 // torrPlayerKeys: space/k play-pause, f fullscreen, m mute, ←/→ seek 10s,
-// ↑/↓ volume 5%.
+// ↑/↓ volume 5%, Escape closes an open menu (else the dialog closes the
+// player).
 // They work wherever focus is while the player is open (it opens with focus
 // on a header button), except while typing; handled keys do nothing else, so
 // space does not also press the focused button.
@@ -261,6 +262,8 @@ switch (evt.key) {
 	case 'ArrowLeft': seek(-10); break
 	case 'ArrowUp': turn(0.05); break
 	case 'ArrowDown': turn(-0.05); break
+	case 'Escape': if (!($_audioMenu || $_subMenu || $_listMenu)) return
+		$_audioMenu = $_subMenu = $_listMenu = false; break
 	default: return
 }
 evt.preventDefault()
@@ -378,7 +381,7 @@ templ TorrentServer(user *auth.User, engine, linkOrigin string, links StreamLink
 				<div class="card-body gap-5 p-6 sm:p-8">
 					<div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
 						<div class="flex items-center gap-3">
-							<span class="size-12 rounded-box bg-linear-to-tr from-primary to-accent grid place-items-center text-primary-content shadow-md shadow-primary/20">
+							<span class="size-12 shrink-0 rounded-box bg-linear-to-tr from-primary to-accent grid place-items-center text-primary-content shadow-md shadow-primary/20">
 								@Icon("server", "size-6")
 							</span>
 							<div>
@@ -946,17 +949,21 @@ templ torrPlayerModalFor(browser bool) {
 				data-class:opacity-0={ "!(" + torrControlsShown + ")" }
 				data-class:pointer-events-none={ "!(" + torrControlsShown + ")" }
 			>
-				<input
-					type="range"
-					class="range range-xs w-full"
-					aria-label={ tr(ctx, "Seek") }
-					min="0"
-					step="0.1"
-					data-attr:max="$_dur || 0"
-					data-bind:_time
-					data-on:pointerdown="$_seeking = true"
-					data-on:change="window.playerSeek($_video, +el.value); $_seeking = false"
-				/>
+				<div class="flex items-center gap-3">
+					<input
+						type="range"
+						class="range range-xs grow min-w-0"
+						aria-label={ tr(ctx, "Seek") }
+						min="0"
+						step="0.1"
+						data-attr:max="$_dur || 0"
+						data-bind:_time
+						data-on:pointerdown="$_seeking = true"
+						data-on:change="window.playerSeek($_video, +el.value); $_seeking = false"
+					/>
+					<!-- On a phone the buttons below leave no room for it -->
+					<span class="sm:hidden font-mono text-xs tabular-nums whitespace-nowrap" data-text={ torrTimeText }>0:00 / 0:00</span>
+				</div>
 				<div class="mt-1 flex items-center gap-1">
 					<button type="button" class="btn btn-ghost btn-sm btn-square text-neutral-content" aria-label={ tr(ctx, "Play or pause") } data-on:click="$_video.paused ? $_video.play() : $_video.pause()">
 						<span data-show="$_paused">
@@ -994,7 +1001,7 @@ templ torrPlayerModalFor(browser bool) {
 						data-bind:_vol
 						data-on:input="$_video.volume = +el.value; $_video.muted = false"
 					/>
-					<span class="ml-2 font-mono text-xs tabular-nums" data-text={ torrTimeText }>0:00 / 0:00</span>
+					<span class="hidden sm:inline ml-2 font-mono text-xs tabular-nums whitespace-nowrap" data-text={ torrTimeText }>0:00 / 0:00</span>
 					<div class="grow"></div>
 					<span class="contents" data-show="$playKind === 'hls' && $audioTrack >= 0">
 						@playerSlot("ts-player-audio", browser) {

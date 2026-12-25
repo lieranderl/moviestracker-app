@@ -411,6 +411,31 @@ func TestArrowKeysTurnTheVolume(t *testing.T) {
 	}
 }
 
+// Escape closes the menu that is open over the video; only without one does
+// it reach the dialog, which closes the player.
+func TestEscapeClosesAPlayerMenuBeforeThePlayer(t *testing.T) {
+	out := html.UnescapeString(torrPage(t, true))
+	for _, want := range []string{
+		"case 'Escape': if (!($_audioMenu || $_subMenu || $_listMenu)) return",
+		"$_audioMenu = $_subMenu = $_listMenu = false; break",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("player keys lack %q", want)
+		}
+	}
+}
+
+// Beside its buttons a phone's player has no room for the time: it stands at
+// the seek bar there, and never wraps.
+func TestThePlayersTimeStaysOnOneLineOnAPhone(t *testing.T) {
+	out := torrPage(t, true)
+	for _, class := range []string{"sm:hidden", "hidden sm:inline ml-2"} {
+		if !regexp.MustCompile(`class="` + class + ` [^"]*whitespace-nowrap[^"]*" data-text="new Date`).MatchString(out) {
+			t.Errorf("no one-line time with %q", class)
+		}
+	}
+}
+
 // Moviestracker runs on Macs, Windows PCs and home servers: its help names
 // no platform's browser or player as the way to watch.
 func TestStreamHelpSpeaksForEveryPlatform(t *testing.T) {
