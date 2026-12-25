@@ -919,6 +919,7 @@ var ru = map[string]string{ // #nosec G101 -- interface texts about tokens and p
 	"Mark all read": "Отметить все прочитанными",
 	"%s is no longer on your torrent server.":                   "%s больше нет на вашем торрент-сервере.",
 	"This file is no longer on your torrent server.":            "Этого файла больше нет на вашем торрент-сервере.",
+	"This torrent is no longer on your torrent server.":         "Этого торрента больше нет на вашем торрент-сервере.",
 	"Add a release again to keep watching.":                     "Добавьте релиз снова, чтобы продолжить просмотр.",
 	"Find it again":                                             "Найти снова",
 	"Older alerts":                                              "Более старые оповещения",

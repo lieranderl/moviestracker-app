@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/starfederation/datastar-go/datastar"
+	"golang.org/x/sync/errgroup"
 )
 
 // handleTorrentServerPage serves the Streaming page.
@@ -201,6 +203,46 @@ func torrentLink(link string) bool {
 	return false
 }
 
+// torrentAdd is one link or file of the Add Torrents form.
+type torrentAdd struct {
+	name string
+	add  func(ctx context.Context) error
+}
+
+// addAll adds them a few at a time and returns the names of those that were
+// not added, in order. Each has its own time, so a slow one leaves the others
+// theirs; once the engine does not answer at all, the rest are not tried.
+func addAll(ctx context.Context, adds []torrentAdd) []string {
+	errs := make([]error, len(adds))
+	var silent atomic.Bool
+	var group errgroup.Group
+	group.SetLimit(8)
+	for i, a := range adds {
+		group.Go(func() error {
+			if silent.Load() {
+				errs[i] = errors.New("the engine does not answer")
+				return nil
+			}
+			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			errs[i] = a.add(ctx)
+			if errs[i] != nil && ctx.Err() != nil {
+				silent.Store(true)
+			}
+			return nil
+		})
+	}
+	_ = group.Wait()
+	var failed []string
+	for i, err := range errs {
+		if err != nil {
+			slog.Warn("the engine did not add a torrent", "name", logValue(adds[i].name), "error", logError(err))
+			failed = append(failed, adds[i].name)
+		}
+	}
+	return failed
+}
+
 // handleTorrentServerAdd adds the torrents of the Add Torrents form: links (one
 // per line) and .torrent files. The title names the torrent when only one is
 // added.
@@ -253,34 +295,19 @@ func (s *Server) handleTorrentServerAdd(w http.ResponseWriter, r *http.Request) 
 		title = strings.TrimSpace(r.FormValue("addTitle"))
 	}
 	engine := s.torrentEngine()
-	added := 0
-	var failed []string
-	// Each has its own time, so a slow one leaves the others theirs.
-	timed := func(add func(ctx context.Context) error) error {
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
-		return add(ctx)
-	}
+	var adds []torrentAdd
 	for _, link := range links {
-		if err := timed(func(ctx context.Context) error {
+		adds = append(adds, torrentAdd{link, func(ctx context.Context) error {
 			return engine.Add(ctx, torrents.Add{Link: link, Title: title})
-		}); err != nil {
-			slog.Warn("the engine did not add a torrent link", "error", logError(err))
-			failed = append(failed, link)
-			continue
-		}
-		added++
+		}})
 	}
 	for _, f := range files {
-		if err := timed(func(ctx context.Context) error {
+		adds = append(adds, torrentAdd{f.name, func(ctx context.Context) error {
 			return engine.Upload(ctx, f.name, f.data, title)
-		}); err != nil {
-			slog.Warn("the engine did not add a torrent file", "file", logValue(f.name), "error", logError(err))
-			failed = append(failed, f.name)
-			continue
-		}
-		added++
+		}})
 	}
+	failed := addAll(r.Context(), adds)
+	added := len(adds) - len(failed)
 
 	if r.Header.Get("Datastar-Request") != "true" {
 		http.Redirect(w, r, "/torrents", http.StatusSeeOther)

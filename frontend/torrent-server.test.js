@@ -111,6 +111,9 @@ test("a base32 info-hash is sent as the magnet seedpipe takes", async () => {
   const { el, events } = form();
   await client.tsAddTorrent(el, server, { links: "3i42h3s6nnfq2msvx7xzkyayscx5qbyj" });
   expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ link: "magnet:?xt=urn:btih:3I42H3S6NNFQ2MSVX7XZKYAYSCX5QBYJ" });
+  requests.mockClear();
+  await client.tsAddTorrent(el, server, { links: "magnet:?xt=urn:btih:3i42h3s6nnfq2msvx7xzkyayscx5qbyj&dn=My+film" });
+  expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ link: "magnet:?xt=urn:btih:3I42H3S6NNFQ2MSVX7XZKYAYSCX5QBYJ&dn=My+film" });
   expect(events.at(-1).ok).toBe(true);
 });
 

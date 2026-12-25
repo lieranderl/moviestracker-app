@@ -1029,6 +1029,12 @@ func TorrentStatsURL(hash string) string {
 	return "/api/torrents/torrent-stats?hash=" + hash + "&stream=true"
 }
 
+// TorrActivityGone takes the stats' place once the torrent server no longer
+// has the torrent.
+templ TorrActivityGone() {
+	<div id="torr-activity-stats" class="text-xs text-base-content/70">{ tr(ctx, "This torrent is no longer on your torrent server.") }</div>
+}
+
 templ TorrActivityStats(t *torrents.Torrent) {
 	<div id="torr-activity-stats" class="text-xs text-base-content/70 flex flex-wrap items-center gap-x-4 gap-y-1">
 		if t == nil {

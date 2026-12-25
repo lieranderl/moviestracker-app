@@ -189,7 +189,10 @@ export const media = async (url, hash, index, signal) => {
 
 // linkFor is link as seedpipe takes it: an info-hash alone only in hex, a
 // base32 one in a magnet, in upper case.
-const linkFor = (link) => (/^[a-z2-7]{32}$/i.test(link) ? `magnet:?xt=urn:btih:${link.toUpperCase()}` : link);
+const linkFor = (link) =>
+  /^[a-z2-7]{32}$/i.test(link)
+    ? `magnet:?xt=urn:btih:${link.toUpperCase()}`
+    : link.replace(/^(magnet:\?(?:.*&)?xt=urn:btih:)([a-z2-7]{32})(?=&|$)/i, (_, start, hash) => start + hash.toUpperCase());
 
 const tmdbPage = (type, id) => `https://www.themoviedb.org/${type}/${id}`;
 

@@ -428,9 +428,23 @@ func refusesDetails(err error) bool {
 	return errors.As(err, &p) && p.slug() == "invalid-torrent-details"
 }
 
-// base32Hash is an info-hash on its own in base32. seedpipe takes a hash
-// alone in hex only, and a base32 one in a magnet, in upper case.
-var base32Hash = regexp.MustCompile(`^(?i:[a-z2-7]{32})$`)
+// base32Hash is an info-hash in base32, alone or in a magnet. seedpipe takes a
+// hash alone in hex only, and a base32 one in a magnet, in upper case.
+var base32Hash = regexp.MustCompile(`(?i)^(magnet:\?(?:.*&)?xt=urn:btih:)?([a-z2-7]{32})(&.*)?$`)
+
+// linkFor is link as seedpipe takes it.
+func linkFor(link string) string {
+	m := base32Hash.FindStringSubmatch(link)
+	switch {
+	case m == nil:
+		return link
+	case m[1] != "":
+		return m[1] + strings.ToUpper(m[2]) + m[3]
+	case m[3] == "":
+		return "magnet:?xt=urn:btih:" + strings.ToUpper(m[2])
+	}
+	return link
+}
 
 // addWaitSeconds is how long seedpipe holds an add for a magnet's info before
 // it answers that it keeps looking (20 when not told).
@@ -441,10 +455,7 @@ func (e *Engine) add(ctx context.Context, link string, body map[string]string) e
 	if err != nil {
 		return err
 	}
-	if base32Hash.MatchString(link) {
-		link = "magnet:?xt=urn:btih:" + strings.ToUpper(link)
-	}
-	body["link"] = link
+	body["link"] = linkFor(link)
 	header, err := c.sendJSON(ctx, http.MethodPost, "/api/v1/torrents?wait_seconds="+addWaitSeconds, body)
 	// A 503 pointing at an add job is a magnet seedpipe keeps resolving, which
 	// the list shows; without one seedpipe was busy and added nothing.

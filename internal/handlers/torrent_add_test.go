@@ -2,14 +2,17 @@ package handlers_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -54,7 +57,8 @@ func TestTorrentsCanBeAddedFromLinksAndTorrentFilesAtOnce(t *testing.T) {
 	for _, add := range engine.Adds() {
 		added = append(added, add["link"])
 	}
-	if len(added) != 4 || added[2] != "http://tracker.example/three.torrent" {
+	// They go to seedpipe a few at a time, in no fixed order.
+	if len(added) != 4 || !slices.Contains(added, "http://tracker.example/three.torrent") {
 		t.Errorf("links added = %q, want the 4 links, trimmed", added)
 	}
 	if uploads := engine.Uploads(); len(uploads) != 2 {
@@ -109,10 +113,14 @@ func TestLinksAndFilesTheEngineMustNotOpenAreRefused(t *testing.T) {
 func TestOnlyLinksSeedpipeTakesAreOfferedAndSent(t *testing.T) {
 	engine := handlers.NewSeedpipeDouble(t)
 	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL))
-	body := addForm(t, l, l.admin(t), "torrs://CBTorrentPayload\n3i42h3s6nnfq2msvx7xzkyayscx5qbyj", "", nil).Body.String()
+	body := addForm(t, l, l.admin(t), "torrs://CBTorrentPayload\n3i42h3s6nnfq2msvx7xzkyayscx5qbyj\nmagnet:?xt=urn:btih:4i42h3s6nnfq2msvx7xzkyayscx5qbyj&dn=My+film", "", nil).Body.String()
 
-	if adds := engine.Adds(); len(adds) != 1 || adds[0]["link"] != "magnet:?xt=urn:btih:3I42H3S6NNFQ2MSVX7XZKYAYSCX5QBYJ" {
-		t.Errorf("seedpipe was sent %v, want the base32 hash as a magnet and no torrs:// link", adds)
+	sent := map[string]bool{}
+	for _, add := range engine.Adds() {
+		sent[add["link"]] = true
+	}
+	if len(sent) != 2 || !sent["magnet:?xt=urn:btih:3I42H3S6NNFQ2MSVX7XZKYAYSCX5QBYJ"] || !sent["magnet:?xt=urn:btih:4I42H3S6NNFQ2MSVX7XZKYAYSCX5QBYJ&dn=My+film"] {
+		t.Errorf("seedpipe was sent %v, want both base32 hashes in upper case in a magnet and no torrs:// link", sent)
 	}
 	if want := "Not torrent links or .torrent files: torrs://CBTorrentPayload. Use magnet or http(s) links, info-hashes or .torrent files."; !strings.Contains(body, want) {
 		t.Errorf("the answer lacks %q:\n%s", want, body)
@@ -127,19 +135,34 @@ func TestOnlyLinksSeedpipeTakesAreOfferedAndSent(t *testing.T) {
 // answer for wait_seconds (20 when not given), then says it keeps looking.
 // The site of a .torrent link does not answer it either: it gives up on that
 // after 20 seconds, whatever wait_seconds says.
-type slowSeedpipe struct{ taken []string }
+type slowSeedpipe struct {
+	silent bool // it answers nothing at all, as a computer that sleeps
+
+	mu    sync.Mutex
+	taken []string
+	lost  map[string]bool // magnets it no longer knows
+}
 
 func (s *slowSeedpipe) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err := r.Context().Err(); err != nil {
 		return nil, err
 	}
+	if s.silent {
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	}
 	rec := httptest.NewRecorder()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	switch {
 	case r.URL.Path == "/api/v1/status":
 		_, _ = rec.WriteString(`{"version":"1.6.0"}`)
 	case r.URL.Path == "/api/v1/adds":
 		jobs := []map[string]string{}
 		for _, hash := range s.taken {
+			if s.lost[hash] {
+				continue
+			}
 			jobs = append(jobs, map[string]string{"info_hash": hash, "state": "resolving"})
 		}
 		_ = json.NewEncoder(rec).Encode(jobs)
@@ -154,10 +177,16 @@ func (s *slowSeedpipe) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 			s.taken = append(s.taken, hash)
 		}
+		s.mu.Unlock()
+		var err error
 		select {
 		case <-r.Context().Done():
-			return nil, r.Context().Err()
+			err = r.Context().Err()
 		case <-time.After(wait):
+		}
+		s.mu.Lock()
+		if err != nil {
+			return nil, err
 		}
 		if !magnet {
 			rec.WriteHeader(http.StatusBadGateway)
@@ -211,6 +240,70 @@ func TestASlowTorrentDoesNotTakeTheTimeOfTheOthersInTheForm(t *testing.T) {
 		}
 		if strings.Contains(body, "Offline") || strings.Contains(body, "No torrents added yet") || !strings.Contains(body, fmt.Sprintf("torr-card-%040d", 14)) {
 			t.Errorf("the page does not show seedpipe with its new torrents:\n%s", body)
+		}
+	})
+}
+
+// Behind a reverse proxy an answer that takes minutes never arrives.
+func TestALongListOfSlowMagnetsIsAnsweredWithinAMinute(t *testing.T) {
+	onSlowSeedpipe(t, func(t *testing.T, l *local, engine *slowSeedpipe) {
+		var links []string
+		for i := range 40 {
+			links = append(links, fmt.Sprintf("magnet:?xt=urn:btih:%040d", i))
+		}
+		start := time.Now()
+		body := addForm(t, l, l.admin(t), strings.Join(links, "\n"), "", nil).Body.String()
+		if took := time.Since(start); took > 30*time.Second {
+			t.Errorf("the answer took %v", took)
+		}
+		if len(engine.taken) != 40 || !strings.Contains(body, "Added to seedpipe: 40 torrents.") {
+			t.Errorf("seedpipe was given %d of 40 magnets:\n%s", len(engine.taken), body)
+		}
+	})
+}
+
+func TestTheFormSaysSoonThatSeedpipeDoesNotAnswer(t *testing.T) {
+	onSlowSeedpipe(t, func(t *testing.T, l *local, engine *slowSeedpipe) {
+		admin := l.admin(t)
+		engine.silent = true
+		var links []string
+		for i := range 20 {
+			links = append(links, fmt.Sprintf("magnet:?xt=urn:btih:%040d", i))
+		}
+		start := time.Now()
+		body := addForm(t, l, admin, strings.Join(links, "\n"), "", nil).Body.String()
+		if took := time.Since(start); took > 40*time.Second {
+			t.Errorf("the answer took %v", took)
+		}
+		for _, link := range links {
+			if !strings.Contains(body, link) {
+				t.Fatalf("the answer does not name %s as not added:\n%s", link, body)
+			}
+		}
+	})
+}
+
+// seedpipe forgets a failed magnet after ten minutes, and anyone may remove a
+// torrent: the card on the title's page must not wait for it for ever.
+func TestTheDownloadCardSaysWhenItsTorrentIsGone(t *testing.T) {
+	onSlowSeedpipe(t, func(t *testing.T, l *local, engine *slowSeedpipe) {
+		admin := l.admin(t)
+		engine.taken, engine.lost = []string{duneHash}, map[string]bool{}
+		watch := func() string {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/torrents/torrent-stats?hash="+duneHash+"&stream=true", nil)
+			return l.do(t, req, admin).Body.String()
+		}
+		const gone = "This torrent is no longer on your torrent server."
+		if body := watch(); strings.Contains(body, gone) {
+			t.Errorf("a torrent on its way is said to be gone:\n%s", body)
+		}
+		engine.mu.Lock()
+		engine.lost[duneHash] = true
+		engine.mu.Unlock()
+		if body := watch(); !strings.Contains(body, gone) {
+			t.Errorf("the card waits for a torrent that is gone:\n%s", body)
 		}
 	})
 }
