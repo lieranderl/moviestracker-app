@@ -63,9 +63,31 @@ templ webSeedpipeGuide() {
 			@installStep(2, tr(ctx, "Start seedpipe and allow Moviestracker")) {
 				@shellCommand("seedpipe serve --cors-origin https://moviestracker.net")
 				<p>{ tr(ctx, "If you use Moviestracker at another address, replace https://moviestracker.net with that site's origin. For Docker, pass the same option to the server command.") }</p>
-				<p>{ tr(ctx, "To play MKV files in this browser, install seedpipe's HLS package and start it with HLS on:") }</p>
-				@shellCommand("seedpipe-hls serve --web-hls --cors-origin https://moviestracker.net")
-				<p><a href={ templ.SafeURL(seedpipeRepoURL + "#desktop-browser-playback-with-hls") } target="_blank" rel="noopener noreferrer" class="link link-primary">{ tr(ctx, "See how to install seedpipe's HLS package") }</a>.</p>
+				<p>{ tr(ctx, "To play MKV files in this browser too, install GStreamer:") }</p>
+				<div class="tabs tabs-box tabs-sm">
+					<input type="radio" name="gstreamer-install-os" class="tab" aria-label="macOS" checked/>
+					<div class="tab-content bg-base-100 border-base-content/10 rounded-box p-4">
+						@shellCommand("brew install gstreamer")
+					</div>
+					<input type="radio" name="gstreamer-install-os" class="tab" aria-label="Windows"/>
+					<div class="tab-content bg-base-100 border-base-content/10 rounded-box p-4 space-y-2">
+						@shellCommand("scoop bucket add extras")
+						@shellCommand("scoop install extras/gstreamer")
+						<p>{ tr(ctx, "Then open a new terminal, so seedpipe finds it.") }</p>
+					</div>
+					<input type="radio" name="gstreamer-install-os" class="tab" aria-label="Linux"/>
+					<div class="tab-content bg-base-100 border-base-content/10 rounded-box p-4 space-y-2">
+						<p>{ tr(ctx, "On Debian and Ubuntu:") }</p>
+						@shellCommand("sudo apt install gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav")
+					</div>
+				</div>
+				<p>
+					{ tr(ctx, "These commands go with seedpipe from Homebrew or Scoop. A seedpipe you downloaded on a Mac or a Windows PC does not find that GStreamer:") }
+					<a href={ templ.SafeURL(seedpipeRepoURL + "/blob/main/packaging/hls/README.md") } target="_blank" rel="noopener noreferrer" class="link link-primary">{ tr(ctx, "see which GStreamer to install for it") }</a>.
+				</p>
+				<p>{ tr(ctx, "Then start seedpipe with HLS on, instead of the command above:") }</p>
+				@shellCommand("seedpipe serve --web-hls --cors-origin https://moviestracker.net")
+				<p>{ tr(ctx, "This needs seedpipe 1.6 or newer; the separate seedpipe-hls package is no longer needed.") } <a href={ templ.SafeURL(seedpipeRepoURL + "/blob/main/docs/install.md#desktop-browser-playback-with-hls") } target="_blank" rel="noopener noreferrer" class="link link-primary">{ tr(ctx, "Read more about playing MKV files with seedpipe") }</a>.</p>
 				<p><a href={ templ.SafeURL(seedpipeRepoURL + "/blob/main/docs/android-tv.md#settings") } target="_blank" rel="noopener noreferrer" class="link link-primary">{ tr(ctx, "See the Android TV settings for web apps") }</a>.</p>
 			}
 			@installStep(3, tr(ctx, "Connect it to Moviestracker")) {

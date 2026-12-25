@@ -323,23 +323,27 @@ func (t Torrent) Locate(first bool) func(number int, file string) (int, string, 
 	}
 }
 
-// Video file extensions commonly streamed.
+// videoExtensions are the files seedpipe streams as video.
 var videoExtensions = map[string]bool{
-	".mp4":  true,
-	".mkv":  true,
-	".avi":  true,
-	".webm": true,
-	".mov":  true,
-	".wmv":  true,
-	".flv":  true,
-	".m4v":  true,
-	".ts":   true,
-	".m2ts": true,
+	".mp4": true, ".m4v": true, ".mkv": true, ".mk3d": true, ".webm": true, ".avi": true, ".divx": true, ".mov": true,
+	".ts": true, ".m2ts": true, ".mts": true, ".m2t": true, ".tp": true, ".trp": true,
+	".mpg": true, ".mpeg": true, ".m2v": true, ".vob": true, ".wmv": true, ".asf": true, ".flv": true,
+	".ogv": true, ".3gp": true, ".3g2": true, ".rm": true, ".rmvb": true,
 }
 
 // IsVideoFile returns true if the filename has a known video extension.
 func IsVideoFile(filename string) bool {
 	return videoExtensions[strings.ToLower(filepath.Ext(filename))]
+}
+
+// IsMatroska reports whether the filename is a Matroska video's, the kind of
+// file seedpipe converts to HLS: MKV, or MK3D, which is an MKV in 3D.
+func IsMatroska(filename string) bool {
+	switch strings.ToLower(filepath.Ext(filename)) {
+	case ".mkv", ".mk3d":
+		return true
+	}
+	return false
 }
 
 // FormatBytes formats byte sizes in human-readable units (B, KB, MB, GB, TB).

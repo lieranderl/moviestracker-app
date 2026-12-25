@@ -13,7 +13,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -531,7 +530,7 @@ func (s *Server) isMKV(ctx context.Context, hash string, index int) bool {
 	}
 	for _, f := range t.Files {
 		if f.Number == index {
-			return strings.EqualFold(path.Ext(f.Path), ".mkv")
+			return torrents.IsMatroska(f.Path)
 		}
 	}
 	return true
