@@ -16,12 +16,12 @@ func TestTheLatestWarningsAndErrorsAreKeptAndStillLogged(t *testing.T) {
 	log := slog.New(rec).With("component", "engine")
 
 	log.Info("http request", "path", "/movies") // not a problem
-	log.Warn("TorrServer did not add a torrent link", "error", errors.New("status 500"))
-	log.Error("TorrServer exited", "error", errors.New("signal: killed"))
-	log.Error("save torrserver failed", "error", errors.New("disk full"))
+	log.Warn("seedpipe did not add a torrent link", "error", errors.New("status 500"))
+	log.Error("seedpipe exited", "error", errors.New("signal: killed"))
+	log.Error("save seedpipe failed", "error", errors.New("disk full"))
 
 	got := rec.Recent()
-	if len(got) != 2 || got[0].Message != "save torrserver failed" || got[1].Message != "TorrServer exited" {
+	if len(got) != 2 || got[0].Message != "save seedpipe failed" || got[1].Message != "seedpipe exited" {
 		t.Fatalf("recent = %+v, want the last two problems, newest first", got)
 	}
 	if got[0].Level != slog.LevelError || got[0].Detail != "disk full" || got[0].Time.IsZero() {

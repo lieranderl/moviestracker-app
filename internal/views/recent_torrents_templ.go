@@ -19,10 +19,10 @@ import (
 // maxRecentTorrents is how many of the last added torrents home shows.
 const maxRecentTorrents = 10
 
-// RecentTorrentsSlot is home's row of the torrents last added to TorrServer,
+// RecentTorrentsSlot is home's row of the torrents last added to the engine,
 // filled into #recent-torrents-row (RecentTorrents) by load: the site
 // adapter's way to list them. The app asks its server, which reaches
-// TorrServer; the web app's browser lists the visitor's and posts them.
+// the engine; the web app's browser lists the visitor's and posts them.
 func RecentTorrentsSlot(load templ.Attributer) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -71,7 +71,7 @@ func RecentTorrentsSlot(load templ.Attributer) templ.Component {
 }
 
 // RecentTorrents is the row of the torrents added last, newest first;
-// nothing when the TorrServer has none. Each opens its title's page when
+// nothing when the engine has none. Each opens its title's page when
 // known (page is the app's own match of a hash to a title, nil if none).
 func RecentTorrents(list []torrents.Torrent, page func(hash string) string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
@@ -283,7 +283,7 @@ func RecentTorrents(list []torrents.Torrent, page func(hash string) string) temp
 }
 
 // recentTorrentHref is the page of the torrent's title: from its data,
-// else from page, else the TorrServer page.
+// else from page, else the Streaming page.
 func recentTorrentHref(t torrents.Torrent, page func(string) string) string {
 	if t.TMDB.Valid() {
 		return fmt.Sprintf("/%s/%d", t.TMDB.Kind, t.TMDB.ID)

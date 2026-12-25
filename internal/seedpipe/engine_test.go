@@ -28,6 +28,7 @@ type fake struct {
 	torrent  map[string]string // /api/v1/torrents/{ih}
 	status   map[string]string // /api/v1/torrents/{ih}/status
 	files    map[string]string // /api/v1/torrents/{ih}/files
+	info     map[string]string // /api/v1/torrents/{ih}/files/{file}/info, by "{ih}/{file}"
 	addReply int
 	busy     bool // a 503 for a busy engine: no add job, no Location
 	hls      bool // status says desktop HLS is on
@@ -99,6 +100,8 @@ func (f *fake) start() *httptest.Server {
 			_, _ = w.Write([]byte(f.status[ih]))
 		case rest == "files" && f.files[ih] != "":
 			_, _ = w.Write([]byte(f.files[ih]))
+		case strings.HasSuffix(rest, "/info") && f.info[ih+"/"+strings.TrimSuffix(strings.TrimPrefix(rest, "files/"), "/info")] != "":
+			_, _ = w.Write([]byte(f.info[ih+"/"+strings.TrimSuffix(strings.TrimPrefix(rest, "files/"), "/info")]))
 		default:
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusNotFound)
@@ -235,9 +238,6 @@ func TestEngineInfoSaysWhetherSeedpipeConvertsToHLSPerViewer(t *testing.T) {
 		}
 		if info.HLS != (torrents.Capability{Known: true, Available: on}) {
 			t.Errorf("status hls %t: HLS = %+v", on, info.HLS)
-		}
-		if !info.HLSSession {
-			t.Error("seedpipe's HLS is a per-viewer session, yet Info does not say so")
 		}
 		if size, err := eng.CacheSize(context.Background()); err != nil || size != 67108864 {
 			t.Errorf("cache = %d, %v", size, err)

@@ -80,7 +80,7 @@ templ seedpipeForm(v SourcesView) {
 				</button>
 			</form>
 			if v.Seedpipe.Engine.Available && v.Seedpipe.Engine.managed() {
-				@engineStatus(v.Seedpipe.Engine, "/api/settings/seedpipe/restart")
+				@EngineStatus(v.Seedpipe.Engine)
 			}
 		}
 		<p class="text-xs text-base-content/70">

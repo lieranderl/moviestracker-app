@@ -66,7 +66,7 @@ func TestWorkingGStreamerIsOnlyShownOnTheSourcesCard(t *testing.T) {
 		t.Errorf("Sources card for a working GStreamer:\n%s", out)
 	}
 	if out := gstCard(t, ready, true); strings.Contains(out, "GStreamer") {
-		t.Errorf("TorrServer page and dashboard need no card when all is well:\n%s", out)
+		t.Errorf("Streaming page and dashboard need no card when all is well:\n%s", out)
 	}
 	if out := gstCard(t, views.GStreamerSetup{}, false); strings.Contains(out, "Install") {
 		t.Errorf("without the macOS app there is nothing to install here:\n%s", out)

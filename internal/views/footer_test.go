@@ -14,7 +14,7 @@ func TestTheFooterCreditsTheStreamingEngineAndShowsTheVersion(t *testing.T) {
 	out := html.UnescapeString(render(t, views.Movies(testUser, nil, nil, nil, true, nil)))
 	footer := out[strings.Index(out, "<footer"):]
 	for _, want := range []string{
-		`href="https://github.com/YouROK/TorrServer"`, ">TorrServer",
+		`href="https://github.com/lieranderl/seedpipe"`, ">seedpipe",
 		`href="https://gstreamer.freedesktop.org/"`, ">GStreamer",
 		"Moviestracker v0.1.30",
 	} {

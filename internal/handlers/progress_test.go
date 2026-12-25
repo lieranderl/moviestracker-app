@@ -124,7 +124,7 @@ func TestTheLocalHomePageListsWhatAnAccountIsWatching(t *testing.T) {
 	s := progressServer(t)
 	postProgress(t, s, `{"hash":"`+duneHash+`","index":2,"position":2530.4,"duration":9360.2}`, true)
 	page := html.UnescapeString(get(t, s, homePath, true).Body.String())
-	for _, want := range []string{`id="continue-watching"`, `href="/torrents?play=` + duneHash + `&file=2"`, `value="27"`, "1:53:50 left"} {
+	for _, want := range []string{`id="continue-watching"`, `href="/torrents?play=` + duneHash + `&file=2&as=0a004c5c"`, `value="27"`, "1:53:50 left"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("home page lacks %q", want)
 		}
@@ -149,7 +149,7 @@ func TestATitlePageOffersToContinueWhereTheAccountStopped(t *testing.T) {
 	s := progressServer(t)
 	postProgress(t, s, `{"hash":"`+duneHash+`","index":2,"position":2530.4,"duration":9360.2}`, true)
 	body := html.UnescapeString(get(t, s, "/api/progress/title?type=movie&id=438631", true).Body.String())
-	for _, want := range []string{`id="progress-button"`, `href="/torrents?play=` + duneHash + `&file=2"`, "Continue · 42:10 of 2:36:00"} {
+	for _, want := range []string{`id="progress-button"`, `href="/torrents?play=` + duneHash + `&file=2&as=0a004c5c"`, "Continue · 42:10 of 2:36:00"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("title progress lacks %q:\n%s", want, body)
 		}

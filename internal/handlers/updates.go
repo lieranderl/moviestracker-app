@@ -28,6 +28,8 @@ func (s *Server) updateNotice(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if rel, ok := s.available(); ok {
 			r = r.WithContext(views.WithRelease(r.Context(), views.Release{Version: rel.Version}))
+		} else if v, ok := s.newSeedpipe(); ok {
+			r = r.WithContext(views.WithRelease(r.Context(), views.Release{Version: v, Seedpipe: true}))
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -36,6 +38,7 @@ func (s *Server) updateNotice(next http.Handler) http.Handler {
 // updatesView is Settings → Updates.
 func (s *Server) updatesView() views.UpdatesView {
 	v := views.UpdatesView{Current: s.version, Checking: !s.store.State().Updates.Off}
+	v.Seedpipe, _ = s.newSeedpipe()
 	if s.updates == nil {
 		return v
 	}
@@ -76,6 +79,11 @@ func (s *Server) handleSaveUpdates(w http.ResponseWriter, r *http.Request) {
 		if s.updates != nil {
 			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 			s.updates.RefreshIfDue(ctx)
+			cancel()
+		}
+		if s.spUpdates != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+			s.spUpdates.RefreshIfDue(ctx)
 			cancel()
 		}
 	}

@@ -68,54 +68,26 @@ func TestAChangedLinkReachesNothing(t *testing.T) {
 }
 
 func TestAPlaylistListsTheSignedLinkOfEachFileToPlayDirect(t *testing.T) {
-	for _, kind := range []string{"", "direct"} {
-		engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe())
-		l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL))
-		req := httptest.NewRequest(http.MethodGet, "/api/torrents/playlist?hash="+duneHash+"&kind="+kind, nil)
-		req.Host = "192.168.1.20:8095"
-		rr := l.do(t, req, l.admin(t))
-		body := rr.Body.String()
-		if !strings.Contains(rr.Header().Get("Content-Disposition"), `attachment; filename="Dune.m3u8"`) {
-			t.Errorf("kind=%q: playlist is not a Dune.m3u8 download: %q", kind, rr.Header().Get("Content-Disposition"))
-		}
-		if strings.Contains(body, engine.URL) {
-			t.Errorf("kind=%q: playlist contains the engine address:\n%s", kind, body)
-		}
-		var entries []string
-		for line := range strings.Lines(body) {
-			if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
-				entries = append(entries, line)
-			}
-		}
-		if len(entries) != 1 || !strings.HasPrefix(entries[0], "http://192.168.1.20:8095/s/") || !strings.HasSuffix(entries[0], "/Dune.2021.mkv") {
-			t.Errorf("kind=%q: entries %q, want one signed link ending in /Dune.2021.mkv", kind, entries)
-		}
-	}
-}
-
-// seedpipe converts to HLS only for the player here: there are no HLS
-// playlists or links for other players.
-func TestThereAreNoHLSLinksForOtherPlayers(t *testing.T) {
 	engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe())
-	engine.SetHLS(true)
 	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL))
-	admin := l.admin(t)
-	rr := l.do(t, httptest.NewRequest(http.MethodGet, "/api/torrents/playlist?hash="+duneHash+"&kind=hls", nil), admin)
-	if rr.Code != http.StatusConflict || shareLink.MatchString(rr.Body.String()) {
-		t.Errorf("HLS playlist = %d %q, want 409 and no links", rr.Code, rr.Body.String())
+	req := httptest.NewRequest(http.MethodGet, "/api/torrents/playlist?hash="+duneHash, nil)
+	req.Host = "192.168.1.20:8095"
+	rr := l.do(t, req, l.admin(t))
+	body := rr.Body.String()
+	if !strings.Contains(rr.Header().Get("Content-Disposition"), `attachment; filename="Dune.m3u8"`) {
+		t.Errorf("playlist is not a Dune.m3u8 download: %q", rr.Header().Get("Content-Disposition"))
 	}
-	direct := shareLink.FindString(l.do(t, httptest.NewRequest(http.MethodGet, "/torrents", nil), admin).Body.String())
-	if direct == "" {
-		t.Fatal("no share link on the page")
+	if strings.Contains(body, engine.URL) {
+		t.Errorf("playlist contains the engine address:\n%s", body)
 	}
-	token := direct[:strings.LastIndex(direct, "/")]
-	for _, path := range []string{"/hls/master.m3u8", "/hls/video.m3u8?audio=0", "/hls/seg/0.m4s?audio=0"} {
-		if rr := l.do(t, httptest.NewRequest(http.MethodGet, token+path, nil), nil); rr.Code != http.StatusNotFound {
-			t.Errorf("GET %s = %d, want 404", path, rr.Code)
+	var entries []string
+	for line := range strings.Lines(body) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			entries = append(entries, line)
 		}
 	}
-	if asked := engine.Asked("", "/stream"); len(asked) != 0 {
-		t.Errorf("HLS link requests reached the engine: %q", asked)
+	if len(entries) != 1 || !strings.HasPrefix(entries[0], "http://192.168.1.20:8095/s/") || !strings.HasSuffix(entries[0], "/Dune.2021.mkv") {
+		t.Errorf("entries %q, want one signed link ending in /Dune.2021.mkv", entries)
 	}
 }
 

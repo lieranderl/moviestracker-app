@@ -281,7 +281,7 @@ func TestTheSeedpipePlayerOffersTheAudioAndSubtitlesItCanConvert(t *testing.T) {
 	sp, _ := fakeHLSSeedpipe(t)
 	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/torrserver/tracks?hash="+hlsTestHash+"&index=1&datastar="+url.QueryEscape(`{"audioLang":"eng"}`), nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/torrents/tracks?hash="+hlsTestHash+"&index=1&datastar="+url.QueryEscape(`{"audioLang":"eng"}`), nil)
 	req.Header.Set("Datastar-Request", "true")
 	req.AddCookie(signedIn(t, server))
 	rec := httptest.NewRecorder()
@@ -308,7 +308,7 @@ func TestASeedpipeFileThatIsNotMKVPlaysDirect(t *testing.T) {
 	sp, f := fakeHLSSeedpipe(t)
 	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/torrserver/tracks?hash="+hlsTestHash+"&index=2", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/torrents/tracks?hash="+hlsTestHash+"&index=2", nil)
 	req.Header.Set("Datastar-Request", "true")
 	req.AddCookie(signedIn(t, server))
 	rec := httptest.NewRecorder()
@@ -330,7 +330,7 @@ func TestASeedpipeFileWhoseNameIsUnknownIsStillOfferedForConversion(t *testing.T
 	sp, _ := fakeHLSSeedpipe(t)
 	server := newSeedpipeServer(t, &fakeTMDBDetails{}, sp.URL)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/torrserver/tracks?hash="+hlsTestHash+"&index=7", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/torrents/tracks?hash="+hlsTestHash+"&index=7", nil)
 	req.Header.Set("Datastar-Request", "true")
 	req.AddCookie(signedIn(t, server))
 	rec := httptest.NewRecorder()
@@ -465,7 +465,7 @@ func TestThePlayerPicksTheAudioTrackInTheRememberedLanguage(t *testing.T) {
 		{"unreadable tracks still start playback", strings.Repeat("c", 40), "eng", `"audioTrack":0`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, "/api/torrserver/tracks?hash="+tc.hash+"&index=1&datastar="+url.QueryEscape(`{"audioLang":"`+tc.lang+`"}`), nil)
+			req := httptest.NewRequest(http.MethodGet, "/api/torrents/tracks?hash="+tc.hash+"&index=1&datastar="+url.QueryEscape(`{"audioLang":"`+tc.lang+`"}`), nil)
 			req.Header.Set("Datastar-Request", "true")
 			req.AddCookie(signedIn(t, server))
 			rec := httptest.NewRecorder()

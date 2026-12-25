@@ -127,16 +127,16 @@ func TestWithSeedpipeTheDashboardShowsSeedpipesFigures(t *testing.T) {
 	}
 	for id, card := range cards {
 		if strings.Contains(card, "TorrServer") {
-			t.Errorf("the %s card names TorrServer:\n%s", id, card)
+			t.Errorf("the %s card names TorrentServer:\n%s", id, card)
 		}
 	}
 }
 
-func TestWithSeedpipeTheDashboardPageNamesNoTorrServer(t *testing.T) {
+func TestWithSeedpipeTheDashboardPageNamesNoTorrentServer(t *testing.T) {
 	server := newSettingsSeedpipe(nil).server(t)
 	page := get(t, server, "/dashboard", true).Body.String()
 	if at := strings.Index(page, "TorrServer"); at >= 0 {
-		t.Errorf("the page names TorrServer: …%s…", page[max(at-200, 0):min(at+100, len(page))])
+		t.Errorf("the page names TorrentServer: …%s…", page[max(at-200, 0):min(at+100, len(page))])
 	}
 	if !strings.Contains(page, `href="https://github.com/lieranderl/seedpipe"`) {
 		t.Error("the footer does not credit seedpipe")
@@ -145,7 +145,7 @@ func TestWithSeedpipeTheDashboardPageNamesNoTorrServer(t *testing.T) {
 
 // The app streams with seedpipe only, so its pages never name TorrServer,
 // not even in text hidden until the engine says it cannot convert.
-func TestTheAppsTorrentsAndSettingsPagesNameNoTorrServer(t *testing.T) {
+func TestTheAppsTorrentsAndSettingsPagesNameNoTorrentServer(t *testing.T) {
 	server := newSettingsSeedpipe(nil).server(t)
 	for _, lang := range []string{"en", "ru"} {
 		for _, path := range []string{"/torrents", "/settings/sources", "/settings/engine", "/settings/streaming", "/settings/network", "/settings/security"} {
@@ -159,7 +159,7 @@ func TestTheAppsTorrentsAndSettingsPagesNameNoTorrServer(t *testing.T) {
 				t.Errorf("%s is not in Russian", path)
 			}
 			if at := strings.Index(page, "TorrServer"); at >= 0 {
-				t.Errorf("%s (%s) names TorrServer: …%s…", path, lang, page[max(at-200, 0):min(at+100, len(page))])
+				t.Errorf("%s (%s) names TorrentServer: …%s…", path, lang, page[max(at-200, 0):min(at+100, len(page))])
 			}
 		}
 	}

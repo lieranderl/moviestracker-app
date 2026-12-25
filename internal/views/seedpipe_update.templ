@@ -1,0 +1,135 @@
+package views
+
+import "fmt"
+
+// SeedpipeUpdate is what the seedpipe release card shows an administrator.
+type SeedpipeUpdate struct {
+	Can       bool   // Moviestracker can install seedpipe releases here
+	Phase     string // "", "downloading", "starting", "done" or "failed"
+	Percent   int    // of the download
+	Progress  string // "12 MB / 31 MB"
+	Error     string // why the last update failed, in English
+	Installed string // the version in use, "" when unknown
+	Missing   bool   // there is no seedpipe to run
+	Target    string // the version being installed
+	Newest    string // a newer release, "" when none is known
+	Notes     string // its page on GitHub
+	Bad       bool   // Newest did not work here
+	Playing   int    // streams an update would pause
+}
+
+func (v SeedpipeUpdate) running() bool { return v.Phase == "downloading" || v.Phase == "starting" }
+
+const seedpipeUpdateAction = "@post('/api/seedpipe/update', {filterSignals: {include: /^$/}})"
+
+// SeedpipeUpdateLive keeps the card current while the page is open.
+templ SeedpipeUpdateLive(v SeedpipeUpdate) {
+	if v.Can {
+		<div data-init="@get('/api/seedpipe/update', {retry: 'always', filterSignals: {include: /^$/}})">
+			@SeedpipeUpdateCard(v)
+		</div>
+	}
+}
+
+// SeedpipeUpdateCard offers a newer seedpipe, shows its install, and says
+// how it went.
+templ SeedpipeUpdateCard(v SeedpipeUpdate) {
+	<div id="seedpipe-update">
+		if v.Can {
+			@sourceCard("seedpipe-update-card", "circle-arrow-up", tr(ctx, "seedpipe version")) {
+				switch  {
+					case v.Phase == "downloading":
+						<div class="space-y-2" role="status">
+							<progress class="progress progress-primary w-full" value={ fmt.Sprint(v.Percent) } max="100" aria-label={ tr(ctx, "seedpipe download") }></progress>
+							<p class="flex flex-wrap justify-between gap-2 text-sm text-base-content/70">
+								<span>{ trf(ctx, "Downloading seedpipe %s…", v.Target) } { v.Progress }</span>
+								<span class="font-mono tabular-nums">{ fmt.Sprint(v.Percent) }%</span>
+							</p>
+							<p class="text-xs text-base-content/70">{ tr(ctx, "It continues if you leave this page.") }</p>
+						</div>
+					case v.Phase == "starting":
+						<div class="space-y-2" role="status">
+							<progress class="progress progress-primary w-full" aria-label={ tr(ctx, "Starting the new seedpipe") }></progress>
+							<p class="text-sm text-base-content/70">
+								{ trf(ctx, "Checking that seedpipe %s works here… If it does not, the previous version comes back.", v.Target) }
+							</p>
+						</div>
+					default:
+						@seedpipeUpdateState(v)
+				}
+			}
+		}
+	</div>
+}
+
+templ seedpipeUpdateState(v SeedpipeUpdate) {
+	switch v.Phase {
+		case "done":
+			<div role="status" class="alert alert-success alert-soft text-sm">
+				@Icon("circle-check", "size-4")
+				<span class="grow">{ trf(ctx, "seedpipe %s is installed.", v.Target) }</span>
+				<button type="button" class="btn btn-ghost btn-xs btn-circle" aria-label={ tr(ctx, "Close") } title={ tr(ctx, "Close") } data-on:click="@post('/api/seedpipe/update/dismiss', {filterSignals: {include: /^$/}})">
+					@Icon("x", "size-4")
+				</button>
+			</div>
+		case "failed":
+			<div role="alert" class="alert alert-error alert-soft text-sm items-start">
+				@Icon("circle-alert", "size-4 mt-0.5")
+				<div>
+					<p class="font-semibold">{ tr(ctx, "seedpipe was not updated") }</p>
+					<p>{ tr(ctx, v.Error) }</p>
+				</div>
+			</div>
+	}
+	switch  {
+		case v.Missing:
+			<p class="text-sm text-base-content/70">
+				{ tr(ctx, "There is no seedpipe here yet. Moviestracker can download it from its releases on GitHub and run it for you.") }
+			</p>
+			<div class="flex flex-wrap gap-2">
+				@seedpipeUpdateButton("download", tr(ctx, "Download and install"))
+			</div>
+		case v.Newest != "":
+			<p class="text-sm">
+				if v.Bad {
+					{ trf(ctx, "seedpipe %s was tried here and did not work, so %s stays in use.", v.Newest, v.Installed) }
+				} else {
+					<span class="font-semibold">{ trf(ctx, "seedpipe %s is available", v.Newest) }</span>
+				}
+			</p>
+			<p class="text-sm text-base-content/70">
+				{ trf(ctx, "It replaces seedpipe %s without waiting for a new Moviestracker. Your torrents and settings stay.", v.Installed) }
+				if v.Playing > 0 {
+					{ trn(ctx, v.Playing, "%d stream is playing and will stop if seedpipe restarts.", "%d streams are playing and will stop if seedpipe restarts.") }
+				}
+			</p>
+			<div class="flex flex-wrap gap-2">
+				if v.Bad || v.Phase == "failed" {
+					@seedpipeUpdateButton("rotate-ccw", tr(ctx, "Try again"))
+				} else {
+					@seedpipeUpdateButton("download", tr(ctx, "Update seedpipe"))
+				}
+				<a href={ templ.SafeURL(v.Notes) } class="btn btn-ghost" target="_blank" rel="noopener">
+					@Icon("external-link", "size-4")
+					{ tr(ctx, "What's new") }
+				</a>
+			</div>
+		default:
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<p class="text-sm text-base-content/70">
+					{ trf(ctx, "seedpipe %s is in use. Newer releases that work with this Moviestracker are offered here.", v.Installed) }
+				</p>
+				<button type="button" class="btn btn-sm btn-outline" data-indicator:seedpipe-checking data-attr:disabled="$seedpipeChecking" data-on:click="@post('/api/seedpipe/update/check', {filterSignals: {include: /^$/}})">
+					<span class="loading loading-spinner loading-xs hidden" data-class:hidden="!$seedpipeChecking"></span>
+					{ tr(ctx, "Check now") }
+				</button>
+			</div>
+	}
+}
+
+templ seedpipeUpdateButton(icon, label string) {
+	<button type="button" class="btn btn-primary" data-indicator:seedpipe-updating data-attr:disabled="$seedpipeUpdating" data-on:click={ seedpipeUpdateAction }>
+		@Icon(icon, "size-4")
+		{ label }
+	</button>
+}

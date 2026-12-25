@@ -17,7 +17,6 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/sources"
 	"github.com/lieranderl/moviestracker-app/internal/store"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
-	"github.com/lieranderl/moviestracker-app/internal/torrserver"
 )
 
 func TestFinishingConfirmedFileMarksItsCanonicalEpisodeRange(t *testing.T) {
@@ -32,10 +31,10 @@ func TestFinishingConfirmedFileMarksItsCanonicalEpisodeRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	h, cookie := confirmedProgress(t, users, users, "viewer")
-	torrent := torrserver.Torrent{
+	torrent := relayedShow{
 		Hash: "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111", Title: "Example series",
 		Data:      `{"tmdb":{"id":95396,"type":"tv"}}`,
-		FileStats: []torrserver.FileStat{{ID: 1, Path: "Show/episode.mkv"}},
+		FileStats: []torrents.File{{Number: 1, Path: "Show/episode.mkv"}},
 	}
 	if res := reportConfirmedProgress(t, h, cookie, torrent, 1, 600); res.Code != http.StatusNoContent {
 		t.Fatalf("unfinished report = %d: %s", res.Code, res.Body)
@@ -105,9 +104,9 @@ func TestConfirmedEpisodeMappingOverridesFilenameWithoutCrossingFileContext(t *t
 				t.Fatal(err)
 			}
 			h, cookie := confirmedProgress(t, users, users, c.owner)
-			torrent := torrserver.Torrent{
+			torrent := relayedShow{
 				Hash: c.hash, Title: "Example series", Data: c.data,
-				FileStats: []torrserver.FileStat{{ID: c.index, Path: c.file}},
+				FileStats: []torrents.File{{Number: c.index, Path: c.file}},
 			}
 			if res := reportConfirmedProgress(t, h, cookie, torrent, c.index, 3500); res.Code != http.StatusNoContent {
 				t.Fatalf("completion = %d: %s", res.Code, res.Body)
@@ -141,9 +140,9 @@ func TestMappingLookupFailurePreservesProgressAndMarksNoFilenameEpisode(t *testi
 	}
 	users := store.NewMemory()
 	h, cookie := confirmedProgress(t, users, unavailable, "viewer")
-	torrent := torrserver.Torrent{
+	torrent := relayedShow{
 		Hash: "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111", Title: "Example series",
-		Data: `{"tmdb":{"id":95396,"type":"tv"}}`, FileStats: []torrserver.FileStat{{ID: 1, Path: "Show.S01E02.mkv"}},
+		Data: `{"tmdb":{"id":95396,"type":"tv"}}`, FileStats: []torrents.File{{Number: 1, Path: "Show.S01E02.mkv"}},
 	}
 	res := reportConfirmedProgress(t, h, cookie, torrent, 1, 3500)
 	if res.Code != http.StatusServiceUnavailable {
@@ -160,9 +159,9 @@ func TestMappingLookupFailurePreservesProgressAndMarksNoFilenameEpisode(t *testi
 func TestConfirmingAFileDoesNotBackfillItsEarlierCompletion(t *testing.T) {
 	users := store.NewMemory()
 	h, cookie := confirmedProgress(t, users, users, "viewer")
-	if res := reportConfirmedProgress(t, h, cookie, torrserver.Torrent{
+	if res := reportConfirmedProgress(t, h, cookie, relayedShow{
 		Hash: "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111", Title: "Example series",
-		Data: `{"tmdb":{"id":95396,"type":"tv"}}`, FileStats: []torrserver.FileStat{{ID: 1, Path: "Show/episode.mkv"}},
+		Data: `{"tmdb":{"id":95396,"type":"tv"}}`, FileStats: []torrents.File{{Number: 1, Path: "Show/episode.mkv"}},
 	}, 1, 3500); res.Code != http.StatusNoContent {
 		t.Fatalf("earlier completion = %d: %s", res.Code, res.Body)
 	}
@@ -188,9 +187,9 @@ func TestUnconfirmedFilesKeepExactFilenameBehavior(t *testing.T) {
 		t.Run(c.file, func(t *testing.T) {
 			users := store.NewMemory()
 			h, cookie := confirmedProgress(t, users, users, "viewer")
-			if res := reportConfirmedProgress(t, h, cookie, torrserver.Torrent{
+			if res := reportConfirmedProgress(t, h, cookie, relayedShow{
 				Hash: "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111", Title: "Example series",
-				Data: `{"tmdb":{"id":95396,"type":"tv"}}`, FileStats: []torrserver.FileStat{{ID: 1, Path: c.file}},
+				Data: `{"tmdb":{"id":95396,"type":"tv"}}`, FileStats: []torrents.File{{Number: 1, Path: c.file}},
 			}, 1, 3500); res.Code != http.StatusNoContent {
 				t.Fatalf("completion = %d: %s", res.Code, res.Body)
 			}
@@ -212,7 +211,7 @@ func confirmedProgress(t *testing.T, users *store.Memory, mappings store.Episode
 	episodes := handlers.NewEpisodes(episodeStore, owner, catalog)
 	episodes.UseFileMappings(mappings)
 	progress := handlers.NewProgress(users, owner, nil)
-	progress.ReadRelayedWith(relayedTorrServer)
+	progress.ReadRelayedWith(relayedShowTorrent)
 	progress.MarkFinishedEpisodesIn(episodes)
 	progress.MarkFinishedMoviesIn(handlers.NewTitleStates(users, owner, catalog))
 	mux := http.NewServeMux()
@@ -267,9 +266,9 @@ func TestFailedEpisodeHistoryWriteKeepsLiveHistoryAndCanBeRetried(t *testing.T) 
 		t.Fatal(err)
 	}
 	h, cookie := confirmedProgress(t, users, users, "viewer", episodes)
-	torrent := torrserver.Torrent{
+	torrent := relayedShow{
 		Hash: "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111", Title: "Example series",
-		Data: `{"tmdb":{"id":95396,"type":"tv"}}`, FileStats: []torrserver.FileStat{{ID: 1, Path: "Show/episode.mkv"}},
+		Data: `{"tmdb":{"id":95396,"type":"tv"}}`, FileStats: []torrents.File{{Number: 1, Path: "Show/episode.mkv"}},
 	}
 	backup := dir + "-moved"
 	if err := os.Rename(dir, backup); err != nil {
@@ -303,7 +302,7 @@ func TestFailedEpisodeHistoryWriteKeepsLiveHistoryAndCanBeRetried(t *testing.T) 
 	}
 }
 
-func reportConfirmedProgress(t *testing.T, h http.Handler, cookie *http.Cookie, torrent torrserver.Torrent, index, position int) *httptest.ResponseRecorder {
+func reportConfirmedProgress(t *testing.T, h http.Handler, cookie *http.Cookie, torrent relayedShow, index, position int) *httptest.ResponseRecorder {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{
 		"hash": torrent.Hash, "index": index, "position": position, "duration": 3600, "torrent": torrent,
@@ -319,12 +318,32 @@ func reportConfirmedProgress(t *testing.T, h http.Handler, cookie *http.Cookie, 
 	return w
 }
 
-// relayedTorrServer reads a torrent relayed as TorrServer lists it, as the
-// web app does.
-func relayedTorrServer(_ string, raw json.RawMessage) (torrents.Torrent, error) {
-	var t torrserver.Torrent
-	if err := json.Unmarshal(raw, &t); err != nil {
+// relayedShow is a torrent as these tests relay it: Data names its TMDB
+// title.
+type relayedShow struct {
+	Hash, Title, Data string
+	FileStats         []torrents.File
+}
+
+// relayedShowTorrent reads it, as the web app reads its engine's.
+func relayedShowTorrent(_ string, raw json.RawMessage) (torrents.Torrent, error) {
+	var show relayedShow
+	if err := json.Unmarshal(raw, &show); err != nil {
 		return torrents.Torrent{}, err
 	}
-	return torrserver.ToTorrent(t), nil
+	var data struct {
+		TMDB struct {
+			ID   int
+			Type string
+		}
+	}
+	if show.Data != "" {
+		if err := json.Unmarshal([]byte(show.Data), &data); err != nil {
+			return torrents.Torrent{}, err
+		}
+	}
+	return torrents.Torrent{
+		Hash: show.Hash, Title: show.Title, Files: show.FileStats,
+		TMDB: torrents.TitleRef{Kind: data.TMDB.Type, ID: data.TMDB.ID},
+	}, nil
 }

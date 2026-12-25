@@ -27,6 +27,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/handlers"
 	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
 	"github.com/lieranderl/moviestracker-app/internal/sources"
+	"github.com/lieranderl/moviestracker-app/internal/spupdate"
 	"github.com/lieranderl/moviestracker-app/internal/streams"
 	"github.com/lieranderl/moviestracker-app/internal/tsimport"
 	"github.com/lieranderl/moviestracker-app/internal/update"
@@ -110,6 +111,7 @@ func main() {
 		stopLeftoverTorrServer(context.Background(), filepath.Join(dataDir, "engine"), base, 10*time.Second)
 	}
 	spLauncher := newSeedpipe(dataDir, spEngine, oldTorrents)
+	spUpdates := newSeedpipeUpdater(dataDir, env, store, spLauncher)
 	// Before seedpipe starts: this brings back the GStreamer of an install
 	// that was cut short.
 	gst := newGStreamerInstaller(dataDir, env, store, spEngine, spLauncher)
@@ -137,6 +139,7 @@ func main() {
 	releaseCtx, stopReleases := context.WithCancel(context.Background())
 	defer stopReleases()
 	go releases.Run(releaseCtx)
+	go spUpdates.Run(releaseCtx)
 
 	server, err := handlers.NewServer(handlers.Config{
 		Sessions:          sessions,
@@ -158,6 +161,7 @@ func main() {
 		IMDb:              clients.IMDb,
 		Seedpipe:          spEngine,
 		SeedpipeLauncher:  spLauncher,
+		SeedpipeUpdates:   spUpdates,
 		GStreamer:         gst,
 		Version:           version,
 		Updates:           releases,
@@ -236,9 +240,11 @@ func main() {
 		if gst != nil {
 			gst.Close()
 		}
-		if spLauncher != nil {
-			_ = spLauncher.Stop()
-		}
+		// In this order an update under way goes back to the seedpipe of
+		// before without starting it.
+		spUpdates.Cancel()
+		_ = spLauncher.Stop()
+		spUpdates.Close()
 		serverStopCtx()
 	}()
 
@@ -268,23 +274,24 @@ func platform() update.Platform {
 	return update.Docker
 }
 
-// newSeedpipe returns the launcher of a managed seedpipe, or nil when no
-// seedpipe program is installed. Whenever seedpipe (re)starts, eng is pointed
+// newSeedpipe returns the launcher of a managed seedpipe, without a program
+// when none is installed yet. Whenever seedpipe (re)starts, eng is pointed
 // at it. With the HLS worker beside it, seedpipe converts MKV for browsers
 // when the worker's check passes.
 func newSeedpipe(dataDir string, eng *seedpipe.Engine, oldTorrents importer) *seedpipe.Launcher {
 	executable, _ := os.Executable()
 	program := seedpipeProgram(os.Getenv, executable, dataDir)
 	if program.Binary == "" {
-		slog.Info("no seedpipe program found; managed seedpipe is unavailable")
-		return nil
+		slog.Info("no seedpipe program found; an administrator can install one in Settings → Sources")
+	} else {
+		slog.Info("seedpipe program", "path", program.Binary, "hls_worker", program.Worker,
+			"version", program.Version, "downloaded", downloaded(program, dataDir), "override", program.Override)
 	}
-	slog.Info("seedpipe program", "path", program.Binary, "hls_worker", program.Worker,
-		"version", program.Version, "downloaded", downloaded(program, dataDir), "override", program.Override)
 	return seedpipe.NewLauncher(seedpipe.LaunchConfig{
 		Binary:    program.Binary,
 		HLSWorker: program.Worker,
 		Version:   program.Version,
+		Override:  program.Override,
 		// The HLS worker uses the GStreamer the app downloaded, even since
 		// start, or else the one its own installer put on the computer (on
 		// Windows, the official MSVC runtime's bin added to PATH).
@@ -302,6 +309,8 @@ func newSeedpipe(dataDir string, eng *seedpipe.Engine, oldTorrents importer) *se
 			if err := eng.SetEndpoint(url, token); err != nil {
 				slog.Error("cannot use the seedpipe address", "error", err)
 			}
+		},
+		OnSettled: func(url, token string) {
 			// An engine of its own: eng may be pointed at another seedpipe
 			// meanwhile, which these torrents are not for.
 			oldTorrents.Ready(seedpipe.NewEngine(url, token))
@@ -353,7 +362,29 @@ type importer interface {
 // program is available, and no seedpipe of the admin's own is saved in
 // Sources or set by SEEDPIPE_URL.
 func managedSeedpipe(env config.Env, sp config.Seedpipe, l *seedpipe.Launcher) bool {
-	return l != nil && env.SeedpipeURL == "" && (sp.Mode == config.EngineManaged || sp.Mode == "")
+	return l.Available() && managedChosen(env, sp)
+}
+
+// managedChosen reports whether the settings leave seedpipe to
+// Moviestracker, whether or not there is one to run yet.
+func managedChosen(env config.Env, sp config.Seedpipe) bool {
+	return env.SeedpipeURL == "" && (sp.Mode == config.EngineManaged || sp.Mode == "")
+}
+
+// newSeedpipeUpdater installs seedpipe's own releases for l when an
+// administrator asks, and looks for them once a day unless one turned that
+// off.
+func newSeedpipeUpdater(dataDir string, env config.Env, store *config.Store, l *seedpipe.Launcher) *spupdate.Updater {
+	return spupdate.New(spupdate.Config{
+		DataDir:  dataDir,
+		Launcher: l,
+		Managed:  func() bool { return managedChosen(env, store.State().Seedpipe) },
+		Enabled:  func() bool { return !store.State().Updates.Off },
+		Library: func(ctx context.Context) (int, error) {
+			list, err := seedpipe.NewEngine(l.Endpoint()).List(ctx)
+			return len(list), err
+		},
+	})
 }
 
 // startSeedpipe starts the seedpipe Moviestracker runs, if it runs one, and
@@ -413,7 +444,9 @@ func (e gstEngine) running(ctx context.Context) bool {
 // it, for development), in the Windows app from GStreamer's own packages.
 // seedpipe restarts so its HLS worker's check finds it.
 func newGStreamerInstaller(dataDir string, env config.Env, store *config.Store, spEngine *seedpipe.Engine, spLauncher *seedpipe.Launcher) *gstinstall.Installer {
-	if spLauncher == nil || !spLauncher.HasWorker() {
+	// Without a worker there is nothing to give it to, but a seedpipe
+	// installed later has one.
+	if spLauncher.Available() && !spLauncher.HasWorker() {
 		return nil
 	}
 	var install func(use func(context.Context, string) error, check gstinstall.Option) *gstinstall.Installer

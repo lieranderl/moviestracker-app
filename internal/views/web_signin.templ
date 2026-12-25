@@ -12,11 +12,11 @@ type signInStep struct{ Title, Body string }
 var signInSteps = []signInStep{
 	{Title: "Browse what is trending", Body: "Movies and series from TMDB, with IMDb ratings."},
 	{Title: "Get its sources", Body: "Torrent releases from JacRed, with their quality, size and seeders."},
-	{Title: "Add one to your torrent server", Body: "TorrServer or seedpipe: then watch it in your browser."},
+	{Title: "Add one to your torrent server", Body: "seedpipe streams it, and you watch it in your browser."},
 }
 
 // homeDescription is the web app's summary in search results.
-const homeDescription = "Browse trending movies and series, find their torrent releases with quality, size and seeders, and watch them on your own TorrServer or seedpipe."
+const homeDescription = "Browse trending movies and series, find their torrent releases with quality, size and seeders, and watch them on your own seedpipe torrent server."
 
 // webAppLD describes the web app to search engines (schema.org).
 func webAppLD(ctx context.Context) map[string]any {

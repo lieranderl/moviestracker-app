@@ -12,18 +12,18 @@ import (
 
 // Site is which app a page belongs to: the local app (the zero value) or
 // the cloud web app, whose visitors sign in with Google and use their own
-// TorrServer from the browser.
+// torrent server from the browser.
 type Site struct {
 	Cloud bool
 	// BaseURL is where visitors reach the web app (https://…, no trailing
 	// slash), for its pages' canonical addresses; empty has none.
 	BaseURL string
-	// TorrServerCheck are the Datastar attributes, from the site's adapter,
-	// by which the navbar's TorrServer status learns whether it answers:
+	// TorrentServerCheck are the Datastar attributes, from the site's adapter,
+	// by which the navbar's torrent server status learns whether it answers:
 	// they set $_tsNav to "online", "offline" or "none". Nil shows none.
-	TorrServerCheck templ.Attributer
+	TorrentServerCheck templ.Attributer
 	// RecentTorrents are the Datastar attributes, from the site's adapter,
-	// that list the torrents last added to TorrServer into home's first row
+	// that list the torrents last added to the torrent server into home's first row
 	// (RecentTorrentsSlot). Nil leaves the row out.
 	RecentTorrents templ.Attributer
 }
@@ -44,15 +44,15 @@ func siteOf(ctx context.Context) Site {
 func IsCloud(ctx context.Context) bool { return siteOf(ctx).Cloud }
 
 // pageScripts are a page's module scripts. Every web app page loads
-// torrserver.js: its navbar checks the visitor's TorrServer from the browser.
+// torrent-server.js: its navbar checks the visitor's torrent server from the browser.
 func pageScripts(ctx context.Context, scripts []string) []string {
-	if !siteOf(ctx).Cloud || slices.Contains(scripts, torrServerScript) {
+	if !siteOf(ctx).Cloud || slices.Contains(scripts, torrentServerScript) {
 		return scripts
 	}
-	return append([]string{torrServerScript}, scripts...)
+	return append([]string{torrentServerScript}, scripts...)
 }
 
-const torrServerScript = "/static/torrserver.js"
+const torrentServerScript = "/static/torrent-server.js"
 
 // asset is path (/static/…) with its file's version, so a new build's
 // stylesheet and scripts are never taken from a browser's cache.
@@ -65,7 +65,7 @@ func asset(path string) string {
 
 func titleScripts(ctx context.Context) []string {
 	if siteOf(ctx).Cloud {
-		return []string{"/static/torrserver.js"}
+		return []string{"/static/torrent-server.js"}
 	}
 	return nil
 }

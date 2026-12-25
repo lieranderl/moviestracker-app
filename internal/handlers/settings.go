@@ -17,13 +17,7 @@ import (
 	"github.com/starfederation/datastar-go/datastar"
 )
 
-// What saving a section of TorrServer's settings costs, in the web app.
-const (
-	settingsTimeout = 10 * time.Second
-	reconnectCost   = "Saving makes TorrServer reconnect (about 2 seconds)."
-	gstCost         = "Applied at once to new streams."
-	httpsCost       = "TorrServer reads these when it starts with --ssl, so restart it to apply them."
-)
+const settingsTimeout = 10 * time.Second
 
 func (s *Server) handleSettingsIndex(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings/sources", http.StatusSeeOther)
@@ -95,7 +89,7 @@ func fieldProblem(ctx context.Context, f settingField, err error) views.SourceSt
 	return failed("%s %s.", i18n.T(ctx, f.Label), reason)
 }
 
-// parse turns a posted form value into what TorrServer stores.
+// parse turns a posted form value into what the engine stores.
 func (f settingField) parse(posted any) (any, error) {
 	switch f.Kind {
 	case kindBool:

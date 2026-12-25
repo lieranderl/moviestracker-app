@@ -47,3 +47,20 @@ func (m *Memory) ClearEpisodeMapping(ctx context.Context, uid, hash string, inde
 	delete(m.user(uid).mappings, id)
 	return nil
 }
+
+// RenumberEpisodeMappings implements EpisodeMappingStore.
+func (m *Memory) RenumberEpisodeMappings(ctx context.Context, uid, hash string, locate Locate) error {
+	if err := checkMappingOwner(uid); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.checkAccountSession(ctx, uid); err != nil {
+		return err
+	}
+	u := m.user(uid)
+	if kept, changed := renumbered(u.mappings, hash, locate, mappedFile, moveMapping, laterMapping(locate)); changed {
+		u.mappings = kept
+	}
+	return nil
+}

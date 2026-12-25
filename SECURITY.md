@@ -35,8 +35,7 @@ Out of scope: denial of service by someone already signed in, the plain-HTTP
 default on a trusted home network (put an HTTPS reverse proxy in front and set
 `MT_SECURE_COOKIES=true` when exposing it), the shared TMDB key being readable
 in release binaries (it is a read-only key made for this), and problems in
-seedpipe, TorrServer (which the web version reaches from your browser),
-GStreamer or JacRed themselves (please report those upstream).
+seedpipe (which the web version reaches from your browser), GStreamer or JacRed themselves (please report those upstream).
 
 ## How Moviestracker protects you
 

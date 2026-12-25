@@ -34,7 +34,7 @@ func TestAdminsChooseTheirOwnSeedpipeInSources(t *testing.T) {
 
 	page := get(t, server, "/settings/sources", true).Body.String()
 	if strings.Contains(page, "/api/settings/sources/torrserver") || strings.Contains(page, "/api/settings/sources/engine") || strings.Contains(page, "engineKind") {
-		t.Error("Sources still offers TorrServer or a choice of engine")
+		t.Error("Sources still offers TorrentServer or a choice of engine")
 	}
 	rec := postSignals(t, server, "/api/settings/sources/seedpipe", `{"seedpipeMode":"external","seedpipeUrl":"`+sp.URL+`","seedpipeToken":"`+seedpipeTestToken+`"}`)
 	if !strings.Contains(rec.Body.String(), "Connected to seedpipe 0.2.0.") {
