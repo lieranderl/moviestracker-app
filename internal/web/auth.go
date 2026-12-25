@@ -20,6 +20,8 @@ const (
 	signInCookie = "mt_signin"    // one sign-in attempt: its state and PKCE verifier
 	signInPath   = "/auth/google" // the attempt cookie travels only here and to the callback
 	signInTTL    = 10 * time.Minute
+	// maxAttempt is the longest attempt cookie: browsers drop those over 4 KB.
+	maxAttempt = 3500
 )
 
 // Google is the web app's Google OAuth client. AuthURL and TokenURL default
@@ -78,6 +80,9 @@ type attempt struct {
 	State    string `json:"state"`
 	Verifier string `json:"verifier"`
 	Expires  int64  `json:"exp"`
+	// Next is the page that asked to sign in, as its link gave it; empty is
+	// home. BackTo checks it before it is followed.
+	Next string `json:"next,omitempty"`
 }
 
 // oauth is the OAuth client configuration of the web app's Google client.
@@ -97,7 +102,7 @@ func (a *app) oauth() *oauth2.Config {
 
 // handleSignIn sends the visitor to Google, remembering the attempt (a
 // random state against forged callbacks, and the PKCE verifier) in a
-// short-lived signed cookie.
+// short-lived signed cookie, with the page to come back to (?next=).
 func (a *app) handleSignIn(w http.ResponseWriter, r *http.Request) {
 	if !a.signInReady() {
 		http.Error(w, i18n.T(r.Context(), "Sign-in is not set up."), http.StatusServiceUnavailable)
@@ -105,7 +110,12 @@ func (a *app) handleSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 	state := rand.Text()
 	verifier := oauth2.GenerateVerifier()
-	sealed, err := a.signer.seal(attempt{State: state, Verifier: verifier, Expires: a.now().Add(signInTTL).Unix()})
+	at := attempt{State: state, Verifier: verifier, Expires: a.now().Add(signInTTL).Unix(), Next: r.URL.Query().Get("next")}
+	sealed, err := a.signer.seal(at)
+	if len(sealed) > maxAttempt { // signing in matters more than where it leads
+		at.Next = ""
+		sealed, err = a.signer.seal(at)
+	}
 	if err != nil {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return

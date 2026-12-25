@@ -27,7 +27,7 @@ func (c *Catalog) browseView(r *http.Request) (views.BrowseView, bool) {
 func (c *Catalog) handleBrowsePage(w http.ResponseWriter, r *http.Request) {
 	user := c.userFromRequest(r)
 	if user == nil {
-		http.Redirect(w, r, c.signIn, http.StatusSeeOther)
+		ToSignIn(w, r, c.signIn)
 		return
 	}
 	v, ok := c.browseView(r)

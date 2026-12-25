@@ -118,7 +118,7 @@ func (f *Follows) patchButton(w http.ResponseWriter, r *http.Request, id int, on
 func (f *Follows) handleCalendar(w http.ResponseWriter, r *http.Request) {
 	uid, ok := f.user(r)
 	if !ok {
-		http.Redirect(w, r, f.catalog.signIn, http.StatusSeeOther)
+		ToSignIn(w, r, f.catalog.signIn)
 		return
 	}
 	ctx, cancel := f.catalog.detailsContext(r)

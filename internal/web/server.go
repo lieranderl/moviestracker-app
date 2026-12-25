@@ -175,7 +175,8 @@ func New(cfg Config) http.Handler {
 }
 
 // handleHome is the catalog's home page for a signed-in visitor, and the
-// sign-in page for the others.
+// sign-in page for the others, leading back to the page that sent them
+// (?next=).
 func (a *app) handleHome(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -183,7 +184,7 @@ func (a *app) handleHome(w http.ResponseWriter, r *http.Request) {
 		a.catalog.Home(w, r)
 		return
 	}
-	if err := views.WebSignIn(a.signInPosters(r.Context())).Render(r.Context(), w); err != nil {
+	if err := views.WebSignIn(a.signInPosters(r.Context()), r.URL.Query().Get("next")).Render(r.Context(), w); err != nil {
 		slog.Warn("render failed", "page", "home", "error", err)
 	}
 }

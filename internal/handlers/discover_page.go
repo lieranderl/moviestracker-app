@@ -87,7 +87,7 @@ func (c *Catalog) discoverView(ctx context.Context, r *http.Request) (views.Disc
 func (c *Catalog) handleDiscoverPage(w http.ResponseWriter, r *http.Request) {
 	user := c.userFromRequest(r)
 	if user == nil {
-		http.Redirect(w, r, c.signIn, http.StatusSeeOther)
+		ToSignIn(w, r, c.signIn)
 		return
 	}
 	if c.clients().Details == nil {

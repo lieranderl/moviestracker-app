@@ -26,7 +26,7 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 func (c *Catalog) handleMoviesPage(w http.ResponseWriter, r *http.Request) {
 	user := c.userFromRequest(r)
 	if user == nil {
-		http.Redirect(w, r, c.signIn, http.StatusSeeOther)
+		ToSignIn(w, r, c.signIn)
 		return
 	}
 

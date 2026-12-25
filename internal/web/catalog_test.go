@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -68,8 +69,8 @@ func TestSignedOutVisitorsAreSentToSignIn(t *testing.T) {
 	h := web.New(withTMDB(t, g.config()))
 	for _, path := range []string{"/search?q=dune", "/movie/438631", "/tv/95396", "/browse/trending-movies"} {
 		res := get(t, h, path)
-		if res.Code != http.StatusSeeOther || res.Header().Get("Location") != "/" {
-			t.Errorf("GET %s signed out = %d to %q, want 303 to /", path, res.Code, res.Header().Get("Location"))
+		if want := "/?next=" + url.QueryEscape(path); res.Code != http.StatusSeeOther || res.Header().Get("Location") != want {
+			t.Errorf("GET %s signed out = %d to %q, want 303 to %s", path, res.Code, res.Header().Get("Location"), want)
 		}
 	}
 }

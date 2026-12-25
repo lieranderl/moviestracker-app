@@ -19,7 +19,7 @@ import (
 // handleAccountPage is Your data: the download and the account's deletion.
 func (a *app) handleAccountPage(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.currentUser(r); !ok {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		handlers.ToSignIn(w, r, "/")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -32,8 +32,8 @@ func (a *app) handleAccountPage(w http.ResponseWriter, r *http.Request) {
 // handleAccountExport downloads everything kept for the user, as JSON.
 func (a *app) handleAccountExport(w http.ResponseWriter, r *http.Request) {
 	user, ok := a.currentUser(r)
-	if !ok {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+	if !ok { // back to the page that offers the download, once signed in
+		http.Redirect(w, r, views.AccountPath, http.StatusSeeOther)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)

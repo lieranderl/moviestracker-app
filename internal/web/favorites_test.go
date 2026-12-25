@@ -109,8 +109,8 @@ func TestFavouritesNeedASignedInUser(t *testing.T) {
 	if res := send(t, h, http.MethodPost, "/api/favorites?type=movie&id=438631", nobody); res.Code != http.StatusUnauthorized {
 		t.Errorf("adding signed out = %d, want 401", res.Code)
 	}
-	if res := get(t, h, "/favorites"); res.Code != http.StatusSeeOther || res.Header().Get("Location") != "/" {
-		t.Errorf("GET /favorites signed out = %d to %q, want 303 to /", res.Code, res.Header().Get("Location"))
+	if res := get(t, h, "/favorites"); res.Code != http.StatusSeeOther || res.Header().Get("Location") != "/?next=%2Ffavorites" {
+		t.Errorf("GET /favorites signed out = %d to %q, want 303 to the sign-in page", res.Code, res.Header().Get("Location"))
 	}
 }
 

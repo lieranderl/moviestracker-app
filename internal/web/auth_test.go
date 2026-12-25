@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -84,7 +85,13 @@ func signIn(t *testing.T, h http.Handler) *httptest.ResponseRecorder {
 // signInFrom is signIn that also returns the redirect to Google.
 func signInFrom(t *testing.T, h http.Handler) (start, back *httptest.ResponseRecorder) {
 	t.Helper()
-	start = get(t, h, "/auth/google")
+	return signInAt(t, h, "/auth/google")
+}
+
+// signInAt is signInFrom that starts at the sign-in page's link.
+func signInAt(t *testing.T, h http.Handler, link string) (start, back *httptest.ResponseRecorder) {
+	t.Helper()
+	start = get(t, h, link)
 	to, err := url.Parse(start.Header().Get("Location"))
 	if err != nil {
 		t.Fatal(err)
@@ -185,6 +192,47 @@ func TestAVerifiedGoogleAccountSignsIn(t *testing.T) {
 	sum := sha256.Sum256([]byte(g.verifier))
 	if challenge := to.Query().Get("code_challenge"); base64.RawURLEncoding.EncodeToString(sum[:]) != challenge {
 		t.Errorf("code_verifier %q does not answer code_challenge %q", g.verifier, challenge)
+	}
+}
+
+// A link from a friend or a bookmark opens its page once the visitor signed
+// in, however they come by the sign-in page.
+func TestSigningInLeadsBackToThePageAskedFor(t *testing.T) {
+	h := web.New(withTMDB(t, newGoogle(t).config()))
+	for _, page := range []string{
+		"/movie/438631", "/search?q=dune&page=2", "/browse/trending-movies", "/discover?type=tv", "/calendar", "/lists/want", "/lists/c/abc",
+		"/favorites", "/torrents?play=aaaa&file=2", "/alerts", "/account",
+	} {
+		asked := get(t, h, page)
+		signInPage := get(t, h, asked.Header().Get("Location"))
+		link := regexp.MustCompile(`href="(/auth/google[^"]*)"`).FindStringSubmatch(signInPage.Body.String())
+		if asked.Code != http.StatusSeeOther || signInPage.Code != http.StatusOK || link == nil {
+			t.Fatalf("GET %s signed out = %d to %q, want 303 to the sign-in page", page, asked.Code, asked.Header().Get("Location"))
+		}
+		_, back := signInAt(t, h, html.UnescapeString(link[1]))
+		if back.Code != http.StatusSeeOther || back.Header().Get("Location") != page {
+			t.Errorf("signing in from %s = %d to %q, want 303 back to it", page, back.Code, back.Header().Get("Location"))
+		}
+	}
+}
+
+// Whoever writes the link, signing in here never leads to another site.
+func TestSigningInNeverLeadsToAnotherSite(t *testing.T) {
+	h := web.New(newGoogle(t).config())
+	for _, next := range []string{
+		"//evil.example", `/\evil.example`, `\\evil.example`, "https://evil.example", "https:evil.example", "javascript:alert(1)",
+		"/%2Fevil.example", "/%5Cevil.example", "%2F%2Fevil.example", "/\t/evil.example", "/api/logout", "movie/1", "",
+		"/search?q=" + strings.Repeat("a", 5000), // no cookie holds it: signing in still works
+	} {
+		_, back := signInAt(t, h, "/auth/google?next="+url.QueryEscape(next))
+		if back.Code != http.StatusSeeOther || back.Header().Get("Location") != "/" || sessionCookie(back) == nil {
+			t.Errorf("signing in with next %.40q = %d to %.40q, want 303 to /", next, back.Code, back.Header().Get("Location"))
+		}
+	}
+	// Of an address elsewhere at most the path is taken, on this site.
+	_, back := signInAt(t, h, "/auth/google?next="+url.QueryEscape("https://evil.example/movie/1"))
+	if got := back.Header().Get("Location"); got != "/movie/1" {
+		t.Errorf("signing in with another site's page leads to %q, want this site's /movie/1", got)
 	}
 }
 

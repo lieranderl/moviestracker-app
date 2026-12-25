@@ -98,7 +98,7 @@ func (cl *CustomLists) handleShared(w http.ResponseWriter, r *http.Request) {
 func (cl *CustomLists) handlePage(w http.ResponseWriter, r *http.Request) {
 	uid, ok := cl.user(r)
 	if !ok {
-		http.Redirect(w, r, cl.catalog.signIn, http.StatusSeeOther)
+		ToSignIn(w, r, cl.catalog.signIn)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)

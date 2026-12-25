@@ -265,7 +265,7 @@ func (a *app) handleAlertsCount(w http.ResponseWriter, r *http.Request) {
 func (a *app) handleAlertsPage(w http.ResponseWriter, r *http.Request) {
 	user, ok := a.currentUser(r)
 	if !ok {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		handlers.ToSignIn(w, r, "/")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)

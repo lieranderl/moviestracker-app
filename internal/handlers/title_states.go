@@ -54,7 +54,7 @@ func (ts *TitleStates) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	uid, ok := ts.user(r)
 	if !ok {
-		http.Redirect(w, r, ts.catalog.signIn, http.StatusSeeOther)
+		ToSignIn(w, r, ts.catalog.signIn)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)

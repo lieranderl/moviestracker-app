@@ -36,7 +36,7 @@ var errDetailsUnavailable = errors.New("tmdb details provider not configured")
 func (c *Catalog) pageUser(w http.ResponseWriter, r *http.Request) *auth.User {
 	user := c.userFromRequest(r)
 	if user == nil {
-		http.Redirect(w, r, c.signIn, http.StatusSeeOther)
+		ToSignIn(w, r, c.signIn)
 	}
 	return user
 }

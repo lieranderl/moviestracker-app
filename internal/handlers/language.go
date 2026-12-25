@@ -54,7 +54,7 @@ func SetLanguage(secure bool, picked func(*http.Request, i18n.Lang)) http.Handle
 		if picked != nil {
 			picked(r, lang)
 		}
-		http.Redirect(w, r, backTo(r.Referer()), http.StatusSeeOther) // #nosec G710 -- backTo keeps only a path on this server
+		http.Redirect(w, r, BackTo(r.Referer()), http.StatusSeeOther) // #nosec G710 -- BackTo keeps only a path on this server
 	}
 }
 
@@ -74,10 +74,11 @@ func RememberLanguage(w http.ResponseWriter, lang i18n.Lang, secure bool) {
 	http.SetCookie(w, cookie)
 }
 
-// backTo is the path of a page the Referer names, or "/" when it names none
-// of ours (the host is not checked: cross-origin posts never get here).
-func backTo(referer string) string {
-	u, err := url.Parse(referer)
+// BackTo is the path of the page an address names, to send a visitor back
+// to, or "/" when it names none of ours. The host is not checked but dropped,
+// so whoever wrote the address, it never leads to another site.
+func BackTo(address string) string {
+	u, err := url.Parse(address)
 	if err != nil || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") || strings.HasPrefix(u.Path, "/\\") || strings.HasPrefix(u.Path, "/api/") {
 		return "/"
 	}

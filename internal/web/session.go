@@ -198,7 +198,7 @@ func (a *app) handleSignInCallback(w http.ResponseWriter, r *http.Request) {
 	} else if lang, ok := i18n.Parse(prefs.Language); ok {
 		handlers.RememberLanguage(w, lang, a.secure())
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, handlers.BackTo(at.Next), http.StatusSeeOther) // #nosec G710 -- BackTo keeps only a path on this server
 }
 
 // idClaims are the ID token claims the web app reads.
