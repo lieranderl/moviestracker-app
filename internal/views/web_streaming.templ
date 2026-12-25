@@ -335,6 +335,7 @@ var seedpipeProblems = []struct{ Problem, Message string }{
 	{"mixed", "This page is served over HTTPS, so the browser blocks a plain http:// seedpipe on another machine. Use its HTTPS address, or seedpipe on this computer at http://localhost:7373."},
 	{"unreachable", "seedpipe did not answer. Check that it runs at this address and was started with --cors-origin set to this site's address (Chrome asks once to allow local network access)."},
 	{"login", "seedpipe refused the token. Edit the server to enter its token."},
+	{"host", "To use seedpipe under this address, start it with --token, then edit the server to enter that token."},
 	{"timeout", "seedpipe took too long to answer."},
 	{"status", "seedpipe answered with an error."},
 }

@@ -53,7 +53,8 @@ const reason = async (res) => {
 // or a problem the page explains: "mixed" (an http address on an https
 // page, not this computer), "unreachable" (not running, the page's origin not
 // allowed with --cors-origin, or its certificate not trusted), "login" (no
-// token, a wrong one, or too many wrong ones: 401, 403, 429), "timeout",
+// token, a wrong one, or too many wrong ones: 401, 403, 429), "host" (it was
+// started without a token, so it refuses this address), "timeout",
 // "status" (with seedpipe's reason as error and its problem type as slug), or
 // "aborted". A 429 with a problem type other than sign-in throttling (such as
 // hls-busy) is a "status".
@@ -78,6 +79,7 @@ const call = async (url, path, { method = "GET", body, json, read = (res) => res
     const init = { method, headers, body, signal: ctl.signal };
     if (keepalive) init.keepalive = true;
     const res = await fetch(target, init);
+    if (res.status === 403 && (await reason(res)).slug === "host-not-allowed") return { problem: "host", status: res.status };
     if ([401, 403].includes(res.status)) return { problem: "login", status: res.status };
     if (!res.ok && !ok.includes(res.status)) {
       const why = await reason(res);

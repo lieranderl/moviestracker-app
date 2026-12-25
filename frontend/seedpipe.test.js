@@ -140,6 +140,15 @@ const session = "a".repeat(64);
 const signedStream = `/hls/${session}/1700000000/sig/index.m3u8`;
 const signedSubs = `/hls/${session}/1700000000/sig/subs/`;
 
+test("a seedpipe without a token, reached by a host name, is not reported as refusing one", async () => {
+  routes["GET /api/v1/status"] = () => problem(403, "host-not-allowed");
+  expect(await seedpipe.check(server)).toEqual({ problem: "host", status: 403 });
+  routes["GET /api/v1/status"] = () => problem(403, "cross-site-request");
+  expect(await seedpipe.check(server)).toEqual({ problem: "login", status: 403 });
+  routes["GET /api/v1/status"] = () => new Response("Forbidden", { status: 403 });
+  expect(await seedpipe.check(server)).toEqual({ problem: "login", status: 403 });
+});
+
 test("a seedpipe that converts Matroska for desktop browsers says so", async () => {
   routes["GET /api/v1/status"] = () => json({ version: "0.7.0", hls: true });
   expect(await seedpipe.check(server)).toEqual({ version: "seedpipe 0.7.0", hls: true });

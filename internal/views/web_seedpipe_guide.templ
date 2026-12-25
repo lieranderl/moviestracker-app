@@ -92,6 +92,7 @@ templ webSeedpipeGuide() {
 			}
 			@installStep(3, tr(ctx, "Connect it to Moviestracker")) {
 				<p>{ tr(ctx, "Choose Add server below and enter http://localhost:7373 for seedpipe on this computer. For another device, use its trusted HTTPS address. Enter the server token if you configured one.") }</p>
+				<p>{ tr(ctx, "seedpipe on another device needs a token: start it there with --token too, and enter the same token here.") }</p>
 			}
 		</ol>
 		<p class="text-xs text-base-content/70">

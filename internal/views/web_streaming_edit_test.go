@@ -81,3 +81,18 @@ func TestAddServerAfterAnEditStartsAfresh(t *testing.T) {
 		t.Error("the page still asks to remove a server to change its token")
 	}
 }
+
+// A seedpipe on another device is reached by a name, for which it wants a
+// token: the guide says so first, and the page when it was started without.
+func TestAPersonLearnsThatSeedpipeOnAnotherDeviceNeedsAToken(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, nil)))
+	for _, want := range []string{
+		`data-show="$tsStatus.problem === "host""`,
+		"To use seedpipe under this address, start it with --token, then edit the server to enter that token.",
+		"seedpipe on another device needs a token: start it there with --token too, and enter the same token here.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the Streaming page lacks %q", want)
+		}
+	}
+}
