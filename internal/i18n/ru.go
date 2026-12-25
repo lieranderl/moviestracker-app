@@ -375,8 +375,7 @@ var ru = map[string]string{ // #nosec G101 -- interface texts about tokens and p
 	"Trending":                                   "В тренде",
 	"Top trending films from The Movie Database": "Самые популярные фильмы по данным The Movie Database",
 	"Top trending episodic series and releases":  "Самые популярные сериалы и новинки",
-	"No trending movies available. Please verify TMDB_API_KEY configuration.":    "Популярных фильмов нет. Проверьте настройку TMDB_API_KEY.",
-	"No trending TV series available. Please verify TMDB_API_KEY configuration.": "Популярных сериалов нет. Проверьте настройку TMDB_API_KEY.",
+
 	"Trending highlights":           "Главное в тренде",
 	"Previous slide":                "Предыдущий слайд",
 	"Next slide":                    "Следующий слайд",
@@ -1200,6 +1199,7 @@ var ru = map[string]string{ // #nosec G101 -- interface texts about tokens and p
 	"Official links":   "Официальные ссылки",
 	"Official website": "Официальный сайт",
 	"Search is unavailable because TMDB is not configured.":      "Поиск недоступен: TMDB не настроен.",
+	"TMDB is not configured.":                                    "TMDB не настроен.",
 	"TMDB search is not responding right now. Please try again.": "Поиск TMDB сейчас не отвечает. Попробуйте ещё раз.",
 
 	// Language menu

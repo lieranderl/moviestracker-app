@@ -65,7 +65,7 @@ templ Movies(user *auth.User, hero []tmdb.MediaItem, movies []tmdb.MediaItem, se
 				}
 				@recommendationsSlot()
 				for _, r := range rails {
-					@homeRailSection(r, map[string][]tmdb.MediaItem{"trending-movies": movies, "trending-series": series})
+					@homeRailSection(r, map[string][]tmdb.MediaItem{"trending-movies": movies, "trending-series": series}, !discover && user.IsAdmin())
 				}
 				if discover {
 					<div class="hidden" data-init="@get('/api/discover')"></div>

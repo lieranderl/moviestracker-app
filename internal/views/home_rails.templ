@@ -100,14 +100,6 @@ func homeChips(ctx context.Context, rails []homeRail) []barChip {
 	return chips
 }
 
-// trendingEmpty is what a trending list says when TMDB sent nothing.
-func trendingEmpty(ctx context.Context, slug string) string {
-	if slug == "trending-series" {
-		return tr(ctx, "No trending TV series available. Please verify TMDB_API_KEY configuration.")
-	}
-	return tr(ctx, "No trending movies available. Please verify TMDB_API_KEY configuration.")
-}
-
 func tabID(listID string) string    { return "tab-" + listID }
 func settleID(railID string) string { return "settle-" + railID }
 func panelID(listID string) string { return "panel-" + listID }
@@ -115,8 +107,9 @@ func panelID(listID string) string { return "panel-" + listID }
 // homeRailSection is a home rail: its title, a tab per list when it has
 // several, and the lists, of which the tab's shows. trending are the lists
 // that come with the page, by slug; the others start as skeletons that
-// /api/discover fills in (DiscoverRailLoaded).
-templ homeRailSection(r homeRail, trending map[string][]tmdb.MediaItem) {
+// /api/discover fills in (DiscoverRailLoaded). setUp says TMDB is not
+// configured and the visitor can do it.
+templ homeRailSection(r homeRail, trending map[string][]tmdb.MediaItem, setUp bool) {
 	{{ tabbed := len(r.Lists) > 1 }}
 	<section
 		id={ r.id() }
@@ -177,18 +170,19 @@ templ homeRailSection(r homeRail, trending map[string][]tmdb.MediaItem) {
 					}
 					data-class:hidden={ "!(" + r.shows(l) + ")" }
 				>
-					@homeRailItems(l, trending[l.Slug])
+					@homeRailItems(l, trending[l.Slug], setUp)
 				</div>
 			} else {
-				@homeRailItems(l, trending[l.Slug])
+				@homeRailItems(l, trending[l.Slug], setUp)
 			}
 		}
 	</section>
 }
 
 // homeRailItems are a list's cards: a skeleton while a lazy list is on its
-// way, otherwise the page's own items.
-templ homeRailItems(l homeRailList, items []tmdb.MediaItem) {
+// way, otherwise the page's own items. With none, TMDB did not answer, or
+// (setUp) waits for the visitor to configure it.
+templ homeRailItems(l homeRailList, items []tmdb.MediaItem, setUp bool) {
 	if l.lazy() {
 		<div id={ l.homeID() } aria-busy="true">
 			<div class="flex gap-4 overflow-hidden pb-3" aria-hidden="true">
@@ -199,13 +193,16 @@ templ homeRailItems(l homeRailList, items []tmdb.MediaItem) {
 		</div>
 	} else {
 		<div id={ l.homeID() }>
-			if len(items) == 0 {
+			if len(items) > 0 {
+				@mediaCarousel(items)
+			} else if setUp {
 				<div role="status" class="alert alert-info alert-soft">
 					@Icon("info", "size-5")
-					<span>{ trendingEmpty(ctx, l.Slug) }</span>
+					<span>{ tr(ctx, "TMDB is not configured.") }</span>
+					<a href="/settings/sources" class="btn btn-sm">{ tr(ctx, "Settings → Sources") }</a>
 				</div>
 			} else {
-				@mediaCarousel(items)
+				@loadFailed(tr(ctx, "TMDB is not responding right now. Please try again."))
 			}
 		</div>
 	}
