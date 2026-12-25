@@ -3,12 +3,16 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 )
 
-// readJSONFile reads path into v; a missing file leaves v as it is.
+// readJSONFile reads path into v; a missing file leaves v as it is. So does
+// a damaged one, which is not JSON (a power cut can cut a file short): it is
+// put aside, so the app starts and nothing in it is lost.
 func readJSONFile(path string, v any) error {
 	data, err := os.ReadFile(filepath.Clean(path)) // the data directory's file, not user input
 	if errors.Is(err, fs.ErrNotExist) {
@@ -17,7 +21,34 @@ func readJSONFile(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, v)
+	err = json.Unmarshal(data, v)
+	var damage *json.SyntaxError
+	if !errors.As(err, &damage) {
+		return err
+	}
+	aside, moveErr := putAside(path)
+	if moveErr != nil {
+		return errors.Join(err, moveErr)
+	}
+	slog.Warn("a library file is damaged; it was put aside, and what it kept starts empty", "file", path, "kept_as", aside, "error", err)
+	return nil
+}
+
+// putAside renames path to path.damaged, or path.damaged-2 and so on when
+// there are damaged files already, and returns the new name.
+func putAside(path string) (string, error) {
+	for n := 1; ; n++ {
+		aside := path + ".damaged"
+		if n > 1 {
+			aside = fmt.Sprintf("%s-%d", aside, n)
+		}
+		switch _, err := os.Lstat(aside); {
+		case errors.Is(err, fs.ErrNotExist):
+			return aside, os.Rename(path, aside)
+		case err != nil:
+			return "", err
+		}
+	}
 }
 
 // writeJSONFile replaces path with v atomically, readable by its owner only.
@@ -32,6 +63,12 @@ func writeJSONFile(path string, v any) error {
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
 	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	// On disk before it takes path's name: a power cut must not leave an
+	// empty file there.
+	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
 		return err
 	}
