@@ -195,3 +195,17 @@ func TestTheNavbarNamesNoEngine(t *testing.T) {
 		}
 	}
 }
+
+// The navbar checks the picked server every minute. When it finds it started
+// or stopped since this page last asked, the page asks again; the answer to
+// that changes nothing it follows, so it cannot go round.
+func TestTheStreamingPageFollowsAServerThatStartsOrStops(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
+	want := `data-effect="const nav = $_tsNav; @peek(() => { if (!$tsStatus.checking && (nav === 'online' && !$tsStatus.ok || nav === 'offline' && $tsStatus.ok)) tsCheck($_connectionCheck, $tsSelected) })"`
+	if !strings.Contains(out, want) {
+		t.Errorf("the page keeps an old answer of its server; want %s", want)
+	}
+	if status := tagOf(t, out, "ts-status"); !strings.Contains(status, "data-ref:_connection-check") {
+		t.Errorf("there is no element to check the server again from: %s", status)
+	}
+}

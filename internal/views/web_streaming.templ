@@ -58,6 +58,12 @@ func webTorrentServerEdit(s store.TorrentServer) string {
 // of a server that was removed ($tsForget).
 const webTorrentServerEffects = `localStorage.setItem('mt-ts-selected', $tsSelected); $_tsNavUrl = $tsSelected; if ($tsForget) { tsSaveToken($tsForget, ''); $tsForget = '' }`
 
+// webTorrentServerFollow checks the picked server again when the navbar's
+// check, made every minute, disagrees with what this page shows: the server
+// was started or stopped since. It depends on $_tsNav only (@peek), so the
+// answer to its own check never starts another.
+const webTorrentServerFollow = `const nav = $_tsNav; @peek(() => { if (!$tsStatus.checking && (nav === 'online' && !$tsStatus.ok || nav === 'offline' && $tsStatus.ok)) tsCheck($_connectionCheck, $tsSelected) })`
+
 // webForgetPick drops the pick when its user leaves this browser: home and the
 // navbar would otherwise show the next user the torrents of that server.
 const webForgetPick = `localStorage.removeItem('mt-ts-selected')`
@@ -83,7 +89,7 @@ templ WebTorrentServerPage(user *auth.User, servers []store.TorrentServer) {
 					</div>
 				</header>
 				@WebTorrentServerBar(servers)
-				<div id="ts-manage" class="space-y-6" data-attr:inert="$_tsSaving" data-show="!($tsStatus.ok || $tsStatus.checking) || $_tsManageOpen || $tsAddOpen">
+				<div id="ts-manage" class="space-y-6" data-attr:inert="$_tsSaving" data-show="!($tsStatus.ok || $tsStatus.checking) || $_tsManageOpen || $tsAddOpen" data-effect={ webTorrentServerFollow }>
 					@WebTorrentServers(servers)
 					@webTorrentServerForm()
 					@webTorrentServerStatus()
