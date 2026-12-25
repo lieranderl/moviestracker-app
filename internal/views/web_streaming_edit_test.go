@@ -96,3 +96,15 @@ func TestAPersonLearnsThatSeedpipeOnAnotherDeviceNeedsAToken(t *testing.T) {
 		}
 	}
 }
+
+// Safari blocks http://localhost from an HTTPS page (WebKit bug 171934), and
+// the browser says only that nothing answered.
+func TestASafariUserLearnsWhySeedpipeOnThisComputerDoesNotAnswer(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, nil)))
+	guide, status, _ := strings.Cut(out, `id="ts-status"`)
+	for where, text := range map[string]string{"the guide": guide, "the connection": status} {
+		if !strings.Contains(text, "Safari does not let this site reach http://localhost: use Chrome, Edge or Firefox, or a trusted HTTPS address of seedpipe.") {
+			t.Errorf("%s does not say that Safari cannot reach http://localhost", where)
+		}
+	}
+}
