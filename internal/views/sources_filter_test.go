@@ -119,6 +119,25 @@ func TestCinemaRecordingsCanBeHidden(t *testing.T) {
 	}
 }
 
+// The tracker, voice and recording filters work on the rows of the page:
+// when they hide every release, the list says so and offers to clear them.
+func TestAListWhoseFiltersHideEveryReleaseSaysSoAndClearsThem(t *testing.T) {
+	out := html.UnescapeString(render(t, views.TorrentResults(releases(), "seeders", "", false)))
+	note := regexp.MustCompile(`(?s)<li class="hidden" data-class:hidden="([^"]*)">.*?</li>`).FindStringSubmatch(out)
+	if note == nil || !strings.Contains(note[0], "No releases match your filters.") {
+		t.Fatal("a list with every release hidden is an empty box without a word")
+	}
+	row := regexp.MustCompile(`data-tracker="knaben"[^>]*data-show="([^"]*)"`).FindStringSubmatch(out)
+	if row == nil || !strings.Contains(note[1], strings.ReplaceAll(row[1], "el.dataset", "row.dataset")) {
+		t.Errorf("the note does not go by what hides the rows: %s", note[1])
+	}
+	for _, want := range []string{"Clear filters", "$trackers = $trackers.map(() => '')", "$voices = $voices.map(() => '')", "$hideRecordings = false", "@post('/api/preferences/release-filters'"} {
+		if !strings.Contains(note[0], want) {
+			t.Errorf("the note's button lacks %q:\n%s", want, note[0])
+		}
+	}
+}
+
 func TestTrackerAndVoiceFiltersAreDropdownsSayingHowManyArePicked(t *testing.T) {
 	rs := []jacred.Result{
 		{Tracker: "knaben", Title: "A", Voices: []string{"Дубляж"}},

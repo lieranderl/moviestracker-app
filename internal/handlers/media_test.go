@@ -7,6 +7,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -532,6 +533,29 @@ func TestSourcesOfferQualityAndHDRBeforeSearching(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("sources lack %q", want)
 		}
+	}
+}
+
+// A tracker or voice picked among one search's releases may have none in the
+// next: another season, quality or HDR starts with none picked, while
+// sorting the same releases keeps the picks.
+func TestAnotherSearchStartsWithNoTrackerOrVoicePicked(t *testing.T) {
+	jr := &fakeJacRed{results: []jacred.Result{{Tracker: "rutor", Title: "A", Magnet: "magnet:?xt=urn:btih:aaaa"}}}
+	server := newMediaServer(t, tvDetails(), jr, "")
+	const none = "$trackers = $trackers.map(() => ''); $voices = $voices.map(() => '')"
+	page := html.UnescapeString(get(t, server, "/tv/1396", true).Body.String())
+	changes := regexp.MustCompile(`data-on:change="if \(\$sourcesRequested\)[^"]*"`).FindAllString(page, -1)
+	if len(changes) != 2 {
+		t.Fatalf("%d controls search again, want the season and the quality filters", len(changes))
+	}
+	for _, c := range changes {
+		if !strings.Contains(c, none) {
+			t.Errorf("a new search keeps the picked trackers and voices: %s", c)
+		}
+	}
+	results := html.UnescapeString(get(t, server, "/api/torrents?type=tv&id=1396&season=1", true).Body.String())
+	if sort := regexp.MustCompile(`data-on:click="\$sort = 'size'[^"]*"`).FindString(results); sort == "" || strings.Contains(sort, "$trackers") {
+		t.Errorf("sorting drops the picked trackers: %q", sort)
 	}
 }
 

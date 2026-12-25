@@ -443,9 +443,10 @@ func SourcesSearch(mediaType string, id int) string {
 }
 
 // researchSources searches again with search (see SourcesSearch) once
-// sources were asked for: when the season or a search filter changes.
+// sources were asked for: when the season or a search filter changes. The
+// new releases may have none of the trackers and voices picked.
 func researchSources(search string) string {
-	return "if ($sourcesRequested) { " + search + " }"
+	return "if ($sourcesRequested) { " + search + "; " + clearRowPicks + " }"
 }
 
 // TorrentAddURL is the endpoint that sends a release of a title to the torrent server.
@@ -804,6 +805,13 @@ templ TorrentResults(results []jacred.Result, sort, search string, filtered bool
 			</div>
 			</div>
 			<ul class="list bg-base-200/50 rounded-box border border-base-content/5 max-h-[32rem] overflow-y-auto overscroll-contain">
+				<li class="hidden" data-class:hidden={ someRowShown }>
+					<div role="status" class="alert alert-soft">
+						@Icon("funnel-x", "size-5")
+						<span>{ tr(ctx, "No releases match your filters.") }</span>
+						<button type="button" class="btn btn-sm" data-on:click={ clearRowPicks + "; $hideRecordings = false; " + saveReleaseFilters }>{ tr(ctx, "Clear filters") }</button>
+					</div>
+				</li>
 				for i, r := range results {
 					@torrentRow(gen, i, r)
 				}
@@ -920,6 +928,14 @@ func hasRecordings(results []jacred.Result) bool {
 const rowShown = `(!$trackers.some(Boolean) || $trackers.includes(el.dataset.tracker)) && ` +
 	`(!$voices.some(Boolean) || el.dataset.voices.split('|').some(v => v && $voices.includes(v))) && ` +
 	`!($hideRecordings && el.dataset.recording)`
+
+// someRowShown is whether rowShown lets any release show, for an item of
+// their list.
+var someRowShown = "[...el.parentElement.querySelectorAll('[data-tracker]')].some(row => " +
+	strings.ReplaceAll(rowShown, "el.dataset", "row.dataset") + ")"
+
+// clearRowPicks unticks every tracker and voice, each in its slot.
+const clearRowPicks = "$trackers = $trackers.map(() => ''); $voices = $voices.map(() => '')"
 
 // sendLabel names the torrent server a release is sent to, as a Datastar
 // expression: the web app's selected one ($_tsSelectedName).
