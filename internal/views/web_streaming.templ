@@ -58,6 +58,10 @@ func webTorrentServerEdit(s store.TorrentServer) string {
 // of a server that was removed ($tsForget).
 const webTorrentServerEffects = `localStorage.setItem('mt-ts-selected', $tsSelected); $_tsNavUrl = $tsSelected; if ($tsForget) { tsSaveToken($tsForget, ''); $tsForget = '' }`
 
+// webForgetPick drops the pick when its user leaves this browser: home and the
+// navbar would otherwise show the next user the torrents of that server.
+const webForgetPick = `localStorage.removeItem('mt-ts-selected')`
+
 // WebTorrentServerPage is the web app's Streaming page: the user's
 // torrent servers, reached from their browser.
 templ WebTorrentServerPage(user *auth.User, servers []store.TorrentServer) {

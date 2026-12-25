@@ -16,10 +16,12 @@ func accountDeleteReady(ctx context.Context) string {
 
 // AccountPage is Your data: everything kept for the user, to download or
 // delete with their account.
+// Only signing out and a deletion that succeeded lead away from it by
+// $redirectUrl, and both forget the picked server.
 templ AccountPage(user *auth.User) {
 	@Layout(tr(ctx, "Your data")) {
 		@Navbar(user)
-		<main class="grow pb-20" data-signals="{deleteConfirm: '', _deleteOpen: false}">
+		<main class="grow pb-20" data-signals="{deleteConfirm: '', _deleteOpen: false}" data-effect={ "$redirectUrl && " + webForgetPick }>
 			<div class="max-w-3xl mx-auto px-4 sm:px-8 mt-8 space-y-6">
 				<header class="space-y-1">
 					<h1 class="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">

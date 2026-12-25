@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -312,6 +313,28 @@ func TestSigningOutEndsTheSession(t *testing.T) {
 	}
 	if !cleared {
 		t.Error("signing out did not delete the session cookie")
+	}
+}
+
+// The next person to use the browser must not see the torrents of the server
+// picked before: signing out and deleting the account forget the pick.
+func TestThePickedServerIsForgottenWithTheAccount(t *testing.T) {
+	h := web.New(newGoogle(t).config())
+	session := signIn(t, h)
+	forget := "localStorage.removeItem('mt-ts-selected')"
+	page := html.UnescapeString(getWith(t, h, "/account", session).Body.String())
+	if want := `data-on:submit="` + forget + `; @post('/api/logout')"`; !strings.Contains(page, want) {
+		t.Errorf("signing out lacks %s", want)
+	}
+	// Only a deletion that succeeded, or signing out, leads away from Your data.
+	if want := `data-effect="$redirectUrl && ` + forget + `"`; !strings.Contains(page, want) {
+		t.Errorf("Your data lacks %s", want)
+	}
+	if res := postSignals(t, h, "/api/account/delete", `{"deleteConfirm":"maybe"}`, session).Body.String(); strings.Contains(res, "redirectUrl") {
+		t.Errorf("a deletion that did not happen leads away:\n%s", res)
+	}
+	if res := postSignals(t, h, "/api/account/delete", `{"deleteConfirm":"delete"}`, session).Body.String(); !strings.Contains(res, `"redirectUrl":"/"`) {
+		t.Errorf("deleting the account does not lead home:\n%s", res)
 	}
 }
 
