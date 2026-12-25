@@ -87,7 +87,7 @@ func (cl *CustomLists) handleShared(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Robots-Tag", "noindex")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Referrer-Policy", "same-origin") // other sites never see the link; the language form comes back by it
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.SharedListPage(cl.catalog.userFromRequest(r), l.Name, listItems(l)).Render(r.Context(), w); err != nil {
 		slog.Warn("render failed", "page", "shared list", "error", err)

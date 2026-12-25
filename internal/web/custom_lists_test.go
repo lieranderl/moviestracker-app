@@ -163,6 +163,32 @@ func TestAUserSharesAListByALinkAnyoneCanOpenUntilTheyStop(t *testing.T) {
 	}
 }
 
+// The language form goes back to the page its Referer names, so a shared
+// list lets this site's own requests name it, and no other site's.
+func TestAVisitorOfASharedListPicksALanguageAndStaysOnIt(t *testing.T) {
+	h, session, users := favorites(t)
+	ctx := context.Background()
+	l, err := users.CreateCustomList(ctx, "1098765", "For Anna")
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(t, h, http.MethodPost, "/api/lists/"+l.ID+"/share", session)
+	kept, _, _ := users.CustomList(ctx, "1098765", l.ID)
+	link := "/l/" + kept.ShareID
+	page := get(t, h, link)
+	if got := page.Header().Get("Referrer-Policy"); page.Code != http.StatusOK || got != "same-origin" {
+		t.Fatalf("GET %s = %d with Referrer-Policy %q, want 200 with same-origin", link, page.Code, got)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/language", strings.NewReader("lang=ru"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Referer", testBaseURL+link)
+	back := httptest.NewRecorder()
+	h.ServeHTTP(back, req)
+	if back.Code != http.StatusSeeOther || back.Header().Get("Location") != link {
+		t.Errorf("picking Russian on the list = %d to %q, want 303 back to %s", back.Code, back.Header().Get("Location"), link)
+	}
+}
+
 func TestMyListsTellsAUserWithoutListsTheyCanMakeAndShareThem(t *testing.T) {
 	h, session, users := favorites(t)
 	if page := html.UnescapeString(getWith(t, h, "/lists/want", session).Body.String()); !strings.Contains(page, `id="lists-hint"`) {
