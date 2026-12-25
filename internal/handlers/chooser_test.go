@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -60,10 +61,32 @@ func TestWatchlistPicksRespectFiltersAndNeverRelaxUnknownMetadata(t *testing.T) 
 	if got := picks(html.UnescapeString(get(t, s, "/discover?source=watchlist&pick=1&runtime=90", true).Body.String())); len(got) != 0 {
 		t.Error("unknown runtime treated as under 90 minutes")
 	}
-	delete(details.movies, 42)
+	details.err = errors.New("tmdb down")
 	page := html.UnescapeString(get(t, s, "/discover?source=watchlist&pick=1", true).Body.String())
 	if len(picks(page)) != 0 || !strings.Contains(page, "Your watchlist could not be loaded") {
 		t.Fatal("failed metadata did not show failure")
+	}
+}
+
+// TMDB deletes and merges titles for good: a saved one it no longer has is
+// passed over, and the rest of the watchlist still offers picks.
+func TestWatchlistPicksPassOverATitleTMDBNoLongerHas(t *testing.T) {
+	details := discoverDetails()
+	details.movies = map[int]*tmdb.MovieDetails{
+		42: {MediaItem: tmdb.MediaItem{ID: 42, Title: "Saved film", MediaType: "movie"}},
+		43: {MediaItem: tmdb.MediaItem{ID: 43, Title: "Deleted film", MediaType: "movie"}},
+	}
+	s := newMediaServer(t, details, nil, "")
+	for _, id := range []string{"42", "43"} {
+		sendAs(t, s, http.MethodPost, "/api/titles/state?type=movie&id="+id+"&state=want")
+	}
+	delete(details.movies, 43)
+	page := html.UnescapeString(get(t, s, "/discover?source=watchlist&pick=1", true).Body.String())
+	if strings.Contains(page, "Your watchlist could not be loaded") {
+		t.Error("a title TMDB deleted makes the whole watchlist fail")
+	}
+	if got := picks(page); len(got) != 1 || !strings.Contains(got[0], `href="/movie/42"`) {
+		t.Errorf("picks = %v, want only the film TMDB still has", got)
 	}
 }
 

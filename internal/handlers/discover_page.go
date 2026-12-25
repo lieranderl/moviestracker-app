@@ -264,7 +264,8 @@ func drawPicks(pool []tmdb.MediaItem, pins []int, draw int) []tmdb.MediaItem {
 }
 
 // watchlistPool reads only this account's saved candidates. Metadata failures
-// fail the request instead of silently treating unknown filters as matches.
+// fail the request instead of silently treating unknown filters as matches;
+// a title TMDB no longer has is left out.
 func (c *Catalog) watchlistPool(ctx context.Context, r *http.Request, q tmdb.DiscoverQuery) ([]tmdb.MediaItem, map[int]int, bool, error) {
 	if c.watchlist == nil || c.pickUser == nil {
 		return nil, nil, false, errors.New("watchlist is unavailable")
@@ -322,6 +323,9 @@ func (c *Catalog) watchlistPool(ctx context.Context, r *http.Request, q tmdb.Dis
 	var pool []tmdb.MediaItem
 	runtimes := map[int]int{}
 	for _, h := range hydrated {
+		if errors.Is(h.err, tmdb.ErrNotFound) {
+			continue // TMDB deleted or merged it: asking again cannot help
+		}
 		if h.err != nil {
 			return nil, nil, false, h.err
 		}
