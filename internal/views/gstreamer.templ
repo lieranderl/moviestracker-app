@@ -146,9 +146,9 @@ templ GStreamerCard(v GStreamerSetup, compact bool) {
 						case v.Working:
 							<p class="text-sm text-base-content/70">
 								if v.Version != "" {
-									{ trf(ctx, "The torrent server converts MKV files and their AC3 or DTS audio with GStreamer %s as they play, so every browser plays them.", v.Version) }
+									{ trf(ctx, "The torrent server converts MKV files and their AC3 or DTS audio with GStreamer %s as they play. HEVC (H.265) video still needs a browser that supports it.", v.Version) }
 								} else {
-									{ tr(ctx, "The torrent server converts MKV files and their AC3 or DTS audio with GStreamer as they play, so every browser plays them.") }
+									{ tr(ctx, "The torrent server converts MKV files and their AC3 or DTS audio with GStreamer as they play. HEVC (H.265) video still needs a browser that supports it.") }
 								}
 								if v.Installed != "" {
 									{ tr(ctx, "Moviestracker downloaded it into its data folder.") }
@@ -191,7 +191,7 @@ templ gstBadge(v GStreamerSetup) {
 templ gstWhy() {
 	<div class="text-sm text-base-content/70 space-y-2 max-w-3xl">
 		<p>
-			{ tr(ctx, "Browsers cannot play MKV files, the usual format of movie torrents, nor their AC3 or DTS audio. With GStreamer, the torrent server turns them into a stream every browser plays, converting only what it must.") }
+			{ tr(ctx, "Browsers cannot play MKV files, the usual format of movie torrents, nor their AC3 or DTS audio. With GStreamer, the torrent server repackages the files and converts that audio as they play. HEVC (H.265) video still needs a browser that supports it.") }
 		</p>
 		<p>{ tr(ctx, "Without it, MKV files still play in VLC, IINA, Infuse and on TVs through the Direct links.") }</p>
 	</div>

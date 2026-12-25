@@ -15,8 +15,9 @@ pages.
 
 - **Discover:** trending titles, search, trailers, cast, seasons and IMDb ratings.
 - **Find sources:** filter by quality and HDR, then by tracker and voice.
-- **Play anywhere:** direct streams, or HLS transcoded by GStreamer so MKV, AC3
-  and DTS play in any browser. Playlists and share links work with VLC and smart TVs.
+- **Play anywhere:** direct streams, or HLS through GStreamer, which repackages MKV
+  and converts AC3 and DTS audio for the browser. HEVC (H.265) video needs a
+  browser that supports it. Playlists and share links work with VLC and smart TVs.
 - **Share it at home:** local accounts for administrators and viewers, and a
   live dashboard of what is playing.
 - **English and Russian:** the interface and TMDB metadata in either language.
