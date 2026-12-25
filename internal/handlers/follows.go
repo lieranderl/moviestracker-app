@@ -92,7 +92,7 @@ func (f *Follows) handleFollow(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			slog.Warn("looking up a series on TMDB failed", "error", logError(err))
-			http.Error(w, i18n.T(r.Context(), "TMDB is not responding right now. Please try again."), http.StatusBadGateway)
+			PatchSaveError(w, r, i18n.T(r.Context(), "TMDB is not responding right now. Please try again."))
 			return
 		}
 		series.Title, series.Poster = item.Title, item.PosterPath
@@ -101,7 +101,7 @@ func (f *Follows) handleFollow(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	if err := f.store.Follow(ctx, uid, series, on); err != nil {
 		slog.Warn("following a series failed", "error", logError(err))
-		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
 		return
 	}
 	f.patchButton(w, r, id, on)

@@ -1,0 +1,202 @@
+package web_test
+
+import (
+	"context"
+	"errors"
+	"html"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/lieranderl/moviestracker-app/internal/store"
+	"github.com/lieranderl/moviestracker-app/internal/web"
+)
+
+// readOnlyStore is a user store that takes no change, as Firestore when its
+// writes fail.
+type readOnlyStore struct{ *store.Memory }
+
+var errReadOnly = errors.New("firestore: unavailable")
+
+func (readOnlyStore) SetTitleState(context.Context, string, store.TitleState) error {
+	return errReadOnly
+}
+func (readOnlyStore) SaveReview(context.Context, string, store.Review) error { return errReadOnly }
+func (readOnlyStore) Follow(context.Context, string, store.FollowedSeries, bool) error {
+	return errReadOnly
+}
+func (readOnlyStore) AddFavorite(context.Context, string, store.Favorite) error { return errReadOnly }
+func (readOnlyStore) RemoveFavorite(context.Context, string, string, int) error { return errReadOnly }
+func (readOnlyStore) MuteAlerts(context.Context, string, store.MutedTitle, bool) error {
+	return errReadOnly
+}
+func (readOnlyStore) SetAlertFeed(context.Context, string, string, bool) error { return errReadOnly }
+func (readOnlyStore) AddToList(context.Context, string, string, store.ListTitle) error {
+	return errReadOnly
+}
+func (readOnlyStore) RemoveFromList(context.Context, string, string, string, int) error {
+	return errReadOnly
+}
+func (readOnlyStore) RemoveCustomList(context.Context, string, string) error { return errReadOnly }
+func (readOnlyStore) ShareList(context.Context, string, string, bool) (store.CustomList, error) {
+	return store.CustomList{}, errReadOnly
+}
+
+// wantUnsaved fails unless res tells the user why their change was not
+// saved: in the page's toast, and with a status whose body Datastar reads.
+func wantUnsaved(t *testing.T, what string, res *httptest.ResponseRecorder, why string) {
+	t.Helper()
+	body := html.UnescapeString(res.Body.String())
+	if res.Code != http.StatusOK || !strings.Contains(body, `"_quickToast":"`+why+`"`) || !strings.Contains(body, `"_quickError":true`) {
+		t.Errorf("%s = %d, want the toast to say %q:\n%s", what, res.Code, why, body)
+	}
+}
+
+const (
+	tmdbSilent = "TMDB is not responding right now. Please try again."
+	notSaved   = "The change could not be saved. Please try again."
+)
+
+func TestAUserIsToldWhenTheirChangeWasNotSaved(t *testing.T) {
+	cfg := withTMDB(t, newGoogle(t).config())
+	users := store.NewMemory()
+	cfg.Store = readOnlyStore{users}
+	h := web.New(cfg)
+	session := signIn(t, h)
+	l, err := users.CreateCustomList(context.Background(), "1098765", "Weekend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ method, path, why string }{
+		{http.MethodPost, "/api/titles/state?type=movie&id=438631&state=want", notSaved},
+		{http.MethodDelete, "/api/titles/state?type=movie&id=438631", notSaved},
+		{http.MethodPost, "/api/follow?id=95396", notSaved},
+		{http.MethodDelete, "/api/follow?id=95396", notSaved},
+		{http.MethodPost, "/api/favorites?type=movie&id=438631", "The favourite could not be saved. Please try again."},
+		{http.MethodDelete, "/api/favorites?type=movie&id=438631", "The favourite could not be removed. Please try again."},
+		{http.MethodPost, "/api/alerts/mute?id=438631&on=1", notSaved},
+		{http.MethodPost, "/api/alerts/feeds?feed=hdr10movies&on=0", notSaved},
+		{http.MethodDelete, "/api/lists/" + l.ID + "/titles?type=movie&id=438631", notSaved},
+		{http.MethodDelete, "/api/lists/" + l.ID + "/titles?type=movie&id=438631&from=list", notSaved},
+		{http.MethodDelete, "/api/lists/" + l.ID, notSaved},
+		{http.MethodPost, "/api/lists/" + l.ID + "/share", notSaved},
+	} {
+		wantUnsaved(t, tc.method+" "+tc.path, send(t, h, tc.method, tc.path, session), tc.why)
+	}
+	wantUnsaved(t, "saving a note", sendSignals(t, h, http.MethodPost, "/api/titles/review?type=movie&id=438631", `{"reviewRating":0,"reviewNote":"Anna recommends it"}`, session), notSaved)
+	for _, page := range []string{"/movie/438631", "/tv/95396", "/alerts", "/lists/c/" + l.ID} {
+		if !strings.Contains(getWith(t, h, page, session).Body.String(), `data-text="$_quickToast"`) {
+			t.Errorf("%s has no toast to say so", page)
+		}
+	}
+}
+
+func TestAUserIsToldWhenTMDBKeepsAChangeFromBeingSaved(t *testing.T) {
+	cfg := tmdbDown(t, newGoogle(t).config())
+	users := store.NewMemory()
+	cfg.Store = users
+	h := web.New(cfg)
+	session := signIn(t, h)
+	l, err := users.CreateCustomList(context.Background(), "1098765", "Weekend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		"/api/titles/state?type=movie&id=438631&state=want",
+		"/api/follow?id=95396",
+		"/api/favorites?type=movie&id=438631",
+		"/api/lists/" + l.ID + "/titles?type=movie&id=438631",
+	} {
+		wantUnsaved(t, "POST "+path, send(t, h, http.MethodPost, path, session), tmdbSilent)
+	}
+	wantUnsaved(t, "saving a note", sendSignals(t, h, http.MethodPost, "/api/titles/review?type=movie&id=438631", `{"reviewRating":0,"reviewNote":"Anna recommends it"}`, session), tmdbSilent)
+}
+
+func TestAUserIsToldWhenTheirNoteIsTooLong(t *testing.T) {
+	h, session, _ := favorites(t)
+	note := `{"reviewRating":0,"reviewNote":"` + strings.Repeat("a", 2001) + `"}`
+	wantUnsaved(t, "a note of 2001 characters", sendSignals(t, h, http.MethodPost, "/api/titles/review?type=movie&id=438631", note, session), "A note has at most 2000 characters.")
+}
+
+// A box in Add to list is ticked by the click alone, which changes nothing
+// a morph compares: only a new menu shows it as the list is kept.
+func TestAddToListShowsTheListsAsKeptAfterAFailedChange(t *testing.T) {
+	const newMenu = "data: mode replace\ndata: elements <ul id=\"list-picker\""
+	setUp := func(cfg web.Config, s store.Store, users *store.Memory) (http.Handler, *httptest.ResponseRecorder, string) {
+		t.Helper()
+		cfg.Store = s
+		h := web.New(cfg)
+		l, err := users.CreateCustomList(context.Background(), "1098765", "Weekend")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h, signIn(t, h), l.ID
+	}
+	check := func(what string, res *httptest.ResponseRecorder, id, ticked string) {
+		t.Helper()
+		if body := res.Body.String(); !strings.Contains(body, newMenu) || !strings.Contains(body, `data-list="`+id+`" aria-checked="`+ticked+`"`) {
+			t.Errorf("%s: want a new menu with the box ticked = %s:\n%s", what, ticked, body)
+		}
+	}
+
+	users := store.NewMemory()
+	h, session, id := setUp(tmdbDown(t, newGoogle(t).config()), users, users)
+	check("adding while TMDB is down", send(t, h, http.MethodPost, "/api/lists/"+id+"/titles?type=movie&id=438631", session), id, "false")
+
+	users = store.NewMemory()
+	h, session, id = setUp(withTMDB(t, newGoogle(t).config()), readOnlyStore{users}, users)
+	check("adding while the store takes no change", send(t, h, http.MethodPost, "/api/lists/"+id+"/titles?type=movie&id=438631", session), id, "false")
+	if err := users.AddToList(context.Background(), "1098765", id, store.ListTitle{Kind: "movie", TMDBID: 438631, Title: "Dune"}); err != nil {
+		t.Fatal(err)
+	}
+	check("taking out while the store takes no change", send(t, h, http.MethodDelete, "/api/lists/"+id+"/titles?type=movie&id=438631", session), id, "true")
+
+	users = store.NewMemory()
+	h, session, id = setUp(withTMDB(t, newGoogle(t).config()), users, users)
+	for n := range 500 {
+		if err := users.AddToList(context.Background(), "1098765", id, store.ListTitle{Kind: "movie", TMDBID: n + 1, Title: "Film"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	full := send(t, h, http.MethodPost, "/api/lists/"+id+"/titles?type=movie&id=438631", session)
+	check("adding to a full list", full, id, "false")
+	if !strings.Contains(full.Body.String(), "This list has 500 titles already.") {
+		t.Errorf("adding to a full list does not say why it failed:\n%s", full.Body)
+	}
+}
+
+// When neither the change nor the lists can be read back, the menu stays:
+// an empty one would say there are no lists.
+func TestAddToListKeepsItsListsWhenTheyCannotBeReadBack(t *testing.T) {
+	cfg := tmdbDown(t, newGoogle(t).config())
+	users := store.NewMemory()
+	cfg.Store = unreadableLists{users}
+	h := web.New(cfg)
+	session := signIn(t, h)
+	res := send(t, h, http.MethodPost, "/api/lists/abc/titles?type=movie&id=438631", session)
+	wantUnsaved(t, "adding with the lists unreadable", res, tmdbSilent)
+	if strings.Contains(res.Body.String(), "list-picker") {
+		t.Errorf("the menu lost its lists:\n%s", res.Body)
+	}
+}
+
+type unreadableLists struct{ *store.Memory }
+
+func (unreadableLists) CustomLists(context.Context, string) ([]store.CustomList, error) {
+	return nil, errReadOnly
+}
+
+// A feed's switch goes back to what is kept when turning it failed.
+func TestAFeedsSwitchGoesBackWhenItWasNotSaved(t *testing.T) {
+	cfg := withTMDB(t, newGoogle(t).config())
+	cfg.Store = readOnlyStore{store.NewMemory()}
+	h := web.New(cfg)
+	session := signIn(t, h)
+	for on, back := range map[string]string{"0": "true", "1": "false"} {
+		body := send(t, h, http.MethodPost, "/api/alerts/feeds?feed=hdr10movies&on="+on, session).Body.String()
+		if !strings.Contains(body, `"_feedsOn":{"hdr10movies":`+back+`}`) {
+			t.Errorf("a switch turned to %s stays there:\n%s", on, body)
+		}
+	}
+}

@@ -61,7 +61,7 @@ func (cl *CustomLists) handleShare(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Warn("sharing a list failed", "error", logError(err))
-		http.Error(w, i18n.T(r.Context(), "The change could not be saved. Please try again."), http.StatusServiceUnavailable)
+		PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -223,7 +223,7 @@ func (cl *CustomLists) handleDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Warn("deleting a list failed", "error", logError(err))
-		http.Error(w, i18n.T(r.Context(), "The change could not be saved. Please try again."), http.StatusServiceUnavailable)
+		PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
 		return
 	}
 	Navigate(w, r, "/lists/want")
@@ -241,17 +241,7 @@ func (cl *CustomLists) handlePicker(w http.ResponseWriter, r *http.Request) {
 // patchPicker patches a title's Add to list menu, and signals if any. A
 // store that does not answer leaves the menu without lists.
 func (cl *CustomLists) patchPicker(w http.ResponseWriter, r *http.Request, uid, kind string, id int, signals map[string]any) {
-	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
-	defer cancel()
-	lists, err := cl.store.CustomLists(ctx, uid)
-	if err != nil {
-		slog.Warn("reading lists failed", "error", logError(err))
-	}
-	picks := make([]views.PickerList, 0, len(lists))
-	for _, l := range lists {
-		in := slices.ContainsFunc(l.Titles, func(t store.ListTitle) bool { return t.Kind == kind && t.TMDBID == id })
-		picks = append(picks, views.PickerList{ID: l.ID, Name: l.Name, In: in})
-	}
+	picks, _ := cl.picks(r, uid, kind, id)
 	w.Header().Set("Cache-Control", "no-store")
 	sse := datastar.NewSSE(w, r)
 	if err := sse.PatchElementTempl(views.ListPicker(kind, id, picks)); err != nil {
@@ -263,6 +253,35 @@ func (cl *CustomLists) patchPicker(w http.ResponseWriter, r *http.Request, uid, 
 			slog.Warn("patching list signals failed", "error", err)
 		}
 	}
+}
+
+// resetPicker shows a title's Add to list menu as the lists are kept, after
+// a change that failed. It is a new menu: the click alone ticked the box,
+// which a morph leaves as it is. Lists that cannot be read leave the menu.
+func (cl *CustomLists) resetPicker(sse *datastar.ServerSentEventGenerator, r *http.Request, uid, kind string, id int) {
+	picks, err := cl.picks(r, uid, kind, id)
+	if err != nil {
+		return
+	}
+	if err := sse.PatchElementTempl(views.ListPicker(kind, id, picks), datastar.WithModeReplace()); err != nil {
+		slog.Warn("patching the list picker failed", "error", err)
+	}
+}
+
+// picks are the user's lists and whether each has the title.
+func (cl *CustomLists) picks(r *http.Request, uid, kind string, id int) ([]views.PickerList, error) {
+	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
+	defer cancel()
+	lists, err := cl.store.CustomLists(ctx, uid)
+	if err != nil {
+		slog.Warn("reading lists failed", "error", logError(err))
+	}
+	picks := make([]views.PickerList, 0, len(lists))
+	for _, l := range lists {
+		in := slices.ContainsFunc(l.Titles, func(t store.ListTitle) bool { return t.Kind == kind && t.TMDBID == id })
+		picks = append(picks, views.PickerList{ID: l.ID, Name: l.Name, In: in})
+	}
+	return picks, err
 }
 
 // handleAdd puts a title in one of the user's lists, named and postered as
@@ -285,7 +304,7 @@ func (cl *CustomLists) add(w http.ResponseWriter, r *http.Request, uid, list, ki
 	}
 	if err != nil {
 		slog.Warn("looking up a title on TMDB failed", "error", logError(err))
-		http.Error(w, i18n.T(r.Context(), "TMDB is not responding right now. Please try again."), http.StatusBadGateway)
+		cl.resetPicker(PatchSaveError(w, r, i18n.T(r.Context(), "TMDB is not responding right now. Please try again.")), r, uid, kind, id)
 		return false
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
@@ -296,7 +315,7 @@ func (cl *CustomLists) add(w http.ResponseWriter, r *http.Request, uid, list, ki
 		return false
 	}
 	if err != nil {
-		patchListError(w, r, err)
+		cl.resetPicker(patchListError(w, r, err), r, uid, kind, id)
 		return false
 	}
 	return true
@@ -318,7 +337,10 @@ func (cl *CustomLists) handleTakeOut(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Warn("taking a title out of a list failed", "error", logError(err))
-		http.Error(w, i18n.T(r.Context(), "The change could not be saved. Please try again."), http.StatusServiceUnavailable)
+		sse := PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
+		if r.URL.Query().Get("from") != "list" {
+			cl.resetPicker(sse, r, uid, kind, id)
+		}
 		return
 	}
 	if r.URL.Query().Get("from") == "list" {
@@ -346,11 +368,13 @@ func (cl *CustomLists) patchSection(w http.ResponseWriter, r *http.Request, uid,
 }
 
 // patchListError says in the page why a list could not be made or filled.
-func patchListError(w http.ResponseWriter, r *http.Request, err error) {
+func patchListError(w http.ResponseWriter, r *http.Request, err error) *datastar.ServerSentEventGenerator {
 	w.Header().Set("Cache-Control", "no-store")
-	if err := datastar.NewSSE(w, r).PatchElementTempl(views.NewListError(listError(r.Context(), err))); err != nil {
+	sse := datastar.NewSSE(w, r)
+	if err := sse.PatchElementTempl(views.NewListError(listError(r.Context(), err))); err != nil {
 		slog.Warn("patching a list error failed", "error", err)
 	}
+	return sse
 }
 
 // listError is why a list could not be made or changed, in words.

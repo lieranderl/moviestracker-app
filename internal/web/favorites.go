@@ -70,14 +70,14 @@ func (a *app) handleAddFavorite(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Warn("looking up a favourite on TMDB failed", "error", handlers.LogError(err))
-		http.Error(w, i18n.T(r.Context(), "TMDB is not responding right now. Please try again."), http.StatusBadGateway)
+		handlers.PatchSaveError(w, r, i18n.T(r.Context(), "TMDB is not responding right now. Please try again."))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
 	defer cancel()
 	if err := a.cfg.Store.AddFavorite(ctx, user.ID, store.Favorite{Kind: kind, TMDBID: id, Title: item.Title, Poster: item.PosterPath}); err != nil {
 		slog.Warn("adding a favourite failed", "error", handlers.LogError(err))
-		http.Error(w, i18n.T(r.Context(), "The favourite could not be saved. Please try again."), http.StatusServiceUnavailable)
+		handlers.PatchSaveError(w, r, i18n.T(r.Context(), "The favourite could not be saved. Please try again."))
 		return
 	}
 	patchFavorite(w, r, kind, id, true)
@@ -93,7 +93,7 @@ func (a *app) handleRemoveFavorite(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	if err := a.cfg.Store.RemoveFavorite(ctx, user.ID, kind, id); err != nil {
 		slog.Warn("removing a favourite failed", "error", handlers.LogError(err))
-		http.Error(w, i18n.T(r.Context(), "The favourite could not be removed. Please try again."), http.StatusServiceUnavailable)
+		handlers.PatchSaveError(w, r, i18n.T(r.Context(), "The favourite could not be removed. Please try again."))
 		return
 	}
 	patchFavorite(w, r, kind, id, false)

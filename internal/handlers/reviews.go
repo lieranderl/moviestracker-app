@@ -100,7 +100,7 @@ func (rv *Reviews) handleSave(w http.ResponseWriter, r *http.Request) {
 		if patchPlayerActionFailure(w, r, views.TitleReviewSaveFailed(kind, id)) {
 			return
 		}
-		http.Error(w, i18n.T(r.Context(), "TMDB is not responding right now. Please try again."), http.StatusBadGateway)
+		PatchSaveError(w, r, i18n.T(r.Context(), "TMDB is not responding right now. Please try again."))
 		return
 	}
 	rec.Title, rec.Poster = item.Title, item.PosterPath
@@ -108,7 +108,7 @@ func (rv *Reviews) handleSave(w http.ResponseWriter, r *http.Request) {
 	err = rv.store.SaveReview(save, uid, rec)
 	cancel()
 	if errors.Is(err, store.ErrReview) {
-		http.Error(w, i18n.T(r.Context(), "A note has at most 2000 characters."), http.StatusBadRequest)
+		PatchSaveError(w, r, i18n.T(r.Context(), "A note has at most 2000 characters."))
 		return
 	}
 	if err != nil {
@@ -116,7 +116,7 @@ func (rv *Reviews) handleSave(w http.ResponseWriter, r *http.Request) {
 		if patchPlayerActionFailure(w, r, views.TitleReviewSaveFailed(kind, id)) {
 			return
 		}
-		http.Error(w, i18n.T(r.Context(), "The change could not be saved. Please try again."), http.StatusServiceUnavailable)
+		PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
 		return
 	}
 	watched := rec.Rating > 0 && rv.markWatched(r, uid, rec)

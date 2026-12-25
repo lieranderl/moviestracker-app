@@ -461,7 +461,7 @@ func (a *app) handleMuteAlerts(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	if err := a.cfg.Store.MuteAlerts(ctx, uid, m, on); err != nil {
 		slog.Warn("muting release alerts failed", "error", handlers.LogError(err))
-		http.Error(w, i18n.T(r.Context(), "The change could not be saved. Please try again."), http.StatusServiceUnavailable)
+		handlers.PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -488,11 +488,17 @@ func (a *app) handleAlertFeed(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	if err := a.cfg.Store.SetAlertFeed(ctx, uid, feed, on); err != nil {
 		slog.Warn("setting an alert feed failed", "error", handlers.LogError(err))
-		http.Error(w, i18n.T(r.Context(), "The change could not be saved. Please try again."), http.StatusServiceUnavailable)
+		sse := handlers.PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
+		patchAlertFeed(sse, feed, !on) // the switch turned with the click
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if err := datastar.NewSSE(w, r).MarshalAndPatchSignals(map[string]any{"_feedsOn": map[string]bool{feed: on}}); err != nil {
+	patchAlertFeed(datastar.NewSSE(w, r), feed, on)
+}
+
+// patchAlertFeed turns the page's switch for feed on or off.
+func patchAlertFeed(sse *datastar.ServerSentEventGenerator, feed string, on bool) {
+	if err := sse.MarshalAndPatchSignals(map[string]any{"_feedsOn": map[string]bool{feed: on}}); err != nil {
 		slog.Warn("patching alert feeds failed", "error", err)
 	}
 }
