@@ -32,14 +32,16 @@ templ UsersPage(user *auth.User, v UsersView) {
 					<strong>{ tr(ctx, "Administrators") }</strong> { tr(ctx, "also change settings and manage accounts.") }
 				</p>
 			</header>
-			@UsersSection(v, SourceStatus{})
+			@UsersSection(v, SourceStatus{}, SourceStatus{})
 			@resetPasswordDialog()
 		</div>
 	}
 }
 
-// UsersSection is the patchable part: the accounts and the add form.
-templ UsersSection(v UsersView, st SourceStatus) {
+// UsersSection is the patchable part: the accounts and the add form. st is
+// what became of an account, added what became of the add form: each is said
+// where it was asked for.
+templ UsersSection(v UsersView, st, added SourceStatus) {
 	<div id="users-section" class="space-y-6">
 		@sourceStatus(st)
 		<section class="card bg-base-200/60 border border-base-content/10">
@@ -67,7 +69,7 @@ templ UsersSection(v UsersView, st SourceStatus) {
 				</div>
 			</div>
 		</section>
-		@addUserForm()
+		@addUserForm(added)
 	</div>
 }
 
@@ -134,7 +136,7 @@ templ userRow(u UserRow, me bool) {
 	</tr>
 }
 
-templ addUserForm() {
+templ addUserForm(st SourceStatus) {
 	<section class="card bg-base-200/60 border border-base-content/10">
 		<div class="card-body gap-4">
 			<h2 class="card-title">
@@ -169,7 +171,8 @@ templ addUserForm() {
 					</select>
 					<p class="label">{ tr(ctx, "Viewers cannot open Settings") }</p>
 				</fieldset>
-				<div class="sm:col-span-2">
+				<div class="sm:col-span-2 space-y-3">
+					@sourceStatus(st)
 					<button type="submit" class="btn btn-primary" data-attr:disabled="$userAdding">
 						<span class="loading loading-spinner loading-xs hidden" data-class:hidden="!$userAdding"></span>
 						@Icon("user-plus", "size-4")

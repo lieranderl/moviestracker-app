@@ -56,6 +56,31 @@ func TestAnAdministratorAddsAViewerWhoCanSignInButNotChangeSettings(t *testing.T
 	}
 }
 
+// The form is far below the accounts on a phone: what became of it is said
+// beside its button, and what became of an account above the accounts.
+func TestTheAddAccountFormSaysWhatBecameOfItBesideItsButton(t *testing.T) {
+	l := newLocal(t, withPeople(t, "anna"))
+	admin := l.admin(t)
+	const table, form, button = "<table", `data-on:submit="@post('/api/settings/users'`, `<button type="submit"`
+	add := func(username string) string {
+		return l.action(t, "/api/settings/users", `{"newUsername":"`+username+`","newPassword":"a long password","newRole":"viewer"}`, admin).Body.String()
+	}
+	for _, c := range []struct{ what, body, message, after, before string }{
+		{"a username that is taken", add("anna"), "already exists", form, button},
+		{"a username that cannot be", add("an/na"), "alert-error", form, button},
+		{"an account added", add("bob"), "can sign in now", form, button},
+		{"a role changed", l.action(t, "/api/settings/users/anna/role/admin", `{}`, admin).Body.String(), "is an administrator now", `id="users-section"`, table},
+	} {
+		at := strings.Index(c.body, c.message)
+		if after, before := strings.Index(c.body, c.after), strings.Index(c.body, c.before); after < 0 || at < after || before < at {
+			t.Errorf("%s: %q is at %d, want it between %s (%d) and %s (%d):\n%s", c.what, c.message, at, c.after, after, c.before, before, c.body)
+		}
+		if strings.Count(c.body, c.message) > 1 {
+			t.Errorf("%s: %q is said twice", c.what, c.message)
+		}
+	}
+}
+
 func TestAResetPasswordSignsThatPersonOutEverywhere(t *testing.T) {
 	l := newLocal(t, func(st *config.Store) {
 		addAccount(t, st, "admin", config.RoleAdmin)

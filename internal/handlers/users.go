@@ -28,7 +28,13 @@ func (s *Server) usersView(ctx context.Context, me *auth.User) views.UsersView {
 
 // patchUsers answers a Users action with the refreshed page section.
 func (s *Server) patchUsers(w http.ResponseWriter, r *http.Request, me *auth.User, st views.SourceStatus, signals map[string]any) {
-	patchSource(w, r, views.UsersSection(s.usersView(r.Context(), me), st), signals)
+	patchSource(w, r, views.UsersSection(s.usersView(r.Context(), me), st, views.SourceStatus{}), signals)
+}
+
+// patchAddUser is patchUsers for the "Add an account" form, which says st
+// beside its button: the top of the section may be off the screen.
+func (s *Server) patchAddUser(w http.ResponseWriter, r *http.Request, me *auth.User, st views.SourceStatus, signals map[string]any) {
+	patchSource(w, r, views.UsersSection(s.usersView(r.Context(), me), views.SourceStatus{}, st), signals)
 }
 
 // accountProblem says what went wrong with an account change, in words.
@@ -77,16 +83,16 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	owner := strings.ToLower(strings.TrimSpace(sig.Username))
 	if owner != "" && s.accounts.Lookup(owner) == nil {
 		if err := s.forgetAccount(r.Context(), owner); err != nil {
-			s.patchUsers(w, r, me, accountProblem(r.Context(), err), nil)
+			s.patchAddUser(w, r, me, accountProblem(r.Context(), err), nil)
 			return
 		}
 	}
 	if err := s.accounts.Create(sig.Username, sig.Name, sig.Password, sig.Role); err != nil {
-		s.patchUsers(w, r, me, accountProblem(r.Context(), err), map[string]any{"newPassword": ""})
+		s.patchAddUser(w, r, me, accountProblem(r.Context(), err), map[string]any{"newPassword": ""})
 		return
 	}
 	name := strings.ToLower(strings.TrimSpace(sig.Username))
-	s.patchUsers(w, r, me, succeeded("%s can sign in now as %s.", accountName(s.accounts, name), name),
+	s.patchAddUser(w, r, me, succeeded("%s can sign in now as %s.", accountName(s.accounts, name), name),
 		map[string]any{"newUsername": "", "newName": "", "newPassword": "", "newRole": config.RoleViewer})
 }
 
