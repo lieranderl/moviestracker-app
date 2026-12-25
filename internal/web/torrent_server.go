@@ -28,11 +28,16 @@ func (a *app) handleTorrentServerPage(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
 	defer cancel()
 	servers, err := a.cfg.Store.TorrentServers(ctx, user.ID)
-	if err != nil {
-		slog.Warn("reading torrent servers failed", "error", handlers.LogError(err))
-	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err != nil {
+		slog.Warn("reading torrent servers failed", "error", handlers.LogError(err))
+		w.WriteHeader(http.StatusServiceUnavailable)
+		if err := views.WebTorrentServersFailed(a.catalogUser(r)).Render(r.Context(), w); err != nil {
+			slog.Warn("render failed", "page", "streaming", "error", err)
+		}
+		return
+	}
 	page := r.Context()
 	if play, ok := a.progress.PlayRequest(r); ok {
 		page = views.WithPlayRequest(page, play)

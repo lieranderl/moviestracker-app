@@ -66,13 +66,7 @@ templ WebTorrentServerPage(user *auth.User, servers []store.TorrentServer) {
 		<main class="grow pb-20" data-signals={ webTorrentServerSignals(supportedServers(servers)) } data-effect={ webTorrentServerKeepToken + "; " + webTorrentServerEffects }>
 			<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-6">
 				<header class="flex flex-wrap items-end justify-between gap-4">
-					<div class="space-y-1">
-						<h1 class="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
-							@Icon("server", "size-6 text-primary")
-							{ tr(ctx, "Streaming") }
-						</h1>
-						<p class="text-sm text-base-content/70 max-w-2xl">{ tr(ctx, "Your torrent server streams directly to this browser. Moviestracker saves the server address, and your credentials stay in this browser.") }</p>
-					</div>
+					@webStreamingTitle()
 					<div class="flex flex-wrap items-center gap-2">
 						<button type="button" class="btn btn-primary btn-sm gap-2" data-show="$tsSelected" data-on:click="$addModalOpen = true">
 							@Icon("plus", "size-4")
@@ -95,6 +89,32 @@ templ WebTorrentServerPage(user *auth.User, servers []store.TorrentServer) {
 					@webTorrentsBox()
 					@webPlayer()
 				</div>
+			</div>
+		</main>
+		@siteFooter()
+	}
+}
+
+templ webStreamingTitle() {
+	<div class="space-y-1">
+		<h1 class="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
+			@Icon("server", "size-6 text-primary")
+			{ tr(ctx, "Streaming") }
+		</h1>
+		<p class="text-sm text-base-content/70 max-w-2xl">{ tr(ctx, "Your torrent server streams directly to this browser. Moviestracker saves the server address, and your credentials stay in this browser.") }</p>
+	</div>
+}
+
+// WebTorrentServersFailed is the Streaming page when the user's servers could
+// not be read: it offers to load it again, and leaves the pick this browser
+// keeps as it is.
+templ WebTorrentServersFailed(user *auth.User) {
+	@Layout(tr(ctx, "Streaming")) {
+		@Navbar(user)
+		<main class="grow pb-20">
+			<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-6">
+				@webStreamingTitle()
+				@loadFailed(tr(ctx, "Your servers could not be loaded. Please try again."))
 			</div>
 		</main>
 		@siteFooter()

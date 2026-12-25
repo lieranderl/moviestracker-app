@@ -298,6 +298,36 @@ func (failingStore) SaveTorrentServer(context.Context, string, store.TorrentServ
 	return store.TorrentServer{}, errors.New("firestore unavailable")
 }
 
+// unreadableServers is a store whose servers cannot be read.
+type unreadableServers struct{ *store.Memory }
+
+func (unreadableServers) TorrentServers(context.Context, string) ([]store.TorrentServer, error) {
+	return nil, errors.New("firestore unavailable")
+}
+
+// Someone whose servers could not be read is not told they have none, and
+// this browser goes on with the one it had picked.
+func TestStreamingSaysWhenTheServersCannotBeRead(t *testing.T) {
+	cfg := newGoogle(t).config()
+	cfg.Store = unreadableServers{store.NewMemory()}
+	h := web.New(cfg)
+	res := getWith(t, h, "/torrents", signIn(t, h))
+	page := html.UnescapeString(res.Body.String())
+	if res.Code != http.StatusServiceUnavailable {
+		t.Errorf("GET /torrents = %d, want 503", res.Code)
+	}
+	for _, want := range []string{"Streaming</h1>", "Your servers could not be loaded. Please try again.", `<a href="" class="btn`} {
+		if !strings.Contains(strings.Join(strings.Fields(page), " "), want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	for _, not := range []string{"No server yet", "Add server", "localStorage.setItem('mt-ts-selected'"} {
+		if strings.Contains(page, not) {
+			t.Errorf("the page has %q, as if there were no servers", not)
+		}
+	}
+}
+
 // The browser keeps a token only for a server that was saved, so a failed
 // edit changes nothing in it and can be retried or cancelled.
 func TestAFailedEditLeavesTheBrowsersTokensAlone(t *testing.T) {
