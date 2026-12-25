@@ -1,9 +1,11 @@
 package web_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -316,6 +318,50 @@ func TestSigningOutEndsTheSession(t *testing.T) {
 func TestSignInIsUnavailableUntilItIsSetUp(t *testing.T) {
 	if res := get(t, web.New(web.Config{}), "/auth/google"); res.Code != http.StatusServiceUnavailable {
 		t.Errorf("GET /auth/google without a Google client = %d, want 503", res.Code)
+	}
+}
+
+// failingAccounts is a store that cannot tell whether an account is being
+// deleted (pending) or when it was (deletedAt).
+type failingAccounts struct {
+	*store.Memory
+	pending, deletedAt error
+}
+
+func (s failingAccounts) AccountDeletionPending(ctx context.Context, uid string) (bool, error) {
+	if s.pending != nil {
+		return false, s.pending
+	}
+	return s.Memory.AccountDeletionPending(ctx, uid)
+}
+
+func (s failingAccounts) AccountDeletedAt(ctx context.Context, uid string) (time.Time, error) {
+	if s.deletedAt != nil {
+		return time.Time{}, s.deletedAt
+	}
+	return s.Memory.AccountDeletedAt(ctx, uid)
+}
+
+// Someone who never asked to delete their account is not told that it could
+// not be deleted when the store does not answer.
+func TestASignInTheStoreCannotCheckAsksToTryAgain(t *testing.T) {
+	unavailable := errors.New("firestore unavailable")
+	for name, users := range map[string]failingAccounts{
+		"whether a deletion is pending": {pending: unavailable},
+		"when the account was deleted":  {deletedAt: unavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			users.Memory = store.NewMemory()
+			cfg := newGoogle(t).config()
+			cfg.Store = users
+			back := signIn(t, web.New(cfg))
+			if back.Code != http.StatusServiceUnavailable || sessionCookie(back) != nil {
+				t.Errorf("callback = %d with session %v, want 503 and no session", back.Code, sessionCookie(back) != nil)
+			}
+			if body := back.Body.String(); !strings.Contains(body, "Your data could not be read right now. Please try again in a moment.") {
+				t.Errorf("the visitor is told %q", body)
+			}
+		})
 	}
 }
 
