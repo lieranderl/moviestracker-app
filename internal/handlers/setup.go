@@ -132,7 +132,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, auth.ErrSetupDone):
 		http.Error(w, "Setup is already complete", http.StatusForbidden)
 		return
-	case errors.Is(err, auth.ErrInvalidAccount):
+	case errors.Is(err, auth.ErrInvalidAccount), errors.Is(err, auth.ErrPasswordTooLong):
 		patchSetupError(w, r, i18n.Tf(r.Context(), "The %s.", i18n.T(r.Context(), err.Error())))
 		return
 	case err != nil:

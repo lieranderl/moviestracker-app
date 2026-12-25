@@ -34,7 +34,7 @@ func (s *Server) patchUsers(w http.ResponseWriter, r *http.Request, me *auth.Use
 // accountProblem says what went wrong with an account change, in words.
 func accountProblem(ctx context.Context, err error) views.SourceStatus {
 	switch {
-	case errors.Is(err, auth.ErrAccountExists), errors.Is(err, auth.ErrInvalidAccount),
+	case errors.Is(err, auth.ErrAccountExists), errors.Is(err, auth.ErrInvalidAccount), errors.Is(err, auth.ErrPasswordTooLong),
 		errors.Is(err, auth.ErrInvalidRole), errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrNoAccount):
 		msg := []rune(i18n.T(ctx, err.Error()))
 		return failed("%s.", strings.ToUpper(string(msg[:1]))+string(msg[1:]))

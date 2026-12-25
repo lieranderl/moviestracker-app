@@ -775,6 +775,7 @@ var ru = map[string]string{ // #nosec G101 -- interface texts about tokens and p
 	"role must be administrator or viewer":                      "роль должна быть «администратор» или «зритель»",
 	"the last administrator cannot be removed or made a viewer": "последнего администратора нельзя удалить или сделать зрителем",
 	"username must be letters, digits, '.', '-' or '_'; password at least 10 characters": "имя пользователя может содержать буквы, цифры, «.», «-» и «_»; пароль — не менее 10 символов",
+	"password is too long: use at most 72 Latin or 36 Russian letters":                   "пароль слишком длинный, можно не более 72 латинских или 36 русских букв",
 
 	// Settings: users, apps, updates, GStreamer
 	"A new password for":                  "Новый пароль для",

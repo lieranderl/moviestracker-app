@@ -74,6 +74,38 @@ func TestAResetPasswordSignsThatPersonOutEverywhere(t *testing.T) {
 	}
 }
 
+// bcrypt takes 72 bytes: 72 Latin letters or 36 Russian ones.
+func TestAPasswordThatIsTooLongIsRefusedWithTheReason(t *testing.T) {
+	longest, tooLong := strings.Repeat("пароль", 6), strings.Repeat("пароль", 6)+"!"
+	const reason = "assword is too long: use at most 72 Latin or 36 Russian letters."
+
+	setup := newLocal(t, nil, withSetupCode("7KQ4-M2XD"))
+	first := `{"setupCode":"7KQ4-M2XD","accepted":true,"username":"evgenii","password":"`
+	if rr := setup.action(t, "/api/setup", first+tooLong+`"}`, nil); !strings.Contains(rr.Body.String(), "The p"+reason) || !setup.accounts.NeedsSetup() {
+		t.Errorf("setup with 73 bytes:\n%s\nwant %q", rr.Body, "The p"+reason)
+	}
+	if setup.action(t, "/api/setup", first+longest+`"}`, nil); setup.accounts.NeedsSetup() {
+		t.Error("setup refused a password of 72 bytes")
+	}
+
+	l := newLocal(t, withPeople(t, "anna"))
+	admin := l.admin(t)
+	for what, rr := range map[string]*httptest.ResponseRecorder{
+		"add an account": l.action(t, "/api/settings/users", `{"newUsername":"bob","newPassword":"`+tooLong+`","newRole":"viewer"}`, admin),
+		"reset":          l.action(t, "/api/settings/users/anna/password", `{"resetPassword":"`+tooLong+`"}`, admin),
+	} {
+		if !strings.Contains(rr.Body.String(), "P"+reason) {
+			t.Errorf("%s with 73 bytes:\n%s\nwant %q", what, rr.Body, "P"+reason)
+		}
+	}
+	if l.accounts.Lookup("bob") != nil {
+		t.Error("bob was added with a password that is too long")
+	}
+	if rr := l.action(t, "/api/settings/users/anna/password", `{"resetPassword":"`+longest+`"}`, admin); !strings.Contains(rr.Body.String(), "New password saved") {
+		t.Errorf("a password of 72 bytes was refused:\n%s", rr.Body)
+	}
+}
+
 // A new password is often a reaction to a leaked one: whoever used it
 // must not stay signed in, but the browser making the change does.
 func TestANewPasswordForYourselfSignsOutYourOtherBrowsers(t *testing.T) {
