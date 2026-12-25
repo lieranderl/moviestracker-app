@@ -252,7 +252,7 @@ func TestOnlyTheCentreOfTheVideoPlaysAndPausesAndHoveringShowsWhatEachPartDoes(t
 			t.Errorf("video lacks %s", want)
 		}
 	}
-	for _, want := range []string{`aria-hidden="true" data-show="$_paused || ($_zone === 'center' && !$_idle)"`, "$_zone === 'back'", "$_zone === 'fwd'"} {
+	for _, want := range []string{`aria-hidden="true" data-show="!($_waiting || $_opening || ($playKind === 'hls' && $audioTrack < 0)) && ($_paused || ($_zone === 'center' && !$_idle))"`, "$_zone === 'back'", "$_zone === 'fwd'"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("player lacks the hover hint %q", want)
 		}
@@ -433,6 +433,39 @@ func TestTheClockGoesOnAfterTheSeekHandleIsOnlyPressed(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("the seek bar lacks %s", want)
 		}
+	}
+}
+
+// Reading a file's tracks and preparing its conversion can take most of a
+// minute: the player shows it is at work, not a Play icon over a black
+// picture.
+func TestThePlayerShowsThatAConversionIsBeingPrepared(t *testing.T) {
+	out := html.UnescapeString(torrPage(t, true))
+	const busy = "($_waiting || $_opening || ($playKind === 'hls' && $audioTrack < 0))"
+	for _, want := range []string{
+		`data-on:torr-hls-opening="$_opening = evt.detail"`,
+		`aria-hidden="true" data-show="` + busy + ` && !$_unplayable && !$_hlsProblem"`,
+		`data-show="!` + busy + ` && ($_paused || ($_zone === 'center' && !$_idle))"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the player lacks %s", want)
+		}
+	}
+}
+
+// Direct plays the file as it is: seedpipe's converted subtitles are HLS's.
+func TestTheSubtitleMenuBelongsToHLS(t *testing.T) {
+	out := html.UnescapeString(torrPage(t, true))
+	if !regexp.MustCompile(`data-show="\$playKind === 'hls'">\s*<div id="torr-subtitle-menu"`).MatchString(out) {
+		t.Error("the subtitle menu shows on a Direct stream")
+	}
+}
+
+// On a Russian keyboard the keys marked K, F and M type other letters.
+func TestLetterShortcutsWorkOnANonLatinKeyboard(t *testing.T) {
+	out := html.UnescapeString(torrPage(t, true))
+	if want := "/^[^ -~]$/.test(evt.key) && /^Key/.test(evt.code) ? evt.code.slice(3).toLowerCase() : evt.key"; !strings.Contains(out, want) {
+		t.Errorf("player keys lack %q", want)
 	}
 }
 

@@ -75,7 +75,6 @@ templ webPlayerProblems() {
 		<span>{ tr(ctx,"The torrent server could not load playback information. Check the connection or login, then retry.") }</span>
 		<button class="btn btn-sm" type="button" data-on:click={ webStartPlay() }>{ tr(ctx,"Retry") }</button>
 	</div>
-	<span class="loading loading-spinner loading-sm mt-3" data-show="$audioTrack < 0 && !$_tsPlayerProblem"></span>
 }
 
 func webPlayerLoaded() string {
@@ -96,7 +95,7 @@ $audioTrack = +(picked?.id || 0)
 func webPlayback() string {
 	return `$playerOpen && $audioTrack >= 0
  ? tsPlayerLease($_session, $tsSelected, $activeHash, +$activeFileIndex, $playKind, $audioTrack).then(links => { if (links) { $streamCleanUrl = links.direct; if (links.session) { $streamUrl = ''; playHlsSession(links.file + ':' + $audioTrack, links.session, $_tsPlayingFile === links.file, true, $_subs) } else { playHlsVideo($streamUrl = links.stream, $_tsPlayingFile === links.file, true) }; $_tsPlayingFile = links.file } })
- : ($playerOpen ? $_video?.pause() : (window.stopHlsVideo?.(), $_tsPlayingFile = ''), tsPlayerRelease($_session))`
+ : ($playerOpen ? ($_tsPlayingFile === $activeHash + ':' + $activeFileIndex ? $_video?.pause() : window.stopHlsVideo?.()) : (window.stopHlsVideo?.(), $_tsPlayingFile = ''), tsPlayerRelease($_session))`
 }
 
 // WebPlayerControls guards late relay responses against a newer file or server.

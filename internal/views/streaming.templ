@@ -27,7 +27,7 @@ func torrPageSignals(connected, gst, gstKnown, canRemove bool, linkOrigin string
 	playerOpen: false, streamUrl: '', streamCleanUrl: '', streamTitle: '', activeHash: '', activeFileIndex: 1,
 	streamBase: '', playKind: 'direct', playNonce: 0, audioTrack: -1, mediaInfoOpen: false, subTrack: -1,
 	_resume: '', _resumeAt: 0, _seekHint: '', _seekSum: 0, _seekAt: 0, _zone: '',
-	_paused: true, _time: 0, _dur: 0, _vol: 1, _muted: false, _fs: false, _idle: false, _waiting: false, _seeking: false, _unplayable: '',
+	_paused: true, _time: 0, _dur: 0, _vol: 1, _muted: false, _fs: false, _idle: false, _waiting: false, _opening: false, _seeking: false, _unplayable: '',
 	_queue: [], _queueHash: '', _listMenu: false, _localPlayingFile: '',
 	_audioMenu: false, _subMenu: false, audioLang: localStorage.getItem('torrAudioLang') || '',
 	addModalOpen: false,
@@ -179,9 +179,10 @@ const torrPlayback = `if ($playNonce && $playerOpen && $audioTrack >= 0) {
 		})
 	}
 } else if ($playNonce && $playerOpen) {
-	// The file's tracks are being read: the one before does not play on
-	// under its title.
-	@peek(() => $_video?.pause())
+	// The file's tracks are being read. The one before does not play on under
+	// its title, nor take the answer to this one's resume offer.
+	const file = $activeHash.toLowerCase() + ':' + $activeFileIndex
+	@peek(() => $_localPlayingFile === file ? $_video?.pause() : window.stopHlsVideo())
 }`
 
 // hlsProblemText says, in the viewer's language, why the torrent server
@@ -249,6 +250,7 @@ const torrTimeText = `new Date(($_time || 0) * 1000).toISOString().slice($_dur >
 // torrPlayerKeys: space/k play-pause, f fullscreen, m mute, ←/→ seek 10s,
 // ↑/↓ volume 5%, Escape closes an open menu (else the dialog closes the
 // player).
+// A letter is taken from its key when the keyboard types no Latin one.
 // They work wherever focus is while the player is open (it opens with focus
 // on a header button), except while typing; handled keys do nothing else, so
 // space does not also press the focused button.
@@ -258,7 +260,8 @@ if (evt.target.closest('input:not([type=range]), textarea, select, [contentedita
 const v = $_video
 const seek = (s) => window.playerSeek(v, window.playerTime(v) + s)
 const turn = (d) => { v.muted = false; v.volume = Math.round(Math.min(1, Math.max(0, v.volume + d)) * 100) / 100 }
-switch (evt.key) {
+const key = /^[^ -~]$/.test(evt.key) && /^Key/.test(evt.code) ? evt.code.slice(3).toLowerCase() : evt.key
+switch (key) {
 	case ' ': case 'k': v.paused ? v.play() : v.pause(); break
 	case 'f': ` + torrFullscreenToggle + `; break
 	case 'm': v.muted = !v.muted; break
@@ -273,6 +276,15 @@ switch (evt.key) {
 evt.preventDefault()
 $_idle = false
 `
+
+// playerBusy is whether the player has nothing to show yet: the video waits
+// for data, a conversion is being prepared, or the file's tracks are read.
+func playerBusy(browser bool) string {
+	if browser {
+		return "($_waiting || $_opening || ($audioTrack < 0 && !$_tsPlayerProblem))"
+	}
+	return "($_waiting || $_opening || ($playKind === 'hls' && $audioTrack < 0))"
+}
 
 // toastAutoHide clears the toast (and its error tone) 3s after the last
 // change to $toast.
@@ -873,11 +885,12 @@ templ torrPlayerModalFor(browser bool) {
 				data-on:torr-subtitle="$subTrack = +evt.detail"
 				data-on:torr-unplayable="$_unplayable = evt.detail"
 				data-on:torr-hls-problem="$_hlsProblem = evt.detail"
+				data-on:torr-hls-opening="$_opening = evt.detail"
 				data-class:controls-shown={ torrControlsShown }
 			></video>
 			@TorrResume("", 0, 0)
-			<span class="loading loading-spinner loading-lg text-primary absolute inset-0 m-auto pointer-events-none" aria-hidden="true" data-show="$_waiting && !$_unplayable"></span>
-			<p id="player-buffering-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-text={ "$_waiting && !$_unplayable ? " + trJS(ctx, "Buffering") + " : ''" }></p>
+			<span class="loading loading-spinner loading-lg text-primary absolute inset-0 m-auto pointer-events-none" aria-hidden="true" data-show={ playerBusy(browser) + " && !$_unplayable && !$_hlsProblem" }></span>
+			<p id="player-buffering-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-text={ playerBusy(browser) + " && !$_unplayable && !$_hlsProblem ? " + trJS(ctx, "Buffering") + " : ''" }></p>
 			<!-- The browser refused the stream (player.js names the format it cannot decode). -->
 			<div class="absolute inset-0 z-20 grid place-items-center p-6 bg-base-content/90" data-show="$_unplayable" role="alert">
 				<div class="max-w-md text-center space-y-2 text-base-100">
@@ -926,7 +939,7 @@ templ torrPlayerModalFor(browser bool) {
 				<span
 					class="size-16 rounded-full bg-base-content/50 text-base-100 grid place-items-center transition-opacity"
 					aria-hidden="true"
-					data-show="$_paused || ($_zone === 'center' && !$_idle)"
+					data-show={ "!" + playerBusy(browser) + " && ($_paused || ($_zone === 'center' && !$_idle))" }
 				>
 					<span class="contents" data-show="$_paused">
 						@Icon("play", "size-8 translate-x-0.5")
@@ -971,7 +984,7 @@ templ torrPlayerModalFor(browser bool) {
 					<!-- On a phone the buttons below leave no room for it -->
 					<span class="sm:hidden font-mono text-xs tabular-nums whitespace-nowrap" data-text={ torrTimeText }>0:00 / 0:00</span>
 				</div>
-				<div class="mt-1 flex items-center gap-1">
+				<div class="mt-1 flex items-center sm:gap-1">
 					<button type="button" class="btn btn-ghost btn-sm btn-square text-neutral-content" aria-label={ tr(ctx, "Play or pause") } data-on:click="$_video.paused ? $_video.play() : $_video.pause()">
 						<span data-show="$_paused">
 							@Icon("play", "size-5")
@@ -1015,9 +1028,11 @@ templ torrPlayerModalFor(browser bool) {
 							@TorrAudioPicker(nil, 0)
 						}
 					</span>
-					@playerSlot("ts-player-subtitles", browser) {
-						@TorrSubtitleMenu(nil)
-					}
+					<span class="contents" data-show="$playKind === 'hls'">
+						@playerSlot("ts-player-subtitles", browser) {
+							@TorrSubtitleMenu(nil)
+						}
+					</span>
 					@playerSlot("ts-player-playlist", browser) {
 						@TorrPlaylist(nil, browser)
 					}

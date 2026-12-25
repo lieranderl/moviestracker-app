@@ -25,7 +25,7 @@ const savedVTTCue=globalThis.VTTCue;
 const playerWindow=Object.assign(new EventTarget(),{location:{origin:"https://movies.example"}});
 globalThis.window=playerWindow;
 const player=await import("./player.js");
-player.setPlayerTimings({poll:1,keepalive:5,subtitles:5});
+player.setPlayerTimings({poll:1,keepalive:5,subtitles:5,release:40});
 let video,events,stored;
 
 const ranges=(...pairs)=>({length:pairs.length,start:(i)=>pairs[i][0],end:(i)=>pairs[i][1]});
@@ -255,6 +255,7 @@ test("a superseded session is closed as soon as it starts",async()=>{
  const start=api.start;
  api.start=(ms)=>ms===0?new Promise((r)=>{release=()=>r(start(ms))}):start(ms);
  const first=playerWindow.playHlsSession("ih/0/a2",api,0);
+ await settle();
  await playerWindow.playHlsSession("ih/1/a2",api,30);
  release();
  await first;
@@ -542,4 +543,146 @@ test("retrying after the browser's player gave up on a conversion opens it again
  await playerWindow.playHlsSession("ih/0/a2",api,0);
  expect(api.starts).toEqual([0,0]);
  expect(hlsInstances.at(-1).source).toBe("https://sp.example/hls/s2/index.m3u8");
+});
+
+// seedpipe converts at the pace of the clock, whatever the viewer does, and
+// lists only the last half minute of it. windowed is hls.js after a while of
+// that: buffered is what the browser holds, listed where the playlist begins.
+const windowed=(at,buffered,listed,end)=>{
+ hlsInstances.at(-1).latestLevelDetails={fragmentStart:listed};
+ video.seekable=ranges([0,end]);
+ video.buffered=ranges(...buffered);
+ video.currentTime=at;
+};
+
+test("rewinding to a part the torrent server no longer lists converts it again",async()=>{
+ FakeHls.supported=true;
+ const api=fakeSeedpipe();
+ await playerWindow.playHlsSession("ih/0/a2",api,600);
+ becomePlayable(0);
+ windowed(300,[[250,336]],312,342);
+ await playerWindow.playerSeek(video,860); // still in the browser
+ expect(video.currentTime).toBe(260);
+ await playerWindow.playerSeek(video,939); // listed, not loaded yet
+ expect(video.currentTime).toBe(339);
+ expect(api.starts).toEqual([600000]);
+ await playerWindow.playerSeek(video,700);
+ expect(api.starts).toEqual([600000,700000]);
+});
+
+test("a long pause skips nothing: playing on converts what is no longer listed",async()=>{
+ FakeHls.supported=true;
+ const api=fakeSeedpipe();
+ await playerWindow.playHlsSession("ih/0/a2",api,600);
+ becomePlayable(0);
+ video.pause();
+ windowed(8,[[0,38]],20,50);
+ video.play();
+ video.dispatchEvent(new Event("play"));
+ await settle();
+ expect(api.starts).toEqual([600000]); // what follows is still there
+ video.pause();
+ windowed(8,[[0,38]],80,110);
+ video.dispatchEvent(new Event("timeupdate"));
+ await settle();
+ expect(api.starts).toEqual([600000]); // nothing is converted for a paused viewer
+ video.play();
+ video.dispatchEvent(new Event("play"));
+ await settle();
+ expect(api.starts).toEqual([600000,608000]);
+ expect(video.paused).toBe(false);
+});
+
+test("short pauses that add up skip nothing either",async()=>{
+ FakeHls.supported=true;
+ const api=fakeSeedpipe();
+ await playerWindow.playHlsSession("ih/0/a2",api,600);
+ becomePlayable(0);
+ windowed(30,[[0,38],[42,60]],40,70);
+ video.dispatchEvent(new Event("timeupdate"));
+ await settle();
+ expect(api.starts).toEqual([600000,630000]);
+});
+
+// twoSlots is a torrent server that runs two conversions at most, one of them
+// another viewer's, and frees a place only once a closed one has stopped.
+const twoSlots=()=>{
+ const api=fakeSeedpipe();
+ const start=api.start;
+ let taken=1;
+ api.start=(ms)=>{
+  if(taken>=2){api.refused=(api.refused??0)+1;return Promise.reject(Object.assign(new Error("busy"),{problem:"busy"}))}
+  taken++;
+  return wait(3).then(()=>start(ms));
+ };
+ api.close=(id)=>{api.closed.push(id);return wait(10).then(()=>{taken--})};
+ return api;
+};
+
+test("beside another viewer, a skip and an audio change wait for the old conversion to stop",async()=>{
+ const api=twoSlots();
+ await playerWindow.playHlsSession("ih/0/a2",api,600);
+ becomePlayable(0);
+ await playerWindow.playerSeek(video,2000);
+ becomePlayable(0);
+ await playerWindow.playHlsSession("ih/0/a3",api,true);
+ expect(api.starts).toEqual([600000,2000000,2000000]);
+ expect(api.refused).toBeUndefined();
+ expect(events.filter(([type,d])=>type==="torr-hls-problem"&&d)).toEqual([]);
+});
+
+test("holding the skip key starts one conversion where it ends",async()=>{
+ const api=twoSlots();
+ await playerWindow.playHlsSession("ih/0/a2",api,600);
+ becomePlayable(0);
+ const skips=[];
+ for(let i=1;i<=8;i++){skips.push(playerWindow.playerSeek(video,600+100*i));await wait(1)}
+ await Promise.all(skips);
+ expect(api.starts.at(-1)).toBe(1400000);
+ expect(api.starts.length).toBeLessThan(5);
+ expect(api.refused).toBeUndefined();
+});
+
+test("a torrent server that never confirms a close does not hold up the next conversion",async()=>{
+ const api=fakeSeedpipe({close:()=>new Promise(()=>{})});
+ await playerWindow.playHlsSession("ih/0/a2",api,600);
+ becomePlayable(0);
+ await playerWindow.playerSeek(video,2000);
+ expect(api.starts).toEqual([600000,2000000]);
+});
+
+test("Resume pressed before the conversion starts is where it starts",async()=>{
+ const api=fakeSeedpipe();
+ playerWindow.playerSeek(video,600);
+ await playerWindow.playHlsSession("ih/0/a2",api,false);
+ expect(api.starts).toEqual([600000]);
+ playerWindow.stopHlsVideo();
+ await playerWindow.playHlsSession("ih/1/a2",api,false);
+ expect(api.starts).toEqual([600000,0]);
+});
+
+test("HLS after a try of Direct the browser refused goes on where the viewer was",async()=>{
+ const api=fakeSeedpipe();
+ await playerWindow.playHlsSession("ih/0/a2",api,3600);
+ becomePlayable(0);
+ video.readyState=0;
+ playerWindow.playHlsVideo("https://nas.example/stream/a.mkv",true);
+ await playerWindow.playHlsSession("ih/0/a2",api,true);
+ expect(api.starts).toEqual([3600000,3600000]);
+ video.currentTime=0;
+ video.dispatchEvent(new Event("loadedmetadata"));
+ expect(video.currentTime).toBe(0); // Direct's place is not set on the conversion
+});
+
+test("the player tells while a conversion is being prepared",async()=>{
+ const api=fakeSeedpipe();
+ const opening=()=>events.filter(([type])=>type==="torr-hls-opening").map(([,d])=>d);
+ await playerWindow.playHlsSession("ih/0/a2",api,600);
+ expect(opening().at(-1)).toBe(true);
+ becomePlayable(0);
+ expect(opening().at(-1)).toBe(false);
+ playerWindow.playerSeek(video,2000);
+ expect(opening().at(-1)).toBe(true);
+ playerWindow.stopHlsVideo();
+ expect(opening().at(-1)).toBe(false);
 });
