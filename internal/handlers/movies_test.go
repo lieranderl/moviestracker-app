@@ -242,7 +242,7 @@ func TestHomeOffersToTryAgainWhenTMDBDoesNotAnswer(t *testing.T) {
 			t.Fatal(err)
 		}
 		req := httptest.NewRequest(http.MethodGet, "/movies", nil)
-		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 		rec := httptest.NewRecorder()
 		server.ServeHTTP(rec, req)
 		page := html.UnescapeString(rec.Body.String())

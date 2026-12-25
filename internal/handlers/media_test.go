@@ -447,7 +447,7 @@ func TestASourceSearchSpeaksTheVisitorsLanguage(t *testing.T) {
 		req.Header.Set("Datastar-Request", "true")
 		req.Header.Set("Content-Type", "application/json")
 		req.AddCookie(signedIn(t, s))
-		req.AddCookie(&http.Cookie{Name: "mt_lang", Value: "ru"})
+		req.AddCookie(&http.Cookie{Name: "mt_lang", Value: "ru", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 		rec := httptest.NewRecorder()
 		s.ServeHTTP(rec, req)
 		return html.UnescapeString(rec.Body.String())
