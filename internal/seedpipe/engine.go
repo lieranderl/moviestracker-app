@@ -419,6 +419,10 @@ func refusesDetails(err error) bool {
 	return errors.As(err, &p) && p.slug() == "invalid-torrent-details"
 }
 
+// base32Hash is an info-hash on its own in base32. seedpipe takes a hash
+// alone in hex only, and a base32 one in a magnet, in upper case.
+var base32Hash = regexp.MustCompile(`^(?i:[a-z2-7]{32})$`)
+
 // addWaitSeconds is how long seedpipe holds an add for a magnet's info before
 // it answers that it keeps looking (20 when not told).
 const addWaitSeconds = "3"
@@ -427,6 +431,9 @@ func (e *Engine) add(ctx context.Context, link string, body map[string]string) e
 	c, err := e.client()
 	if err != nil {
 		return err
+	}
+	if base32Hash.MatchString(link) {
+		link = "magnet:?xt=urn:btih:" + strings.ToUpper(link)
 	}
 	body["link"] = link
 	header, err := c.sendJSON(ctx, http.MethodPost, "/api/v1/torrents?wait_seconds="+addWaitSeconds, body)

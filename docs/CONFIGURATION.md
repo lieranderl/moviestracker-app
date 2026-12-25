@@ -20,7 +20,7 @@ for running it from source, on a server, or in a container.
 | `/movie/{id}`, `/tv/{id}` | signed in | Title pages: hero, credits, seasons & episodes (TV), JacRed sources (quality and HDR picked before searching; tracker and voice filters), trailers, recommendations |
 | `/person/{id}` | signed in | Biography, known-for rail, movie/TV filmography |
 | `/search?q=` | signed in | Live multi-search across movies, TV and people; trending discovery when blank |
-| `/torrents` | signed in | Torrent manager and player for seedpipe (in the web app, for the visitor's own seedpipe: once the picked server answers, the page opens on its torrents under a one-line bar; its Servers button unfolds the server list, where a saved server's name, address and token can be edited, and connection details; Direct or HLS per file, Play all and a playlist for torrents of several videos); Add Torrents takes magnet, http(s) `.torrent` and `torrs://` links, info-hashes and `.torrent` files |
+| `/torrents` | signed in | Torrent manager and player for seedpipe (in the web app, for the visitor's own seedpipe: once the picked server answers, the page opens on its torrents under a one-line bar; its Servers button unfolds the server list, where a saved server's name, address and token can be edited, and connection details; Direct or HLS per file, Play all and a playlist for torrents of several videos); Add Torrents takes magnet and http(s) `.torrent` links, info-hashes and `.torrent` files |
 | `/s/<token>/…` | anyone with the link | Signed 7-day stream links for VLC, TVs and `.m3u` playlists; one file each |
 
 `/` sends signed-in users to `/movies` and everyone else to `/login`.

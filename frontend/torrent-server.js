@@ -125,7 +125,6 @@ const torrentLink = (value) => {
   if (webAddress(value) || /^(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(value)) return true;
   try {
     const url = new URL(value);
-    if (url.protocol === "torrs:") return true;
     return url.protocol === "magnet:" && url.searchParams.getAll("xt").some((xt) => /^urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(xt));
   } catch {
     return false;

@@ -182,8 +182,8 @@ const (
 var torrentHash = regexp.MustCompile(`^(?i:[0-9a-f]{40}|[a-z2-7]{32})$`)
 
 // torrentLink reports whether the engine may be given link: a magnet, an
-// http(s) link to a .torrent, a torrs:// link or an info-hash. Anything else
-// (file://, a path on this machine) is refused.
+// http(s) link to a .torrent or an info-hash. Anything else (file://, a path
+// on this machine) is refused.
 func torrentLink(link string) bool {
 	if torrentHash.MatchString(link) {
 		return true
@@ -197,8 +197,6 @@ func torrentLink(link string) bool {
 		return strings.HasPrefix(strings.ToLower(link), "magnet:?")
 	case "http", "https":
 		return u.Host != ""
-	case "torrs":
-		return true
 	}
 	return false
 }
@@ -338,7 +336,7 @@ func TorrentAddResult(ctx context.Context, engine string, added int, refused, fa
 		parts = append(parts, i18n.T(ctx, "Nothing was added."))
 	}
 	if len(refused) > 0 {
-		parts = append(parts, i18n.Tf(ctx, "Not torrent links or .torrent files: %s. Use magnet, http(s) or torrs links, info-hashes or .torrent files.", strings.Join(refused, ", ")))
+		parts = append(parts, i18n.Tf(ctx, "Not torrent links or .torrent files: %s. Use magnet or http(s) links, info-hashes or .torrent files.", strings.Join(refused, ", ")))
 	}
 	if len(failed) > 0 {
 		parts = append(parts, i18n.Tf(ctx, "%s could not add: %s.", engine, strings.Join(failed, ", ")))

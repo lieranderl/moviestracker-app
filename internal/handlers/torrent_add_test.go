@@ -104,6 +104,24 @@ func TestLinksAndFilesTheEngineMustNotOpenAreRefused(t *testing.T) {
 	}
 }
 
+// seedpipe takes a hash on its own in hex only, and a base32 one in a magnet
+// in upper case only; it knows no torrs:// links.
+func TestOnlyLinksSeedpipeTakesAreOfferedAndSent(t *testing.T) {
+	engine := handlers.NewSeedpipeDouble(t)
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL))
+	body := addForm(t, l, l.admin(t), "torrs://CBTorrentPayload\n3i42h3s6nnfq2msvx7xzkyayscx5qbyj", "", nil).Body.String()
+
+	if adds := engine.Adds(); len(adds) != 1 || adds[0]["link"] != "magnet:?xt=urn:btih:3I42H3S6NNFQ2MSVX7XZKYAYSCX5QBYJ" {
+		t.Errorf("seedpipe was sent %v, want the base32 hash as a magnet and no torrs:// link", adds)
+	}
+	if want := "Not torrent links or .torrent files: torrs://CBTorrentPayload. Use magnet or http(s) links, info-hashes or .torrent files."; !strings.Contains(body, want) {
+		t.Errorf("the answer lacks %q:\n%s", want, body)
+	}
+	if page := l.do(t, httptest.NewRequest(http.MethodGet, "/torrents", nil), l.admin(t)).Body.String(); strings.Contains(page, "torrs:") {
+		t.Error("the form still offers torrs:// links")
+	}
+}
+
 // slowSeedpipe is the network to a seedpipe whose magnets no peer has sent
 // the info of yet. Like seedpipe it takes a magnet at once and holds the
 // answer for wait_seconds (20 when not given), then says it keeps looking.

@@ -185,6 +185,10 @@ export const media = async (url, hash, index, signal) => {
   return value;
 };
 
+// linkFor is link as seedpipe takes it: an info-hash alone only in hex, a
+// base32 one in a magnet, in upper case.
+const linkFor = (link) => (/^[a-z2-7]{32}$/i.test(link) ? `magnet:?xt=urn:btih:${link.toUpperCase()}` : link);
+
 const tmdbPage = (type, id) => `https://www.themoviedb.org/${type}/${id}`;
 
 // add sends a link or a .torrent file, with the title it was added for:
@@ -206,7 +210,7 @@ export const add = async (url, { link, file, title, poster, mediaId, mediaType }
     for (const [k, v] of Object.entries(meta)) body.append(k, v);
     init = { method: "POST", body };
   } else {
-    init = { method: "POST", json: { link, ...meta } };
+    init = { method: "POST", json: { link: linkFor(link), ...meta } };
   }
   const res = await call(url, `api/v1/torrents${file ? "" : "?wait_seconds=3"}`, { ...init, signal, timeout: 30000, ok: [503] });
   if (res.problem) return res;

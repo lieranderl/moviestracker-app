@@ -90,6 +90,7 @@ test("invalid links and files are refused before contacting the server", async (
     {},
     { link: "javascript:alert(1)" },
     { link: "ftp://example.com/movie.torrent" },
+    { link: "torrs://CBTorrentPayload" },
     { link: "magnet:?dn=Sintel" },
     { link: "https://user:password@example.com/movie.torrent" },
     { link: "https://example.com/movie.torrent", file: new File(["de"], "movie.torrent") },
@@ -104,6 +105,13 @@ test("invalid links and files are refused before contacting the server", async (
     expect(events.at(-1)).toMatchObject({ adding: false, ok: false, problem: "input" });
   }
   expect(requests).not.toHaveBeenCalled();
+});
+
+test("a base32 info-hash is sent as the magnet seedpipe takes", async () => {
+  const { el, events } = form();
+  await client.tsAddTorrent(el, server, { links: "3i42h3s6nnfq2msvx7xzkyayscx5qbyj" });
+  expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ link: "magnet:?xt=urn:btih:3I42H3S6NNFQ2MSVX7XZKYAYSCX5QBYJ" });
+  expect(events.at(-1).ok).toBe(true);
 });
 
 test("switching servers aborts an add and suppresses its late success", async () => {
