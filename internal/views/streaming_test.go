@@ -361,11 +361,18 @@ func TestTorrentsArePlayedFromTheirFiles(t *testing.T) {
 	}
 }
 
-// The web player's playlist comes from the user's own server, by its address.
-func TestTheWebPlayerDownloadsThePlaylistFromTheChosenServer(t *testing.T) {
+// The web app's playlists come from the user's own server, by its address,
+// from the player and from a torrent's card; one that could not be had is told.
+func TestTheWebAppDownloadsPlaylistsFromTheChosenServer(t *testing.T) {
 	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, nil)))
-	if want := `data-on:click__prevent="tsDownloadPlaylist($tsSelected, $activeHash)"`; !strings.Contains(out, want) {
-		t.Errorf("the player lacks %q", want)
+	const failed = `.then(saved => { if (!saved) { $toastError = true; $toast = 'The torrent server could not load playback information. Check the connection or login, then retry.' } })`
+	for _, want := range []string{
+		`data-on:click__prevent="tsDownloadPlaylist($tsSelected, $activeHash)` + failed + `"`,
+		`case 'playlist': evt.preventDefault(); tsDownloadPlaylist($tsSelected, d.hash)` + failed + `; break`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the Streaming page lacks %s", want)
+		}
 	}
 }
 

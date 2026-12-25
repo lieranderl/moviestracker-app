@@ -502,3 +502,25 @@ test("TorrServer logins and picks kept by older versions are forgotten once", as
   await import("./torrent-server.js?again");
   expect(localStorage.getItem("mt-ts-selected")).toBe("http://localhost:7373");
 });
+
+test("downloading a playlist saves it, or says that it could not", async () => {
+  const saved = [];
+  const originalDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ click() { saved.push(this.download); } }) };
+  try {
+    serve((path) => {
+      if (path === `${torrentPath}/playback`) return Response.json({ path: `/playlist/${hash}.m3u?sig=abc` });
+      return path === `/playlist/${hash}.m3u` ? new Response("#EXTM3U\n") : new Response("", { status: 404 });
+    });
+    expect(await client.tsDownloadPlaylist(server, hash)).toBe(true);
+    expect(saved).toEqual([`${hash}.m3u8`]);
+    serve(() => new Response("", { status: 401 }));
+    expect(await client.tsDownloadPlaylist(server, hash)).toBe(false);
+    serve(() => { throw new TypeError("Failed to fetch"); });
+    expect(await client.tsDownloadPlaylist(server, hash)).toBe(false);
+    expect(await client.tsDownloadPlaylist("", hash)).toBe(false);
+    expect(saved).toHaveLength(1);
+  } finally {
+    globalThis.document = originalDocument;
+  }
+});

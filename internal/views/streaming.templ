@@ -1092,7 +1092,7 @@ templ torrPlayerModalFor(browser bool) {
 				<a
 					data-attr:href="'/api/torrents/playlist?hash=' + encodeURIComponent($activeHash)"
 					if browser {
-						data-on:click__prevent="tsDownloadPlaylist($tsSelected, $activeHash)"
+						data-on:click__prevent={ webDownloadPlaylist(ctx, "$activeHash") }
 					}
 					download
 					class="btn btn-xs btn-outline btn-primary gap-1.5"

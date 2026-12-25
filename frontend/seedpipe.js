@@ -244,12 +244,12 @@ export const streamLink = async (url, hash, index) => {
 };
 
 // playlist is the text of a signed M3U playlist of a torrent's files:
-// { value } or a problem.
+// { value } or a problem. Asking for the link loads and plays nothing.
 export const playlist = async (url, hash) => {
-  const play = await call(url, "api/v1/play", { method: "POST", json: { link: hash, ttl_seconds: linkSeconds }, timeout: 30000 });
-  if (play.problem) return play;
-  if (typeof play.value?.playlist !== "string") return { problem: "status", status: play.status };
-  return call(url, play.value.playlist, { read: (res) => res.text() });
+  const res = await call(url, `${hashPath(hash)}/playback`, { method: "POST", json: { ttl_seconds: linkSeconds } });
+  if (res.problem) return res;
+  const link = signed(url, res.value?.path);
+  return link ? call(url, link, { read: (list) => list.text() }) : { problem: "status", status: res.status };
 };
 
 // saveResume tells seedpipe where a file was left, in seconds.

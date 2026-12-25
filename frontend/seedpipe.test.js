@@ -122,10 +122,16 @@ test("where a file was left is kept in seedpipe, in milliseconds", async () => {
   expect(await seedpipe.resumeAt(server, hash, 2)).toBe(61);
 });
 
-test("a torrent's playlist is seedpipe's signed one", async () => {
-  routes["POST /api/v1/play"] = () => json({ url: "/s", playlist: "/api/v1/playlist/x?sig=1" });
-  routes["GET /api/v1/playlist/x?sig=1"] = () => new Response("#EXTM3U\n");
+test("a torrent's playlist is seedpipe's signed one, asked for without playing a file", async () => {
+  routes[`POST /api/v1/torrents/${hash}/playback`] = () => json({ path: `/playlist/${hash}.m3u?exp=1&sig=abc` });
+  routes[`GET /playlist/${hash}.m3u?exp=1&sig=abc`] = () => new Response("#EXTM3U\n");
   expect(await seedpipe.playlist(server, hash)).toMatchObject({ value: "#EXTM3U\n" });
+  expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ ttl_seconds: 43200 });
+});
+
+test("a playlist link that is not seedpipe's own is refused", async () => {
+  routes[`POST /api/v1/torrents/${hash}/playback`] = () => json({ path: "http://elsewhere.example/x.m3u" });
+  expect(await seedpipe.playlist(server, hash)).toEqual({ problem: "status", status: 200 });
 });
 
 const problem = (status, slug) =>

@@ -376,15 +376,16 @@ window.tsPlayerFiles = async (el, url, hash) => {
 };
 
 // tsDownloadPlaylist saves a torrent's playlist: seedpipe signs its links, so
-// it is saved as seedpipe sends it.
+// it is saved as seedpipe sends it. It is whether that worked.
 window.tsDownloadPlaylist = async (url, hash) => {
-  if (!webAddress(url) || !hashOK(hash)) return;
+  if (!webAddress(url) || !hashOK(hash)) return false;
   const list = await seedpipe.playlist(url, hash);
-  if (typeof list.value !== "string") return;
+  if (typeof list.value !== "string") return false;
   const href = URL.createObjectURL(new Blob([list.value], { type: "audio/x-mpegurl" }));
   const anchor = document.createElement("a");
   anchor.href = href;
   anchor.download = `${hash}.m3u8`;
   anchor.click();
   URL.revokeObjectURL(href);
+  return true;
 };
