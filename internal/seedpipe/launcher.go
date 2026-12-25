@@ -373,6 +373,9 @@ func (l *Launcher) launch(ctx context.Context, stop <-chan struct{}) (*run, erro
 		"--config", filepath.Join(l.cfg.Dir, "config.json"),
 		"--state-dir", filepath.Join(l.cfg.Dir, "state"),
 		"--log-file", filepath.Join(l.cfg.Dir, "seedpipe.log"),
+		// Moviestracker looks for seedpipe's releases itself, unless an
+		// administrator turned that off.
+		"--no-update-check",
 	}
 	l.mu.Lock()
 	if l.webHLS != "" {

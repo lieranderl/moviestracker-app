@@ -182,6 +182,20 @@ func TestSeedpipeRunsOnLoopbackBehindAGeneratedToken(t *testing.T) {
 	}
 }
 
+// Settings → Updates is the one switch for asking GitHub about releases, of
+// seedpipe too: the seedpipe Moviestracker runs never asks by itself.
+func TestTheManagedSeedpipeDoesNotAskGitHubForReleasesItself(t *testing.T) {
+	dir := t.TempDir()
+	l := newLauncher(t, dir, freePort(t), nil)
+	if err := l.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "args")) // #nosec G304 -- the test's temporary directory
+	if !slices.Contains(strings.Split(string(args), "\n"), "--no-update-check") {
+		t.Errorf("args %q lack --no-update-check", args)
+	}
+}
+
 func TestSeedpipeKeepsItsTokenAcrossRestartsOfMoviestracker(t *testing.T) {
 	dir := t.TempDir()
 	first := newLauncher(t, dir, freePort(t), nil)
