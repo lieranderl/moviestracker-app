@@ -121,7 +121,7 @@ type run struct {
 	exited chan struct{}
 	stop   chan struct{}
 	done   chan struct{}
-	check  *workerCheck // a worker check that outlasted Start; nil when none
+	check  *workerCheck // a worker check that seedpipe runs without; nil when none
 }
 
 // NewLauncher returns a stopped launcher for cfg.
@@ -609,6 +609,14 @@ func (l *Launcher) watch(r *run) {
 			}
 			backoff = min(backoff*2, l.cfg.MaxBackoff)
 			next, err := l.launch(context.Background(), stop)
+			if errors.Is(err, errExited) && l.dropHLS() {
+				// Its GStreamer may have broken or gone away since the last
+				// check, and seedpipe refuses such a worker. It runs without
+				// at once, and gets HLS back above if the worker passes.
+				slog.Warn("seedpipe exited while starting with its HLS worker; starting it without and checking the worker again", "error", err)
+				r.check = l.checkWorker(l.Program().Worker)
+				next, err = l.launch(context.Background(), stop)
+			}
 			if err == nil {
 				r.cmd, r.port, r.exited = next.cmd, next.port, next.exited
 				break
@@ -618,6 +626,16 @@ func (l *Launcher) watch(r *run) {
 			l.mu.Unlock()
 		}
 	}
+}
+
+// dropHLS makes the next launch one without the HLS worker, and reports
+// whether the last one had it.
+func (l *Launcher) dropHLS() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	had := l.webHLS != ""
+	l.webHLS = ""
+	return had
 }
 
 // restartWithHLS restarts the seedpipe of r with flag, now that its worker's
