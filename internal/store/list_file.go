@@ -102,3 +102,14 @@ func (f *ListFile) RemoveFromList(_ context.Context, uid, id, kind string, tmdbI
 	defer f.mu.Unlock()
 	return f.change(uid, func(s shelf) (bool, error) { return s.remove(id, kind, tmdbID, f.opts.now().UTC()) })
 }
+
+// DeleteAccountLists removes the lists of a local account, so nobody who
+// gets its username later finds them.
+func (f *ListFile) DeleteAccountLists(_ context.Context, uid string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("delete lists: %w", err)
+	}
+	return nil
+}

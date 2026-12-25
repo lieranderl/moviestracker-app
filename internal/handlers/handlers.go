@@ -86,6 +86,9 @@ type Server struct {
 	hlsPlays           hlsPlays      // who plays each seedpipe conversion
 	setupCode          string        // lets another device create the first admin
 	titles             *TitleMatcher // looks up torrents' titles on TMDB
+	// libraryFiles each delete an account's part of one library file, for
+	// forgetAccount.
+	libraryFiles []func(ctx context.Context, username string) error
 }
 
 // NewServer initializes all HTTP routes and returns the configured Server.
@@ -195,6 +198,11 @@ func NewServer(cfg Config) (*Server, error) {
 	filters, err := store.OpenFilterFile(filepath.Join(cfg.Store.Dir(), "filters.json"))
 	if err != nil {
 		return nil, err
+	}
+	s.libraryFiles = []func(context.Context, string) error{
+		presets.DeleteAccountPresets, progress.DeleteAccountProgress, titles.DeleteAccountTitles, lists.DeleteAccountLists,
+		episodes.DeleteAccountEpisodes, mappings.DeleteAccountMappings, follows.DeleteAccountFollows,
+		reviews.DeleteAccountReviews, s.feedback.ResetFeedback, filters.DeleteAccountFilters,
 	}
 	s.releaseFilterPrefs = NewReleaseFilterPrefs(filters, s.username)
 	s.RememberReleaseFilters(s.releaseFilterPrefs)

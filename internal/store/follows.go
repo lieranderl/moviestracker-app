@@ -101,3 +101,14 @@ func (f *FollowFile) FollowedSeries(_ context.Context, uid string) ([]FollowedSe
 	slices.SortFunc(out, newestFollowed)
 	return out, nil
 }
+
+// DeleteAccountFollows removes the followed series of a local account, so nobody who
+// gets its username later finds them.
+func (f *FollowFile) DeleteAccountFollows(_ context.Context, uid string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("delete followed series: %w", err)
+	}
+	return nil
+}

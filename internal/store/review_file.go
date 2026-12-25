@@ -76,3 +76,14 @@ func (f *ReviewFile) Review(_ context.Context, uid, kind string, tmdbID int) (Re
 	defer f.mu.Unlock()
 	return f.users[uid][id], nil
 }
+
+// DeleteAccountReviews removes the ratings and notes of a local account, so nobody who
+// gets its username later finds them.
+func (f *ReviewFile) DeleteAccountReviews(_ context.Context, uid string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("delete reviews: %w", err)
+	}
+	return nil
+}

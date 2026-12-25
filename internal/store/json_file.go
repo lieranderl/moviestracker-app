@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 )
@@ -76,4 +77,20 @@ func writeJSONFile(path string, v any) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// forgetUser takes what users, kept in the file at path, holds for uid out of
+// both. When the write fails users stays as it was, so trying again forgets
+// it anew. The caller holds the lock of users.
+func forgetUser[T any](path string, users *map[string]T, uid string) error {
+	if _, kept := (*users)[uid]; !kept {
+		return nil
+	}
+	left := maps.Clone(*users)
+	delete(left, uid)
+	if err := writeJSONFile(path, left); err != nil {
+		return err
+	}
+	*users = left
+	return nil
 }

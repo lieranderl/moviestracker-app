@@ -99,3 +99,14 @@ func (f *ProgressFile) RecentProgress(_ context.Context, uid string, limit int) 
 	slices.SortFunc(all, func(a, b Progress) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
 	return unfinished(all, limit), nil
 }
+
+// DeleteAccountProgress removes the playback positions of a local account, so nobody who
+// gets its username later finds them.
+func (f *ProgressFile) DeleteAccountProgress(_ context.Context, uid string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("delete progress: %w", err)
+	}
+	return nil
+}

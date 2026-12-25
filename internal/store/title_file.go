@@ -108,3 +108,14 @@ func (f *TitleFile) TitleStates(_ context.Context, uid, state string) ([]TitleSt
 	slices.SortFunc(out, newestFirst)
 	return out, nil
 }
+
+// DeleteAccountTitles removes the watch states of a local account, so nobody who
+// gets its username later finds them.
+func (f *TitleFile) DeleteAccountTitles(_ context.Context, uid string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("delete watch states: %w", err)
+	}
+	return nil
+}

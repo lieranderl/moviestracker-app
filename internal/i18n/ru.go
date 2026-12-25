@@ -791,7 +791,7 @@ var ru = map[string]string{ // #nosec G101 -- interface texts about tokens and p
 	"Browsers cannot play MKV files, the usual format of movie torrents, nor their AC3 or DTS audio. With GStreamer, the torrent server turns them into a stream every browser plays, converting only what it must.": "Браузеры не умеют воспроизводить MKV — обычный формат торрентов с фильмами — и их звук AC3 или DTS. С GStreamer торрент-сервер превращает их в поток, который воспроизводит любой браузер, конвертируя только необходимое.",
 	"Cancel": "Отмена",
 	"Close":  "Закрыть",
-	"Delete the account of %s? They are signed out at once.": "Удалить учётную запись %s? Выход будет выполнен сразу.",
+	"Delete the account of %s? Their lists, watch history, ratings, notes and saved filters are deleted too, and they are signed out at once. This cannot be undone.": "Удалить учётную запись %s? Списки, история просмотров, оценки, заметки и сохранённые фильтры этого человека тоже будут удалены, а выход будет выполнен сразу. Это нельзя отменить.",
 	"Delete":      "Удалить",
 	"Download %s": "Скачать %s",
 	"Download it and install it over this one; your accounts and settings stay.": "Скачайте и установите поверх текущей версии; учётные записи и настройки сохранятся.",

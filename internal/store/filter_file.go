@@ -48,3 +48,14 @@ func (f *FilterFile) SaveReleaseFilters(_ context.Context, uid string, filters R
 	}
 	return nil
 }
+
+// DeleteAccountFilters removes the release filters of a local account, so nobody who
+// gets its username later finds them.
+func (f *FilterFile) DeleteAccountFilters(_ context.Context, uid string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("delete release filters: %w", err)
+	}
+	return nil
+}

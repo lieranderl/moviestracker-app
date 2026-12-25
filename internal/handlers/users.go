@@ -42,6 +42,16 @@ func accountProblem(ctx context.Context, err error) views.SourceStatus {
 	return failed(saveFailed)
 }
 
+// forgetAccount deletes everything the library files keep for username: its
+// lists, history, ratings, notes and filters.
+func (s *Server) forgetAccount(ctx context.Context, username string) error {
+	var errs []error
+	for _, forget := range s.libraryFiles {
+		errs = append(errs, forget(ctx, username))
+	}
+	return errors.Join(errs...)
+}
+
 // handleCreateUser adds an account from the "Add an account" form.
 func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	s.accountData.Lock()
@@ -61,10 +71,12 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return
 	}
-	// A previous deletion may have failed to clean its file. Never reuse that data.
+	// A previous deletion may have left files uncleaned: it failed, an earlier
+	// version did it, or a request still running saved something after it.
+	// Never reuse that data.
 	owner := strings.ToLower(strings.TrimSpace(sig.Username))
 	if owner != "" && s.accounts.Lookup(owner) == nil {
-		if err := errors.Join(s.localPresets.DeleteAccountPresets(r.Context(), owner), s.localMappings.DeleteAccountMappings(r.Context(), owner)); err != nil {
+		if err := s.forgetAccount(r.Context(), owner); err != nil {
 			s.patchUsers(w, r, me, accountProblem(r.Context(), err), nil)
 			return
 		}
@@ -150,7 +162,7 @@ func (s *Server) handleUserAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.sessions.EndSessionsOf(username)
-		if err := errors.Join(s.localPresets.DeleteAccountPresets(r.Context(), username), s.localMappings.DeleteAccountMappings(r.Context(), username)); err != nil {
+		if err := s.forgetAccount(r.Context(), username); err != nil {
 			s.patchUsers(w, r, me, accountProblem(r.Context(), err), nil)
 			return
 		}

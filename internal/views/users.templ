@@ -123,7 +123,7 @@ templ userRow(u UserRow, me bool) {
 						class="btn btn-ghost btn-xs text-error"
 						data-user={ u.Username }
 						data-name={ u.Name }
-						data-on:click={ "confirm(" + trJS(ctx, "Delete the account of %s? They are signed out at once.") + ".replace('%s', el.dataset.name)) && @post('/api/settings/users/' + encodeURIComponent(el.dataset.user) + '/delete', {filterSignals: {include: /^$/}})" }
+						data-on:click={ "confirm(" + trJS(ctx, "Delete the account of %s? Their lists, watch history, ratings, notes and saved filters are deleted too, and they are signed out at once. This cannot be undone.") + ".replace('%s', el.dataset.name)) && @post('/api/settings/users/' + encodeURIComponent(el.dataset.user) + '/delete', {filterSignals: {include: /^$/}})" }
 					>
 						@Icon("trash-2", "size-3.5")
 						{ tr(ctx, "Delete") }

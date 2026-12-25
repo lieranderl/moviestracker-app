@@ -131,3 +131,14 @@ func (f *EpisodeFile) MarkEpisodes(_ context.Context, uid string, tvID, season i
 	f.users = users
 	return nil
 }
+
+// DeleteAccountEpisodes removes the watched episodes of a local account, so nobody who
+// gets its username later finds them.
+func (f *EpisodeFile) DeleteAccountEpisodes(_ context.Context, uid string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("delete watched episodes: %w", err)
+	}
+	return nil
+}

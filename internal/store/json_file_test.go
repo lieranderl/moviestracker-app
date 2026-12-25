@@ -111,3 +111,44 @@ func TestALibraryFileThatIsNotDamagedIsNeverPutAside(t *testing.T) {
 		}
 	})
 }
+
+// A deletion that could not be saved is not half done: trying again deletes
+// what is still in the file.
+func TestAnAccountsLibraryThatCouldNotBeDeletedCanBeDeletedAgain(t *testing.T) {
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "data")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f, err := store.OpenListFile(filepath.Join(dir, "lists.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"anna", "bob"} {
+		if _, err := f.CreateCustomList(ctx, name, "Private Friday"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	away := dir + "-away" // a disk that is gone for a moment
+	if err := os.Rename(dir, away); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.DeleteAccountLists(ctx, "anna"); err == nil {
+		t.Fatal("deleted without its file being written")
+	}
+	if err := os.Rename(away, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.DeleteAccountLists(ctx, "anna"); err != nil {
+		t.Fatal(err)
+	}
+	again, err := store.OpenListFile(filepath.Join(dir, "lists.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]int{"anna": 0, "bob": 1} {
+		if lists, err := again.CustomLists(ctx, name); err != nil || len(lists) != want {
+			t.Errorf("%s has %d lists after a restart (%v), want %d", name, len(lists), err, want)
+		}
+	}
+}
