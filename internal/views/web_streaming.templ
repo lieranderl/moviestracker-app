@@ -321,7 +321,7 @@ templ webTorrentServerStatus() {
 					@tsConnectionBadges("")
 				</summary>
 				<div class="collapse-content p-0 space-y-3">
-					<p class="pt-3 text-sm text-base-content/70" data-show="$tsStatus.hlsKnown && !$tsStatus.hls">{ tr(ctx, "HLS conversion is off, so videos play only in formats this browser supports. To play MKV files too, install GStreamer and start seedpipe 1.6 or newer with --web-hls.") }</p>
+					<p class="pt-3 text-sm text-base-content/70" data-show="$tsStatus.hlsKnown && !$tsStatus.hls">{ tr(ctx, "HLS conversion is off, so videos play only in formats this browser supports. To play MKV files too, install GStreamer and start seedpipe 1.6 or newer with --web-hls.") } { tr(ctx, "seedpipe's Docker image and its Android TV app cannot convert MKV files for browsers: that needs seedpipe installed on macOS, Windows or Linux.") }</p>
 					<p class="pt-3 text-sm text-base-content/70" data-show="!$tsStatus.hlsKnown">{ tr(ctx, "Couldn't check whether this server can convert to HLS, so HLS stays off. Reconnect to check again.") }</p>
 				</div>
 			</details>

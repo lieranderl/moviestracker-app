@@ -108,3 +108,17 @@ func TestASafariUserLearnsWhySeedpipeOnThisComputerDoesNotAnswer(t *testing.T) {
 		}
 	}
 }
+
+// seedpipe's Docker image and Android TV app have no HLS worker, so there
+// GStreamer and --web-hls change nothing.
+func TestAPersonLearnsWhereSeedpipeCannotConvertMKV(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, nil)))
+	const text = "seedpipe's Docker image and its Android TV app cannot convert MKV files for browsers: that needs seedpipe installed on macOS, Windows or Linux."
+	guide, status, _ := strings.Cut(out, `id="ts-status"`)
+	if at := strings.Index(guide, text); at < 0 || at > strings.Index(guide, "brew install gstreamer") {
+		t.Error("the guide does not say so before it has GStreamer installed")
+	}
+	if off := regexp.MustCompile(`(?s)<p[^>]*data-show="\$tsStatus.hlsKnown && !\$tsStatus.hls">.*?</p>`).FindString(status); !strings.Contains(off, text) {
+		t.Errorf("a connected server without HLS does not say so: %s", off)
+	}
+}
