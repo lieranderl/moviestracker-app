@@ -437,6 +437,40 @@ func TestSendingNonMagnetLinkIsRejected(t *testing.T) {
 	}
 }
 
+// A source search answers in the visitor's language: the season it looks
+// in, and why it cannot look.
+func TestASourceSearchSpeaksTheVisitorsLanguage(t *testing.T) {
+	ask := func(s *Server, method, path, signals string) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(signals))
+		req.Header.Set("Datastar-Request", "true")
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(signedIn(t, s))
+		req.AddCookie(&http.Cookie{Name: "mt_lang", Value: "ru"})
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, req)
+		return html.UnescapeString(rec.Body.String())
+	}
+	series := &fakeTMDBDetails{series: map[int]*tmdb.TVDetails{1396: breakingBad}}
+	noJacRed := validTestConfig(t)
+	noJacRed.Details, noJacRed.Torrents = series, nil
+	for name, tc := range map[string]struct {
+		server                *Server
+		method, path, signals string
+		want                  string
+	}{
+		"the season searched": {newMediaServer(t, series, &fakeJacRed{}, ""), http.MethodGet, "/api/torrents?type=tv&id=1396&season=2", "", "Breaking Bad (2008) · Сезон 2"},
+		"no season":           {newMediaServer(t, series, &fakeJacRed{}, ""), http.MethodGet, "/api/torrents?type=tv&id=1396", "", "Выберите сезон, чтобы искать источники."},
+		"TMDB down":           {newMediaServer(t, &fakeTMDBDetails{err: errors.New("tmdb down")}, &fakeJacRed{}, ""), http.MethodGet, "/api/torrents?type=tv&id=1396&season=2", "", "Не удалось загрузить это название из TMDB, поэтому искать источники нельзя."},
+		"no JacRed":           {newTestServerWithConfig(t, noJacRed), http.MethodGet, "/api/torrents?type=tv&id=1396&season=2", "", "Поиск торрентов на этом сервере не настроен."},
+		"not a magnet link":   {newMediaServer(t, series, &fakeJacRed{}, ""), http.MethodPost, "/api/torrents/add?type=tv&id=1396", `{"torrMagnet":"javascript:alert(1)"}`, "Это не magnet-ссылка."},
+	} {
+		if body := ask(tc.server, tc.method, tc.path, tc.signals); !strings.Contains(body, tc.want) {
+			t.Errorf("%s: the Russian answer lacks %q:\n%s", name, tc.want, body)
+		}
+	}
+}
+
 func TestTheEngineStatusReportsVersionOrOffline(t *testing.T) {
 	online := newMediaServer(t, &fakeTMDBDetails{}, &fakeJacRed{}, NewSeedpipeDouble(t).URL)
 	if body := get(t, online, "/api/torrents/status", true).Body.String(); !strings.Contains(body, "0.2.0") {
