@@ -7,6 +7,7 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
 	"github.com/lieranderl/moviestracker-app/internal/gstinstall"
+	"github.com/lieranderl/moviestracker-app/internal/live"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 
@@ -41,12 +42,20 @@ func (s *Server) gstSetup(user *auth.User, st gstinstall.Status, info torrents.I
 		Can: s.gstCan(), Follow: s.gst != nil, Admin: user != nil && user.IsAdmin(),
 		Phase: string(st.Phase), Error: st.Error, Installed: st.Installed, Pinned: st.Pinned,
 		Size: size(st.Total), From: st.From, Disk: size(st.Disk), Working: working, Version: version,
+		Unchecked: !info.Online() && st.Installed != "",
 	}
 	if st.Phase == gstinstall.Downloading && st.Total > 0 {
 		v.Percent = int(st.Downloaded * 100 / st.Total)
 		v.Progress = size(st.Downloaded) + " / " + size(st.Total)
 	}
 	return v
+}
+
+// gstKnown reports whether sub has both topics the card is made of: before
+// that it would say for a moment that the engine does not answer, or that
+// nothing is installed.
+func gstKnown(sub *live.Subscription) bool {
+	return sub.Snapshot(topicEngine).Version > 0 && sub.Snapshot(topicGStreamer).Version > 0
 }
 
 // gstStatus is the installer's status, or none without an installer.
@@ -128,6 +137,9 @@ func (s *Server) handleGStreamerStream(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case <-sub.C:
+		}
+		if !gstKnown(sub) {
+			continue
 		}
 		st := liveValue[gstinstall.Status](sub, topicGStreamer)
 		info := liveValue[torrents.Info](sub, topicEngine)

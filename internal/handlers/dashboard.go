@@ -164,6 +164,9 @@ func (s *Server) handleDashboardStream(w http.ResponseWriter, r *http.Request) {
 			{"problems", views.DashProblemsCard(problems, notes)},
 			{"gstreamer", views.GStreamerCard(s.gstSetup(user, liveValue[gstinstall.Status](sub, topicGStreamer), liveValue[torrents.Info](sub, topicEngine)), true)},
 		} {
+			if card.id == "gstreamer" && !gstKnown(sub) {
+				continue
+			}
 			if err := patch(card.id, card.c); err != nil {
 				logSSEError(r, "patch dashboard "+card.id, err)
 				return

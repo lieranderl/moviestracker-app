@@ -18,8 +18,9 @@ import (
 )
 
 // withGStreamerDownload gives the server the macOS app's GStreamer installer,
-// run by a script that downloads slowly until the test ends.
-func withGStreamerDownload(t *testing.T) localOption {
+// run by a script that downloads slowly until the test ends. installed are
+// the versions it downloaded before; the script installs 1.28.7.
+func withGStreamerDownload(t *testing.T, installed ...string) localOption {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the script download is the macOS app's; Windows downloads GStreamer's packages")
@@ -37,6 +38,15 @@ sleep 30
 `
 	if err := os.WriteFile(script, []byte(body), 0o700); err != nil { // #nosec G306 -- an executable fixture
 		t.Fatal(err)
+	}
+	for _, version := range installed {
+		lib := filepath.Join(dir, "gstreamer", version, "lib")
+		if err := os.MkdirAll(lib, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(lib, "libgstreamer-1.0.0.dylib"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	inst := gstinstall.New(script, filepath.Join(dir, "gstreamer"), nil)
 	t.Cleanup(inst.Close)
@@ -206,5 +216,58 @@ func TestTheStreamingPageOffersGStreamerForSeedpipe(t *testing.T) {
 	page := l.do(t, httptest.NewRequest(http.MethodGet, "/torrents", nil), l.admin(t)).Body.String()
 	if !strings.Contains(page, "Install GStreamer (100 MB)") {
 		t.Error("the Streaming page does not offer GStreamer, though MKV files do not play there")
+	}
+}
+
+// With seedpipe down nobody knows whether GStreamer works: the pages say so,
+// and do not send the administrator to download it again.
+func TestAnInstalledGStreamerIsNotOfferedAgainWhileSeedpipeIsDown(t *testing.T) {
+	prepare, spOpt := withAppsSeedpipe(t, true)
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+	l := newLocal(t, prepare, spOpt, withGStreamerDownload(t, "1.28.7"), fastLive, func(c *handlers.Config) {
+		c.Seedpipe = seedpipe.NewEngine(down.URL, "token")
+	})
+	admin := l.admin(t)
+	get := func(path string) string {
+		return l.do(t, httptest.NewRequest(http.MethodGet, path, nil), admin).Body.String()
+	}
+	const why = "GStreamer 1.28.7 is installed, but the torrent server is not answering"
+	for where, body := range map[string]string{
+		"Sources":            get("/settings/sources"),
+		"Streaming":          get("/torrents"),
+		"the open card":      openStreams(t, l, admin, 500*time.Millisecond, "/api/gstreamer")[0],
+		"the open dashboard": dashboardUntil(t, l, admin, why),
+	} {
+		if !strings.Contains(body, why) {
+			t.Errorf("%s does not say that the torrent server is not answering", where)
+		}
+		if strings.Contains(body, "Install GStreamer (") || strings.Contains(body, "Not installed") {
+			t.Errorf("%s offers the installed GStreamer again", where)
+		}
+	}
+}
+
+// Until seedpipe's first answer the open pages wait, rather than say for a
+// moment that it does not answer.
+func TestTheGStreamerCardWaitsForSeedpipesFirstAnswer(t *testing.T) {
+	prepare, spOpt := withAppsSeedpipe(t, true)
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(300 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"version":"1.6.0","hls":true}`))
+	}))
+	t.Cleanup(slow.Close)
+	l := newLocal(t, prepare, spOpt, withGStreamerDownload(t, "1.28.7"), fastLive, func(c *handlers.Config) {
+		c.Seedpipe = seedpipe.NewEngine(slow.URL, "token")
+	})
+	admin := l.admin(t)
+	bodies := openStreams(t, l, admin, 1500*time.Millisecond, "/api/gstreamer", "/api/dashboard?stream=true")
+	for i, where := range []string{"the open card", "the open dashboard"} {
+		if strings.Contains(bodies[i], "is not answering") || strings.Contains(bodies[i], "Install GStreamer (") {
+			t.Errorf("%s judged GStreamer before seedpipe answered", where)
+		}
+	}
+	if !strings.Contains(bodies[0], "converts MKV files") {
+		t.Errorf("the open card never says that GStreamer works:\n%s", bodies[0])
 	}
 }

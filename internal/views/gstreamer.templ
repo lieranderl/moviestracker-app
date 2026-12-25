@@ -21,6 +21,9 @@ type GStreamerSetup struct {
 	Installed, Pinned string
 	Working           bool   // the torrent server converts with GStreamer
 	Version           string // the working GStreamer's version, "" when unknown
+	// Unchecked tells that one is installed, but the torrent server does not
+	// answer, so nobody knows whether it works.
+	Unchecked bool
 }
 
 func (v GStreamerSetup) running() bool {
@@ -136,6 +139,10 @@ templ GStreamerCard(v GStreamerSetup, compact bool) {
 								{ trf(ctx, "GStreamer %s comes with this version of Moviestracker; the torrent server uses %s until you update.", v.Pinned, v.Installed) }
 							</p>
 							@gstButton(v, compact, "download", trf(ctx, "Update GStreamer to %s (%s)", v.Pinned, v.Size))
+						case v.Unchecked:
+							<p class="text-sm text-base-content/70">
+								{ trf(ctx, "GStreamer %s is installed, but the torrent server is not answering, so it cannot be checked.", v.Installed) }
+							</p>
 						case v.Working:
 							<p class="text-sm text-base-content/70">
 								if v.Version != "" {
@@ -170,6 +177,8 @@ templ gstBadge(v GStreamerSetup) {
 			<span class="badge badge-error badge-soft">{ tr(ctx, "Not installed") }</span>
 		case v.update():
 			<span class="badge badge-info badge-soft">{ tr(ctx, "Update available") }</span>
+		case v.Unchecked:
+			<span class="badge badge-ghost">GStreamer { v.Installed }</span>
 		case v.Working && v.Version != "":
 			<span class="badge badge-success badge-soft">GStreamer { v.Version }</span>
 		case v.Working:
