@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
+	"github.com/lieranderl/moviestracker-app/static"
 )
 
 func newTestServer(t *testing.T) *Server {
@@ -96,6 +97,14 @@ func TestSignedOutVisitorsStartAtSignIn(t *testing.T) {
 		if !strings.Contains(body, asset) {
 			t.Errorf("sign-in page does not reference local asset %q", asset)
 		}
+	}
+}
+
+func TestBrowsersKeepThePagesStylesAndScripts(t *testing.T) {
+	rec := httptest.NewRecorder()
+	newTestServer(t).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, static.URL("app.css"), nil))
+	if got := rec.Header().Get("Cache-Control"); rec.Code != http.StatusOK || got != "public, max-age=31536000, immutable" {
+		t.Errorf("the pages' stylesheet = %d with Cache-Control %q: browsers fetch it again on each page", rec.Code, got)
 	}
 }
 

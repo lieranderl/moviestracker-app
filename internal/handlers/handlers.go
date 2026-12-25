@@ -291,8 +291,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /readyz", s.handleReadyz)
 
 	// Static Assets
-	fileServer := http.FileServer(http.FS(webstatic.Files))
-	s.mux.Handle("GET /static/", http.StripPrefix("/static/", fileServer))
+	s.mux.Handle("GET /static/", webstatic.Handler())
 
 	// Web Pages
 	s.Register(s.mux, homePath)

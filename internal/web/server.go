@@ -111,7 +111,7 @@ func New(cfg Config) http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "ready\n")
 	})
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(webstatic.Files))))
+	mux.Handle("GET /static/", webstatic.Handler())
 	mux.HandleFunc("GET /{$}", a.handleHome)
 	mux.HandleFunc("GET "+views.PrivacyPath, a.handlePrivacy)
 	mux.HandleFunc("GET /robots.txt", a.handleRobots)

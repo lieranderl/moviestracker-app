@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"io/fs"
+	"net/http"
 	"sync"
 )
 
@@ -36,4 +37,22 @@ func URL(name string) string {
 		return "/static/" + name + "?v=" + v
 	}
 	return "/static/" + name
+}
+
+// Handler serves the files under /static/. A file asked for by its current
+// version (URL) is kept by browsers and proxies for a year, as that address
+// never gets other content. Any other request, such as one for the version of
+// a build being replaced, is asked again each time, by the content's hash.
+func Handler() http.Handler {
+	files := http.FileServer(http.FS(Files))
+	return http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if v, ok := versions()[r.URL.Path]; ok {
+			w.Header().Set("ETag", `"`+v+`"`) // files answers If-None-Match by it
+			w.Header().Set("Cache-Control", "no-cache")
+			if r.URL.Query().Get("v") == v {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+		}
+		files.ServeHTTP(w, r)
+	}))
 }
