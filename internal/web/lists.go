@@ -145,8 +145,8 @@ func (c *cachedFeeds) Page(ctx context.Context, feed releases.Feed, page int) (t
 		return hit.page, nil
 	}
 	// The shared read is not cut short when the request that started it
-	// goes away: the others still wait for it.
-	v, err, _ := c.reading.Do(fmt.Sprint(key), func() (any, error) {
+	// goes away: the others still wait for it, each as long as it may.
+	read := c.reading.DoChan(fmt.Sprint(key), func() (any, error) {
 		p, err := c.src.Page(context.WithoutCancel(ctx), feed, page)
 		if err != nil {
 			return tmdb.Page{}, err
@@ -161,8 +161,13 @@ func (c *cachedFeeds) Page(ctx context.Context, feed releases.Feed, page int) (t
 		c.mu.Unlock()
 		return p, nil
 	})
-	if err != nil {
-		return tmdb.Page{}, err
+	select {
+	case r := <-read:
+		if r.Err != nil {
+			return tmdb.Page{}, r.Err
+		}
+		return r.Val.(tmdb.Page), nil
+	case <-ctx.Done():
+		return tmdb.Page{}, ctx.Err()
 	}
-	return v.(tmdb.Page), nil
 }

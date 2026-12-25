@@ -27,13 +27,20 @@ import (
 // Releases deeper than that, or gone from the feeds, bring no alert.
 const alertPages = 20
 
+// alertSearch bounds a look for new alerts, apart from reading the kept
+// ones: a slow feed delays those only so long, and slow lookups of series by
+// the last one begun, which TMDB's cache finishes. It is enough to read one
+// feed alertPages deep, so the next looks get through the others.
+const alertSearch = 4 * time.Second
+
 // alertFeeds are the feeds a followed movie brings an update from.
 var alertFeeds = []releases.Feed{releases.Latest, releases.HDR10, releases.DolbyVision}
 
 // foundAlerts are the followed movies among the feeds' releases found
 // since the user's checkpoints, and the checkpoints to keep once those are
 // kept: each feed's newest release read. A changed library looks through
-// the feeds again, for releases of movies it newly follows.
+// the feeds again, for releases of movies it newly follows. With an error
+// they are what was found and read until then.
 func (a *app) foundAlerts(ctx context.Context, uid string) ([]store.Update, store.AlertCheckpoints, error) {
 	stamp, err := a.cfg.Store.LibraryStamp(ctx, uid)
 	if err != nil {
@@ -88,7 +95,7 @@ func (a *app) foundAlerts(ctx context.Context, uid string) ([]store.Update, stor
 			found = append(found, scan.found...)
 		}
 		if err != nil {
-			return found, store.AlertCheckpoints{}, err
+			return found, readSoFar(since, checkpoints), err
 		}
 		switch {
 		case !scan.newest.IsZero():
@@ -100,7 +107,7 @@ func (a *app) foundAlerts(ctx context.Context, uid string) ([]store.Update, stor
 	episodes, checked, err := a.airedEpisodes(ctx, uid, since.Feeds[store.EpisodesFeed], choices[store.EpisodesFeed])
 	found = append(found, episodes...)
 	if err != nil {
-		return found, store.AlertCheckpoints{}, err
+		return found, readSoFar(since, checkpoints), err
 	}
 	if !checked.IsZero() {
 		checkpoints.Feeds[store.EpisodesFeed] = checked
@@ -109,6 +116,19 @@ func (a *app) foundAlerts(ctx context.Context, uid string) ([]store.Update, stor
 		checkpoints.Library = "" // nothing read: nothing to keep
 	}
 	return found, checkpoints, nil
+}
+
+// readSoFar are the checkpoints to keep of a look that failed: the feeds in
+// read were read to their end and are not read again, the others stay at
+// since, where the look began. None when no feed was read.
+func readSoFar(since, read store.AlertCheckpoints) store.AlertCheckpoints {
+	if len(read.Feeds) == 0 {
+		return store.AlertCheckpoints{}
+	}
+	feeds := map[string]time.Time{}
+	maps.Copy(feeds, since.Feeds)
+	maps.Copy(feeds, read.Feeds)
+	return store.AlertCheckpoints{Library: read.Library, Feeds: feeds}
 }
 
 // episodeCheckEvery is how often a user's followed series are looked up on
@@ -135,6 +155,10 @@ func (a *app) airedEpisodes(ctx context.Context, uid string, last time.Time, cho
 	var found []store.Update
 	failed := false
 	for _, s := range follows {
+		if ctx.Err() != nil { // TMDB's cache keeps those looked up, for the next check
+			failed = true
+			break
+		}
 		tv, err := a.cfg.Sources.Details.TV(ctx, s.TMDBID)
 		if err != nil {
 			slog.Warn("looking up a followed series failed", "tv", s.TMDBID, "error", handlers.LogError(err))
@@ -202,9 +226,11 @@ func (a *app) scanFeed(ctx context.Context, page func(context.Context, releases.
 // navbar asks on every page, so alerts already among the newest are not
 // written again. It says whether it kept any.
 func (a *app) keepFoundAlerts(ctx context.Context, uid string, newest []store.Update) bool {
-	found, checkpoints, err := a.foundAlerts(ctx, uid)
+	search, stop := context.WithTimeout(ctx, alertSearch)
+	defer stop()
+	found, checkpoints, err := a.foundAlerts(search, uid)
 	if err != nil {
-		// The checkpoints stay, so what was not read is read next time.
+		// The checkpoints of what was not read stay, so it is read next time.
 		slog.Warn("finding release alerts failed", "error", handlers.LogError(err))
 	}
 	known := map[string]bool{}
@@ -212,6 +238,8 @@ func (a *app) keepFoundAlerts(ctx context.Context, uid string, newest []store.Up
 		known[u.ID()] = true
 	}
 	found = slices.DeleteFunc(found, func(u store.Update) bool { return known[u.ID()] })
+	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
 	if len(found) > 0 {
 		if err := a.cfg.Store.AddUpdates(ctx, uid, found); err != nil {
 			slog.Warn("keeping release alerts failed", "error", handlers.LogError(err))
@@ -219,7 +247,7 @@ func (a *app) keepFoundAlerts(ctx context.Context, uid string, newest []store.Up
 		}
 	}
 	// The checkpoints move only once the alerts before them are kept.
-	if err == nil && checkpoints.Feeds != nil {
+	if checkpoints.Feeds != nil {
 		if err := a.cfg.Store.SaveAlertCheckpoints(ctx, uid, checkpoints); err != nil {
 			slog.Warn("keeping alert checkpoints failed", "error", handlers.LogError(err))
 		}
@@ -229,13 +257,22 @@ func (a *app) keepFoundAlerts(ctx context.Context, uid string, newest []store.Up
 
 // newestAlerts are the newest page of the user's release alerts, with any
 // the feeds newly hold for them kept first, and the older page's cursor.
-// An error says the kept alerts could not be read.
+// An error says the kept alerts could not be read. ctx is the request's:
+// each step has its own time, so a slow look for new alerts leaves the
+// kept ones theirs.
 func (a *app) newestAlerts(ctx context.Context, uid string) ([]store.Update, string, error) {
-	page, next, err := a.cfg.Store.Updates(ctx, uid, "")
+	page, next, err := a.updates(ctx, uid, "")
 	if err != nil || !a.keepFoundAlerts(ctx, uid, page) {
 		return page, next, err
 	}
-	return a.cfg.Store.Updates(ctx, uid, "")
+	return a.updates(ctx, uid, "")
+}
+
+// updates is a page of the user's kept updates, read in the store's time.
+func (a *app) updates(ctx context.Context, uid, after string) ([]store.Update, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
+	return a.cfg.Store.Updates(ctx, uid, after)
 }
 
 // handleAlertsCount patches the navbar's bell with the unseen updates.
@@ -245,11 +282,11 @@ func (a *app) handleAlertsCount(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
-	defer cancel()
-	if _, _, err := a.newestAlerts(ctx, user.ID); err != nil {
+	if _, _, err := a.newestAlerts(r.Context(), user.ID); err != nil {
 		slog.Warn("reading release alerts failed", "error", handlers.LogError(err))
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
+	defer cancel()
 	unseen, err := a.cfg.Store.UnseenUpdates(ctx, user.ID)
 	if err != nil {
 		slog.Warn("counting release alerts failed", "error", handlers.LogError(err))
@@ -268,15 +305,15 @@ func (a *app) handleAlertsPage(w http.ResponseWriter, r *http.Request) {
 		handlers.ToSignIn(w, r, "/")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
-	defer cancel()
 	v := views.AlertsView{Through: a.now()}
 	var err error
 	if after := r.URL.Query().Get("after"); after == "" {
-		v.Alerts, v.Next, err = a.newestAlerts(ctx, user.ID)
+		v.Alerts, v.Next, err = a.newestAlerts(r.Context(), user.ID)
 	} else {
-		v.Alerts, v.Next, err = a.cfg.Store.Updates(ctx, user.ID, after)
+		v.Alerts, v.Next, err = a.updates(r.Context(), user.ID, after)
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
+	defer cancel()
 	if errors.Is(err, store.ErrCursor) {
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 		return
