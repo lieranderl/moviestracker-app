@@ -425,6 +425,17 @@ func TestEscapeClosesAPlayerMenuBeforeThePlayer(t *testing.T) {
 	}
 }
 
+// Releasing the seek handle where it was pressed changes nothing, so no
+// change event tells: the clock must go on all the same.
+func TestTheClockGoesOnAfterTheSeekHandleIsOnlyPressed(t *testing.T) {
+	out := html.UnescapeString(torrPage(t, true))
+	for _, want := range []string{`data-on:pointerup__window="$_seeking = false"`, `data-on:pointercancel__window="$_seeking = false"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the seek bar lacks %s", want)
+		}
+	}
+}
+
 // Beside its buttons a phone's player has no room for the time: it stands at
 // the seek bar there, and never wraps.
 func TestThePlayersTimeStaysOnOneLineOnAPhone(t *testing.T) {

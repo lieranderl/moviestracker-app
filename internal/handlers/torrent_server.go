@@ -60,6 +60,7 @@ func (s *Server) handleTorrentServerPage(w http.ResponseWriter, r *http.Request)
 					links := s.streamLinks()
 					play.Clean = links.Direct(t.Hash, f)
 					play.Title = cmp.Or(play.Title, t.DisplayName())
+					play.File = f.Path
 					gone = false
 				}
 			}

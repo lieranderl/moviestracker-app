@@ -12,6 +12,7 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/store"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 // clockTime is d as a player shows it: 42:10, or 1:02:05 past an hour.
@@ -30,13 +31,14 @@ func clockTime(d time.Duration) string {
 // In the web app the browser also tells the user's torrent server, for its
 // other players (the local app's server does).
 func progressSave(browser bool) string {
-	report := "@post('/api/progress', {payload: {hash: $activeHash, index: +$activeFileIndex, position: $_time, duration: $_dur}})"
+	report := "$_localPlayingFile === $activeHash.toLowerCase() + ':' + $activeFileIndex && @post('/api/progress', {payload: {hash: $activeHash, index: +$activeFileIndex, position: $_time, duration: $_dur}})"
 	if browser {
-		report = "(tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time), @post('/api/progress', {payload: {hash: $activeHash, index: +$activeFileIndex, position: $_time, duration: $_dur, engine: $_progressEngine, torrent: $_progressTorrent}}))"
+		report = "$_tsPlayingFile === $activeHash + ':' + $activeFileIndex && (tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time), @post('/api/progress', {payload: {hash: $activeHash, index: +$activeFileIndex, position: $_time, duration: $_dur, engine: $_progressEngine, torrent: $_progressTorrent}}))"
 	}
 	// Nothing is saved in a file's first minute, nor while its resume offer
 	// is unanswered: playing its start must not overwrite where the user
-	// stopped.
+	// stopped. Nor is it while the player still holds the file before
+	// (the next one's tracks are being read): its place is not the new one's.
 	return "$playerOpen && $_dur > 0 && $_time >= 60 && !($_resume && $_time < $_resumeAt) && " + report
 }
 
@@ -196,7 +198,8 @@ type PlayRequest struct {
 	Clean string
 	// File is the file's path when it was last watched: the web app finds
 	// the file by it, as another torrent server may have numbered the
-	// torrent's files differently.
+	// torrent's files differently. In the local app it is the path the engine
+	// lists now, when it lists one.
 	File string
 }
 
@@ -223,7 +226,9 @@ func autoplayScript(p PlayRequest, browser bool) string {
 		return "if ($_autoplay && $tsSelected && $tsStatus.ok) { $_autoplay = false; " + start + " }"
 	}
 	clean, _ := json.Marshal(p.Clean)
-	return start + fmt.Sprintf("$streamCleanUrl = %s; ", clean) + torrStartPlay
+	// A file whose name is unknown may be an MKV: the engine then tells.
+	mkv := p.File == "" || torrents.IsMatroska(p.File)
+	return start + fmt.Sprintf("$streamCleanUrl = %s; $_mkv = %t; ", clean, mkv) + torrStartPlay
 }
 
 // resumeRecovery is where to find a file again: its title's sources when

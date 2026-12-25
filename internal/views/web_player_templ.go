@@ -255,7 +255,7 @@ func WebPlayerControls(hash string, index, nonce int, files []torrents.File) tem
 		ctx = templ.ClearChildren(ctx)
 		queue := make([]QueuedFile, len(files))
 		for i, f := range files {
-			queue[i] = QueuedFile{Index: f.Number, Title: fileLabel(f)}
+			queue[i] = QueuedFile{Index: f.Number, Title: fileLabel(f), MKV: torrents.IsMatroska(f.Path)}
 		}
 		data, _ := json.Marshal(queue)
 		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<div id=\"ts-player-controls\" class=\"contents\" data-hash=\"")

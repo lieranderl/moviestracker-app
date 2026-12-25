@@ -104,7 +104,7 @@ templ WebPlayerControls(hash string, index, nonce int, files []torrents.File) {
 	{{
 		queue := make([]QueuedFile, len(files))
 		for i, f := range files {
-			queue[i] = QueuedFile{Index: f.Number, Title: fileLabel(f)}
+			queue[i] = QueuedFile{Index: f.Number, Title: fileLabel(f), MKV: torrents.IsMatroska(f.Path)}
 		}
 		data, _ := json.Marshal(queue)
 	}}

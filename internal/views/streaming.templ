@@ -96,7 +96,7 @@ const torrHasNext = `(` + torrQueueAt + ` >= 0 && ` + torrQueueAt + ` < $_queue.
 func torrPlayQueued(at string) string {
 	return `{
 	const f = $_queue[` + at + `]
-	$streamCleanUrl = f.clean; $streamTitle = f.title; $activeFileIndex = f.index
+	$streamCleanUrl = f.clean; $streamTitle = f.title; $activeFileIndex = f.index; $_mkv = f.mkv
 	` + torrStartPlay + `
 }`
 }
@@ -178,6 +178,10 @@ const torrPlayback = `if ($playNonce && $playerOpen && $audioTrack >= 0) {
 			$_localPlayingFile = file
 		})
 	}
+} else if ($playNonce && $playerOpen) {
+	// The file's tracks are being read: the one before does not play on
+	// under its title.
+	@peek(() => $_video?.pause())
 }`
 
 // hlsProblemText says, in the viewer's language, why the torrent server
@@ -323,13 +327,14 @@ type QueuedFile struct {
 	Index int    `json:"index"`
 	Title string `json:"title"`
 	Clean string `json:"clean"`
+	MKV   bool   `json:"mkv"` // can be converted to HLS
 }
 
 // PlayQueue is the player's playlist of a torrent: files, in order, never nil.
 func PlayQueue(links StreamLinks, hash string, files []torrents.File) []QueuedFile {
 	q := make([]QueuedFile, len(files))
 	for i, f := range files {
-		q[i] = QueuedFile{Index: f.Number, Title: fileLabel(f), Clean: links.Direct(hash, f)}
+		q[i] = QueuedFile{Index: f.Number, Title: fileLabel(f), Clean: links.Direct(hash, f), MKV: torrents.IsMatroska(f.Path)}
 	}
 	return q
 }
@@ -959,6 +964,8 @@ templ torrPlayerModalFor(browser bool) {
 						data-attr:max="$_dur || 0"
 						data-bind:_time
 						data-on:pointerdown="$_seeking = true"
+						data-on:pointerup__window="$_seeking = false"
+						data-on:pointercancel__window="$_seeking = false"
 						data-on:change="window.playerSeek($_video, +el.value); $_seeking = false"
 					/>
 					<!-- On a phone the buttons below leave no room for it -->
