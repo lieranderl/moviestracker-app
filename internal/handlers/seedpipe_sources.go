@@ -93,16 +93,16 @@ func (s *Server) handleSaveSeedpipe(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	info, err := probe.Info(ctx)
 	switch {
+	case seedpipe.LocalControlOnly(err) || (seedpipe.IsProblem(err) && !errors.Is(err, torrents.ErrUnauthorized)):
+		// Management from another device needs --lan-control: without it,
+		// seedpipe refuses everything but streams, whatever the token.
+		status(failed("seedpipe at %s does not let this machine manage it. Start it with --lan-control and a --token, or run it on this machine.", address))
+		return
 	case errors.Is(err, torrents.ErrUnauthorized) && token == "":
 		status(failed("seedpipe at %s asks for a token: enter the one it was started with (--token or SEEDPIPE_TOKEN).", address))
 		return
 	case errors.Is(err, torrents.ErrUnauthorized):
 		status(failed("seedpipe at %s refused the token.", address))
-		return
-	case errors.Is(err, torrents.ErrNotFound) || (err != nil && seedpipe.IsProblem(err)):
-		// Management from another device needs --lan-control: without it,
-		// seedpipe refuses everything but streams.
-		status(failed("seedpipe at %s does not let this machine manage it. Start it with --lan-control and a --token, or run it on this machine.", address))
 		return
 	case err != nil:
 		status(failed("No seedpipe answered at %s. Check that it is running and the address is right.", address))
