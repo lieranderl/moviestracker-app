@@ -199,12 +199,17 @@ const playerLoads = new WeakMap();
 const hashOK = (hash) => /^[a-f0-9]{40}$/i.test(hash);
 const fileOK = (url, hash, index) => webAddress(url) && hashOK(hash) && Number.isSafeInteger(index) && index > 0;
 
+// tracksWithin is how long the header of a file may take to arrive, in ms (as
+// in handleTorrentServerTracks): a conversion cannot start before it either.
+const tracksWithin = 20000;
+
 // readTracks reads the tracks seedpipe can convert, asking again while it
 // still reads the file's header (it holds each answer for up to 3 s while it
 // waits for it). null when it cannot tell: the conversion then plays the
 // file's default audio.
 const readTracks = async (url, hash, index, signal) => {
-  for (let attempt = 0; attempt < 6 && !signal.aborted; attempt++) {
+  const until = Date.now() + tracksWithin;
+  while (Date.now() < until && !signal.aborted) {
     let tracks;
     try {
       tracks = await seedpipe.tracks(url, hash, index, signal);

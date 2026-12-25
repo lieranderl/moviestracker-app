@@ -30,7 +30,6 @@ const (
 // hlsFake is a seedpipe 0.7.0 with desktop HLS: its control routes take the
 // token, its signed /hls paths none.
 type hlsFake struct {
-	loaded bool   // the torrent of file 3 is loaded, not only stored
 	off    bool   // desktop HLS is off
 	busy   bool   // both sessions are in use
 	status string // GET /api/v1/hls/{sessionID}
@@ -38,6 +37,13 @@ type hlsFake struct {
 	mu       sync.Mutex
 	requests []*http.Request
 	bodies   []string
+	loaded   bool // the torrent of file 3 is loaded, not only stored
+}
+
+func (f *hlsFake) isLoaded() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.loaded
 }
 
 func (f *hlsFake) last() (*http.Request, string) {
@@ -86,12 +92,14 @@ func (f *hlsFake) start(t *testing.T) *seedpipe.Engine {
 			_, _ = w.Write([]byte(`{"state":"unavailable"}`))
 		// A torrent seedpipe has only stored, as after a restart: nothing
 		// reads its files until something loads it.
-		case p == "/api/v1/torrents/"+bunnyHash+"/files/2/tracks" && !f.loaded:
+		case p == "/api/v1/torrents/"+bunnyHash+"/files/2/tracks" && !f.isLoaded():
 			_, _ = w.Write([]byte(`{"state":"pending"}`))
 		case p == "/api/v1/torrents/"+bunnyHash+"/files/2/tracks":
 			_, _ = w.Write([]byte(mkvTracks))
 		case p == "/api/v1/torrents/"+bunnyHash+"/files/2/prebuffer" && r.Method == http.MethodPost:
+			f.mu.Lock()
 			f.loaded = true
+			f.mu.Unlock()
 			_, _ = w.Write([]byte(`{"session_id":1,"ready":false}`))
 		case p == "/api/v1/torrents/"+bunnyHash+"/files/1/hls" && r.Method == http.MethodPost:
 			if f.busy {

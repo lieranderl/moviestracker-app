@@ -461,7 +461,9 @@ func (s *Server) handleTorrentServerTracks(w http.ResponseWriter, r *http.Reques
 		idx = 1
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	// The file's header may take a while to arrive; a conversion cannot start
+	// before it either.
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 
 	engine, ok := s.hlsSessions()
