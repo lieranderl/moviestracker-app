@@ -320,6 +320,7 @@ test("a paused session is kept alive and reopened on play once it has expired",a
 
 test("outside session mode the player uses the video's own clock",()=>{
  video.currentTime=12;
+ video.readyState=1;
  video.duration=100;
  expect(playerWindow.playerTime(video)).toBe(12);
  expect(playerWindow.playerDuration(video)).toBe(100);
@@ -685,4 +686,59 @@ test("the player tells while a conversion is being prepared",async()=>{
  expect(opening().at(-1)).toBe(true);
  playerWindow.stopHlsVideo();
  expect(opening().at(-1)).toBe(false);
+});
+
+test("picking the file that is playing plays on",async()=>{
+ const api=fakeSeedpipe();
+ await playerWindow.playHlsSession("ih/0/a2",api,600);
+ becomePlayable(0);
+ video.pause(); // while its tracks are read again
+ await playerWindow.playHlsSession("ih/0/a2",api,true);
+ expect(video.paused).toBe(false);
+ expect(api.starts).toEqual([600000]);
+ playerWindow.playHlsVideo("https://nas.example/stream/a.mp4",false);
+ video.pause();
+ playerWindow.playHlsVideo("https://nas.example/stream/a.mp4",true);
+ expect(video.paused).toBe(false);
+});
+
+// A browser keeps a place set on an empty video for whatever loads next, the
+// next episode too: the player must hold it itself.
+test("Resume pressed before anything has loaded is for that file alone",async()=>{
+ const api=fakeSeedpipe();
+ video.currentTime=0;
+ video.readyState=0;
+ playerWindow.playerSeek(video,600);
+ expect(video.currentTime).toBe(0);
+ expect(playerWindow.playerTime(video)).toBe(600);
+ // The tracks answer turned the file to Direct.
+ playerWindow.playHlsVideo("https://nas.example/stream/a.mp4",false);
+ video.readyState=1;
+ video.dispatchEvent(new Event("loadedmetadata"));
+ expect(video.currentTime).toBe(600);
+ // Resume while one episode loads, then Next.
+ video.currentTime=0;
+ video.readyState=0;
+ playerWindow.playHlsVideo("https://nas.example/stream/b.mp4",false);
+ playerWindow.playerSeek(video,900);
+ playerWindow.playHlsVideo("https://nas.example/stream/c.mp4",false);
+ video.readyState=1;
+ video.dispatchEvent(new Event("loadedmetadata"));
+ expect(video.currentTime).toBe(0);
+ video.readyState=0;
+ playerWindow.playHlsVideo("https://nas.example/stream/d.mp4",false);
+ playerWindow.playerSeek(video,900);
+ await playerWindow.playHlsSession("ih/4/a2",api,false);
+ expect(api.starts).toEqual([0]);
+});
+
+test("a skip to the very end of what a long pause left converts from there",async()=>{
+ FakeHls.supported=true;
+ const api=fakeSeedpipe();
+ await playerWindow.playHlsSession("ih/0/a2",api,600);
+ becomePlayable(0);
+ video.pause();
+ windowed(8,[[0,36],[52,82]],52,82);
+ await playerWindow.playerSeek(video,635.8);
+ expect(api.starts).toEqual([600000,635800]);
 });

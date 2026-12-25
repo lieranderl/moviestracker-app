@@ -126,19 +126,25 @@ const subtitlePreference = (tracks) => {
 // Starts playback. Reloading the same <video> (e.g. after an audio-track
 // switch, which is a new GStreamer stream) resumes at the current position.
 // Repeat calls for the stream already loaded are ignored: a second reload
-// would read currentTime after the first one reset it to 0. The cloud player
-// explicitly forces retries after releasing its local playback lease.
+// would read currentTime after the first one reset it to 0. They only play on.
+// The cloud player explicitly forces retries after releasing its local
+// playback lease.
 window.playHlsVideo = (url, resume = true, force = false) => {
   const video = videoEl();
-  if (!url || !video || (!force && url === currentUrl)) return;
-  const resumeAt = resume ? moviePlace(video) : 0;
+  if (!url || !video) return;
+  if (!force && url === currentUrl) {
+    video.play().catch(() => {});
+    return;
+  }
+  const resumeAt = resume ? moviePlace(video) : wantedNext();
   destroyHls();
   currentUrl = url;
   wanted = resumeAt;
   video.addEventListener(
     "loadedmetadata",
     () => {
-      if (wanted > 0 && !currentHls) video.currentTime = wanted;
+      // hls.js goes to its start position itself.
+      if (wanted > 0 && (!currentHls || wanted !== resumeAt)) video.currentTime = wanted;
       wanted = 0;
     },
     { once: true, signal: loading.signal },
@@ -368,15 +374,23 @@ const moviePlace = (video) => {
   return wanted || (video.currentSrc || currentHls ? video.currentTime : 0);
 };
 
+// wantedNext is the movie time asked for before what loads next was known. One
+// asked for while another file was loading is that file's.
+const wantedNext = () => (session || currentUrl ? 0 : wanted);
+
 // listedFrom is the media time the stream's playlist begins at now.
 const listedFrom = (s, video) => {
   if (s.hls) return s.hls.latestLevelDetails?.fragmentStart ?? s.origin;
   return video.seekable?.length ? video.seekable.start(0) : s.origin;
 };
 
-// isOffered is whether the session can still play from media time at.
+// followsOn is whether the film after what the browser holds from media time at
+// is still listed.
+const followsOn = (s, video, at) => heldUntil(video.buffered, at) + 0.5 >= listedFrom(s, video);
+
+// isOffered is whether the session can still play on from media time at.
 const isOffered = (s, video, at) =>
-  heldUntil(video.buffered, at) > at ||
+  (heldUntil(video.buffered, at) > at && followsOn(s, video, at)) ||
   seekDecision(at, listedFrom(s, video), convertedEnd(video.seekable, video.buffered)) === "inside";
 
 // goOnWithoutGap reopens the session where the viewer is once the film right
@@ -384,7 +398,7 @@ const isOffered = (s, video, at) =>
 // short ones): the browser's player would jump over it.
 const goOnWithoutGap = (s, video) => {
   if (session !== s || !s.ready || s.expired || !s.id || video.paused || video.seeking) return;
-  if (heldUntil(video.buffered, video.currentTime) + 0.5 < listedFrom(s, video)) openSession(s, sessionTime(s, video), true);
+  if (!followsOn(s, video, video.currentTime)) openSession(s, sessionTime(s, video), true);
 };
 
 const postRate = (s, video) => {
@@ -610,7 +624,7 @@ async function openSession(s, at, autoplay) {
 }
 
 // Starts converted playback through a seedpipe session. key names the stream
-// (file and audio track): a repeat call for it is ignored unless forced or
+// (file and audio track): a repeat call for it only plays on, unless forced or
 // its open failed (a retry).
 // resume: true keeps the current movie position (e.g. an audio switch), a
 // number starts there (seconds), anything else starts at 0, or where Resume
@@ -620,8 +634,13 @@ async function openSession(s, at, autoplay) {
 // attached (or the open failed or was superseded).
 window.playHlsSession = (key, api, resume = true, force = false, subtitleTracks = []) => {
   const video = videoEl();
-  if (!key || !api || !video || (!force && session?.key === key && !session.failed)) return Promise.resolve();
-  let at = wanted;
+  if (!key || !api || !video) return Promise.resolve();
+  if (!force && session?.key === key && !session.failed) {
+    session.keepPlaying = true;
+    if (session.ready) video.play().catch(() => {});
+    return Promise.resolve();
+  }
+  let at = wantedNext();
   if (typeof resume === "number" && Number.isFinite(resume)) at = resume;
   else if (resume === true) at = moviePlace(video);
   wanted = 0;
@@ -674,8 +693,12 @@ window.playHlsSession = (key, api, resume = true, force = false, subtitleTracks 
 };
 
 // playerTime is the movie position in seconds: in session mode the media
-// time mapped onto the movie (the target while a session opens).
-window.playerTime = (video) => (session ? sessionTime(session, video) : video.currentTime);
+// time mapped onto the movie (the target while a session opens), before
+// anything has loaded the place asked for.
+window.playerTime = (video) => {
+  if (session) return sessionTime(session, video);
+  return video.readyState ? video.currentTime : wanted || video.currentTime;
+};
 
 // playerDuration is the movie length in seconds (0 when unknown).
 window.playerDuration = (video) => {
@@ -690,8 +713,9 @@ window.playerSeek = (video, seconds) => {
   const s = session;
   if (!s) {
     const end = Number.isFinite(video.duration) ? video.duration : Infinity;
-    if (!video.readyState) wanted = clamp(seconds, 0, end);
-    video.currentTime = clamp(seconds, 0, end);
+    // An empty video would keep the place for whatever it loads next.
+    if (video.readyState) video.currentTime = clamp(seconds, 0, end);
+    else wanted = clamp(seconds, 0, end);
     return Promise.resolve();
   }
   const target = clamp(seconds, 0, s.durationS > 0 ? s.durationS : Infinity);

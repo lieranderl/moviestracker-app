@@ -82,9 +82,29 @@ func TestPlayerOffersAudioPickerSeededFromRememberedLanguage(t *testing.T) {
 	if !strings.Contains(out, `audioLang: localStorage.getItem('torrAudioLang') || ''`) {
 		t.Errorf("audio language preference should be seeded from localStorage")
 	}
-	if !strings.Contains(out, `if ($playKind === 'hls') {
-		@get('/api/torrents/tracks?hash=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex`) {
-		t.Errorf("playing a file through GStreamer should fetch its audio tracks")
+	if !strings.Contains(out, `@get('/api/torrents/tracks?hash=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex`) {
+		t.Errorf("playing a file as HLS should fetch its audio tracks")
+	}
+}
+
+// The tracks of a slow file can take 20 seconds: by then another file may be
+// playing, and the answer names none.
+func TestTheTracksRequestEndsWithItsFile(t *testing.T) {
+	out := html.UnescapeString(torrPage(t, true))
+	i := strings.Index(out, `data-effect="$playNonce; $playerOpen`)
+	if i < 0 {
+		t.Fatal("no effect asks for the tracks each time a file is played, and ends when the player closes")
+	}
+	effect := out[i : i+strings.Index(out[i:], "</div>")]
+	stop := strings.Index(effect, "$_tracks && $_tracks.abort()")
+	leave := strings.Index(effect, "if (!$playerOpen")
+	ask := strings.Index(effect, "requestCancellation: $_tracks = new AbortController()")
+	if stop < 0 || leave < stop || ask < leave {
+		t.Errorf("the request before does not end first: %s", effect)
+	}
+	// A refusal (the sign-in expired) is told, not waited for.
+	if want := `data-on:datastar-fetch="evt.detail.el === el && ['error', 'retries-failed'].includes(evt.detail.type) && ($_hlsProblem = 'failed')"`; !strings.Contains(effect, want) {
+		t.Errorf("a refused tracks request leaves the player waiting: %s", effect)
 	}
 }
 
@@ -185,6 +205,8 @@ func TestATorrentCardKeepsTheReleaseNameBelowItsTitle(t *testing.T) {
 	for _, want := range []string{
 		`title="Sintel (2010)"`, `data-name="sintel (2010) sintel.2010.1080p.bluray"`, `>Sintel.2010.1080p.BluRay</p>`,
 		`data-name="cosmos.laundromat"`,
+		// Removing one of two releases of a film says which.
+		`data-title="Sintel (2010) · Sintel.2010.1080p.BluRay"`, `data-title="Cosmos.Laundromat"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the list lacks %s", want)

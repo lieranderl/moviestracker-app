@@ -27,7 +27,7 @@ func torrPageSignals(connected, gst, gstKnown, canRemove bool, linkOrigin string
 	playerOpen: false, streamUrl: '', streamCleanUrl: '', streamTitle: '', activeHash: '', activeFileIndex: 1,
 	streamBase: '', playKind: 'direct', playNonce: 0, audioTrack: -1, mediaInfoOpen: false, subTrack: -1,
 	_resume: '', _resumeAt: 0, _seekHint: '', _seekSum: 0, _seekAt: 0, _zone: '',
-	_paused: true, _time: 0, _dur: 0, _vol: 1, _muted: false, _fs: false, _idle: false, _waiting: false, _opening: false, _seeking: false, _unplayable: '',
+	_paused: true, _time: 0, _dur: 0, _vol: 1, _muted: false, _fs: false, _idle: false, _waiting: false, _opening: false, _tracks: '', _seeking: false, _unplayable: '',
 	_queue: [], _queueHash: '', _listMenu: false, _localPlayingFile: '',
 	_audioMenu: false, _subMenu: false, audioLang: localStorage.getItem('torrAudioLang') || '',
 	addModalOpen: false,
@@ -70,19 +70,29 @@ switch (d.action) {
 }
 
 // torrStartPlay (re)starts the player on $activeHash's file as $playKind:
-// Direct streams the original file; HLS is converted as it plays and first
-// asks which audio tracks the file has.
+// Direct streams the original file; HLS is converted as it plays, once
+// torrTracks knows which audio tracks the file has.
 const torrStartPlay = `{
 	$audioTrack = -1; $subTrack = -1; $_audioMenu = false; $_subMenu = false; $_subs = []; $_hlsProblem = ''
 	$streamBase = $playKind === 'hls' ? '' : ` + torrDirectBase + `
 	$playNonce++
 	$playerOpen = true
-	if ($playKind === 'hls') {
-		@get('/api/torrents/tracks?hash=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex, {filterSignals: {include: /^audioLang$/}})
-	} else {
-		$audioTrack = 0
-	}
+	if ($playKind !== 'hls') { $audioTrack = 0 }
 }`
+
+// torrTracks asks for the file's tracks each time one is played as HLS
+// ($playNonce). The answer names no file and can take 20 seconds: the request
+// ends when another file is played or the player closes.
+const torrTracks = `$playNonce; $playerOpen
+@peek(() => {
+	$_tracks && $_tracks.abort()
+	if (!$playerOpen || !$playNonce || $playKind !== 'hls' || $audioTrack >= 0) return
+	@get('/api/torrents/tracks?hash=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex, {filterSignals: {include: /^audioLang$/}, requestCancellation: $_tracks = new AbortController()})
+})`
+
+// torrTracksRefused tells when the tracks cannot be had at all, as after the
+// sign-in expired: nothing else would end the wait.
+const torrTracksRefused = `evt.detail.el === el && ['error', 'retries-failed'].includes(evt.detail.type) && ($_hlsProblem = 'failed')`
 
 // torrQueueAt is where the playing file is in the torrent's playlist
 // ($_queue, sent by /api/torrents/queue), or -1.
@@ -599,7 +609,7 @@ templ torrentCard(links StreamLinks, t torrents.Torrent) {
 						type="button"
 						data-action="remove"
 						data-hash={ t.Hash }
-						data-title={ name }
+						data-title={ strings.TrimSuffix(name+" · "+release, " · ") }
 						data-show="$canRemove"
 						class="btn btn-ghost btn-sm btn-circle text-error"
 						title={ trf(ctx, "Remove from %s", engineName) }
@@ -831,6 +841,7 @@ templ torrPlayerModalFor(browser bool) {
 		} else {
 			<div class="hidden" data-effect={ torrPlayerStatsStream }></div>
 			<div class="hidden" data-effect={ torrPlayback }></div>
+			<div class="hidden" data-effect={ torrTracks } data-on:datastar-fetch={ torrTracksRefused }></div>
 			<div class="hidden" data-effect={ torrQueueFetch }></div>
 			<div class="hidden" data-effect={ progressResumeFetch }></div>
 		}
