@@ -143,6 +143,42 @@ func TestRemovingThePickedServerPicksAnotherAndForgetsItsToken(t *testing.T) {
 	}
 }
 
+// Tokens and the pick are kept by address: they go only with the last server
+// there that can be streamed from.
+func TestRemovingADuplicateServerKeepsTheTokenAndThePickOfTheOther(t *testing.T) {
+	const address = "http://localhost:7373"
+	for name, tc := range map[string]struct {
+		removed, left string // engines
+		kept          bool
+	}{
+		"added twice":                         {store.EngineSeedpipe, store.EngineSeedpipe, true},
+		"an old TorrServer entry goes":        {"", store.EngineSeedpipe, true},
+		"only the old TorrServer entry stays": {store.EngineSeedpipe, "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, session, users := torrentServers(t)
+			ctx := context.Background()
+			var ids []string
+			for _, engine := range []string{store.EngineSeedpipe, tc.left, tc.removed} {
+				url := address
+				if len(ids) == 0 {
+					url = "https://nas.example:7374" // listed first, so a new pick would be this one
+				}
+				s, err := users.SaveTorrentServer(ctx, "1098765", store.TorrentServer{Name: "Home", URL: url, Engine: engine})
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids = append(ids, s.ID)
+			}
+			res := sendSignals(t, h, http.MethodDelete, "/api/torrservers/"+ids[2], `{"tsSelected":"`+address+`"}`, session).Body.String()
+			forgets, repicks := strings.Contains(res, "tsForget"), strings.Contains(res, `"tsSelected":`)
+			if forgets == tc.kept || repicks == tc.kept {
+				t.Errorf("the token is forgotten: %v, the pick moves: %v, want both %v:\n%s", forgets, repicks, !tc.kept, res)
+			}
+		})
+	}
+}
+
 func TestRemovingAServerThatIsNotPickedKeepsThePick(t *testing.T) {
 	h, session, users := torrentServers(t)
 	ctx := context.Background()

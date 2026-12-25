@@ -229,6 +229,10 @@ func (a *app) handleRemoveTorrentServer(w http.ResponseWriter, r *http.Request) 
 			left = append(left, s)
 		}
 	}
+	// Another server at the address still uses its token, and the pick.
+	if slices.ContainsFunc(left, func(s store.TorrentServer) bool { return s.Supported() && s.URL == signals["tsForget"] }) {
+		clear(signals)
+	}
 	if _, repick := signals["tsSelected"]; repick {
 		if i := slices.IndexFunc(left, store.TorrentServer.Supported); i >= 0 {
 			signals["tsSelected"] = left[i].URL
