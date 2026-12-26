@@ -32,6 +32,9 @@ jobs:
       - name: Install it as Moviestracker does
         env:
           SPUPDATE_LIVE_DIR: ${{ runner.temp }}/newest
+          # GitHub limits requests without a sign-in by address, and runners
+          # share theirs: the check failed with 403 before it began.
+          SPUPDATE_LIVE_TOKEN: ${{ github.token }}
         run: go test -count=1 -v -run TestTheNewestRealSeedpipeInstalls ./internal/spupdate/
       - name: The engine speaks its API
         run: |

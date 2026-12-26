@@ -66,6 +66,9 @@ func (u *Updater) Refresh(ctx context.Context) error {
 		return fmt.Errorf("new request: %w", err)
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
+	if u.token != "" {
+		req.Header.Set("Authorization", "Bearer "+u.token)
+	}
 	u.mu.Lock()
 	if u.etag != "" {
 		req.Header.Set("If-None-Match", u.etag)

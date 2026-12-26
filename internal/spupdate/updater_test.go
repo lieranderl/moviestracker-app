@@ -79,6 +79,7 @@ type github struct {
 	*httptest.Server
 	mu       sync.Mutex
 	files    map[string][]byte // path -> content
+	signedIn map[string]string // path -> the Authorization it was last asked with
 	releases []map[string]any
 	asked    atomic.Int32
 	fail     atomic.Int32 // how many downloads of an archive fail first
@@ -86,8 +87,11 @@ type github struct {
 
 func newGitHub(t *testing.T) *github {
 	t.Helper()
-	g := &github{files: map[string][]byte{}}
+	g := &github{files: map[string][]byte{}, signedIn: map[string]string{}}
 	g.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		g.signedIn[r.URL.Path] = r.Header.Get("Authorization")
+		g.mu.Unlock()
 		if r.URL.Path == "/repos/lieranderl/seedpipe/releases" {
 			g.asked.Add(1)
 			g.mu.Lock()
@@ -204,6 +208,7 @@ type fixture struct {
 	enabled  bool
 	library  func(context.Context) (int, error)
 	answers  string // the version seedpipe says it is, "" for the bundled one
+	options  []spupdate.Option
 }
 
 // setup is an updater for a running seedpipe of the bundled version, or for
@@ -248,7 +253,7 @@ func setup(t *testing.T, g *github, bare bool, change ...func(*fixture)) *fixtur
 	f.Updater = spupdate.New(spupdate.Config{
 		DataDir: f.dir, Launcher: f.launcher, Library: f.library,
 		Managed: func() bool { return f.managed }, Enabled: func() bool { return f.enabled },
-	}, spupdate.WithGitHub(g.URL, g.URL), spupdate.WithTrial(400*time.Millisecond), spupdate.WithRetry(time.Millisecond, 5*time.Second))
+	}, append([]spupdate.Option{spupdate.WithGitHub(g.URL, g.URL), spupdate.WithTrial(400 * time.Millisecond), spupdate.WithRetry(time.Millisecond, 5*time.Second)}, f.options...)...)
 	t.Cleanup(func() {
 		f.Cancel()
 		_ = f.launcher.Stop()
@@ -367,6 +372,43 @@ func TestGitHubIsAskedOnceADayAndOnlyWhenAllowed(t *testing.T) {
 	f.RefreshIfDue(t.Context())
 	if n := g.asked.Load(); n != 1 {
 		t.Errorf("asked %d times in a day, want once", n)
+	}
+}
+
+// The weekly check signs in, so that it does not share GitHub's limit with
+// every other CI runner; the app never does.
+func TestOnlyTheListOfReleasesIsAskedWithASignIn(t *testing.T) {
+	for name, tt := range map[string]struct {
+		options []spupdate.Option
+		want    string
+	}{
+		"the app":          {nil, ""},
+		"the weekly check": {[]spupdate.Option{spupdate.WithToken("t0ken")}, "Bearer t0ken"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGitHub(t)
+			v := next(t, 1, 0)
+			g.release(t, v)
+			f := setup(t, g, false, func(f *fixture) { f.options = tt.options })
+			f.RefreshIfDue(t.Context())
+			if st := f.ends(t); st.Phase != spupdate.Done {
+				t.Fatalf("status = %+v, want %s installed", st, v)
+			}
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			if len(g.signedIn) < 3 {
+				t.Fatalf("GitHub was asked for %v, want the releases, the checksums and an archive", g.signedIn)
+			}
+			for path, got := range g.signedIn {
+				want := ""
+				if path == "/repos/lieranderl/seedpipe/releases" {
+					want = tt.want
+				}
+				if got != want {
+					t.Errorf("%s was asked with %q, want %q", path, got, want)
+				}
+			}
+		})
 	}
 }
 
