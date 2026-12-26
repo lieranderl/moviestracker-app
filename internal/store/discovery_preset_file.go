@@ -101,11 +101,7 @@ func (f *DiscoveryPresetFile) CreateDiscoveryPreset(_ context.Context, uid, name
 	if len(f.users[uid]) >= MaxDiscoveryPresets {
 		return DiscoveryPreset{}, ErrPresetLimit
 	}
-	before := f.users[uid]
-	kept := maps.Clone(before)
-	if kept == nil {
-		kept = map[string]fileDiscoveryPreset{}
-	}
+	kept := editable(f.users[uid])
 	kept[p.ID] = fileDiscoveryPreset{DiscoveryPreset: p}
 	if err := f.save(uid, kept); err != nil {
 		return DiscoveryPreset{}, err
@@ -113,13 +109,9 @@ func (f *DiscoveryPresetFile) CreateDiscoveryPreset(_ context.Context, uid, name
 	return p, nil
 }
 
-// save replaces one user's presets only after the atomic write succeeds.
-// The caller holds f.mu.
+// save makes kept the user's presets. The caller holds f.mu.
 func (f *DiscoveryPresetFile) save(uid string, kept map[string]fileDiscoveryPreset) error {
-	before := f.users[uid]
-	f.users[uid] = kept
-	if err := writeJSONFile(f.path, f.users); err != nil {
-		f.users[uid] = before
+	if err := saveUser(f.path, &f.users, uid, kept); err != nil {
 		return fmt.Errorf("save discovery presets: %w", err)
 	}
 	return nil
@@ -141,7 +133,7 @@ func (f *DiscoveryPresetFile) RenameDiscoveryPreset(_ context.Context, uid, id, 
 		return ErrPresetNotFound
 	}
 	p.Name = name
-	kept := maps.Clone(f.users[uid])
+	kept := editable(f.users[uid])
 	kept[id] = p
 	return f.save(uid, kept)
 }
@@ -156,7 +148,7 @@ func (f *DiscoveryPresetFile) DeleteDiscoveryPreset(_ context.Context, uid, id s
 	if _, ok := f.users[uid][id]; !ok {
 		return nil
 	}
-	kept := maps.Clone(f.users[uid])
+	kept := editable(f.users[uid])
 	delete(kept, id)
 	return f.save(uid, kept)
 }
@@ -169,8 +161,8 @@ func (f *DiscoveryPresetFile) DeleteAccountPresets(_ context.Context, uid string
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.users[uid]) == 0 {
-		return nil
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("delete discovery presets: %w", err)
 	}
-	return f.save(uid, nil)
+	return nil
 }

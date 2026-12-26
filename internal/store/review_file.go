@@ -27,8 +27,7 @@ func OpenReviewFile(path string, opts ...Option) (*ReviewFile, error) {
 	return f, nil
 }
 
-// SaveReview implements ReviewStore. A save that fails leaves the review
-// as it was, so trying again saves it anew.
+// SaveReview implements ReviewStore.
 func (f *ReviewFile) SaveReview(_ context.Context, uid string, r Review) error {
 	r, id, empty, err := checkReview(r)
 	if err != nil {
@@ -36,24 +35,14 @@ func (f *ReviewFile) SaveReview(_ context.Context, uid string, r Review) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	reviews := f.users[uid]
-	if reviews == nil {
-		reviews = map[string]Review{}
-		f.users[uid] = reviews
-	}
-	before, had := reviews[id]
+	reviews := editable(f.users[uid])
 	if empty {
 		delete(reviews, id)
 	} else {
 		r.UpdatedAt = f.opts.now().UTC()
 		reviews[id] = r
 	}
-	if err := writeJSONFile(f.path, f.users); err != nil {
-		if had {
-			reviews[id] = before
-		} else {
-			delete(reviews, id)
-		}
+	if err := saveUser(f.path, &f.users, uid, reviews); err != nil {
 		return fmt.Errorf("save reviews: %w", err)
 	}
 	return nil

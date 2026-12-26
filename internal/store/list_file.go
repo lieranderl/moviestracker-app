@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"maps"
 	"sync"
 )
 
@@ -25,27 +24,15 @@ func OpenListFile(path string, opts ...Option) (*ListFile, error) {
 	return f, nil
 }
 
-// shelf is uid's lists, made empty on first use. f.mu must be held.
-func (f *ListFile) shelf(uid string) shelf {
-	s := f.users[uid]
-	if s == nil {
-		s = shelf{}
-		f.users[uid] = s
-	}
-	return s
-}
-
 // change applies change to uid's lists and saves them when it says it
-// changed them. A save that fails puts them back as they were, so trying
-// again changes and saves them anew. f.mu must be held.
+// changed them. f.mu must be held.
 func (f *ListFile) change(uid string, change func(shelf) (bool, error)) error {
-	before := maps.Clone(f.users[uid]) // changes replace a list's titles, never edit them
-	changed, err := change(f.shelf(uid))
+	lists := editable(f.users[uid]) // changes replace a list's titles, never edit them
+	changed, err := change(lists)
 	if err != nil || !changed {
 		return err
 	}
-	if err := writeJSONFile(f.path, f.users); err != nil {
-		f.users[uid] = before
+	if err := saveUser(f.path, &f.users, uid, lists); err != nil {
 		return fmt.Errorf("save lists: %w", err)
 	}
 	return nil

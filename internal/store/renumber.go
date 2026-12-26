@@ -62,12 +62,9 @@ func (f *ProgressFile) RenumberProgress(_ context.Context, uid, hash string, loc
 	if !changed {
 		return nil
 	}
-	users := maps.Clone(f.users)
-	users[uid] = files
-	if err := writeJSONFile(f.path, users); err != nil {
+	if err := saveUser(f.path, &f.users, uid, files); err != nil {
 		return fmt.Errorf("renumber progress: %w", err)
 	}
-	f.users = users
 	return nil
 }
 

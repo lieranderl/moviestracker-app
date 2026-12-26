@@ -79,6 +79,28 @@ func writeJSONFile(path string, v any) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+// saveUser makes part what users, kept in the file at path, holds for uid, in
+// both. When the write fails users stays as it was, so the library shows only
+// what its file has and trying again saves it anew. A changed map is passed as
+// an editable copy, never as the one users holds. The caller holds the lock of
+// users.
+func saveUser[T any](path string, users *map[string]T, uid string, part T) error {
+	next := editable(*users)
+	next[uid] = part
+	if err := writeJSONFile(path, next); err != nil {
+		return err
+	}
+	*users = next
+	return nil
+}
+
+// editable is a copy of m to put entries in and take them out, never nil.
+func editable[M ~map[K]V, K comparable, V any](m M) M {
+	next := make(M, len(m)+1)
+	maps.Copy(next, m)
+	return next
+}
+
 // forgetUser takes what users, kept in the file at path, holds for uid out of
 // both. When the write fails users stays as it was, so trying again forgets
 // it anew. The caller holds the lock of users.

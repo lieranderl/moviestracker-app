@@ -66,17 +66,14 @@ func (f *FollowFile) Follow(_ context.Context, uid string, s FollowedSeries, on 
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.users[uid] == nil {
-		f.users[uid] = map[string]FollowedSeries{}
-	}
-	key := strconv.Itoa(s.TMDBID)
+	followed, key := editable(f.users[uid]), strconv.Itoa(s.TMDBID)
 	if on {
 		s.At = f.opts.now().UTC()
-		f.users[uid][key] = s
+		followed[key] = s
 	} else {
-		delete(f.users[uid], key)
+		delete(followed, key)
 	}
-	if err := writeJSONFile(f.path, f.users); err != nil {
+	if err := saveUser(f.path, &f.users, uid, followed); err != nil {
 		return fmt.Errorf("save followed series: %w", err)
 	}
 	return nil
