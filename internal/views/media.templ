@@ -763,10 +763,13 @@ var sortOptions = []struct{ Key, Label string }{
 // TorrentResults lists releases sorted by sort; search re-runs the query
 // (see SourcesSearch) when a different sort is picked. filtered says the
 // quality or HDR filters narrowed the search: when it finds nothing, they
-// can be cleared at once, rather than JacRed blamed.
+// can be cleared at once, rather than JacRed blamed. The comparison's picks
+// start in an element of their own: #torrent-results is in the page already,
+// so Datastar would start its signals after the rows that count them.
 templ TorrentResults(results []jacred.Result, sort, search string, filtered bool) {
 	{{ gen := compareGen(results) }}
-	<div id="torrent-results" class="space-y-4" data-signals={ compareSignals(gen, len(results)) }>
+	<div id="torrent-results" class="space-y-4">
+		<div class="hidden" data-signals={ compareSignals(gen, len(results)) }></div>
 		if len(results) == 0 && filtered {
 			<div role="status" class="alert alert-soft">
 				@Icon("funnel-x", "size-5")

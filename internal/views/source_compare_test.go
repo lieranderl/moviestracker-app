@@ -60,3 +60,20 @@ func TestANewSearchStartsItsOwnComparison(t *testing.T) {
 		t.Errorf("two different searches share their picks: %v, %v", first, second)
 	}
 }
+
+// The results replace what #torrent-results held. A repeated search is
+// answered from the cache at once, before Datastar has seen the page change,
+// and it then runs what is new inside before what changed on
+// #torrent-results itself: the picks the rows count start in an element of
+// their own, ahead of every row.
+func TestTheResultsStartTheirPicksBeforeAnythingCountsThem(t *testing.T) {
+	out := html.UnescapeString(render(t, views.TorrentResults(releases(), "seeders", "", false)))
+	root := regexp.MustCompile(`<div id="torrent-results"[^>]*>`).FindString(out)
+	if root == "" || strings.Contains(root, "data-signals") {
+		t.Errorf("the results start their picks on an element already in the page: %s", root)
+	}
+	start, use := strings.Index(out, `data-signals="{"_cmp":`), strings.Index(out, "$_cmp.")
+	if start < 0 || use < 0 || start > use {
+		t.Errorf("the picks start at %d and are first counted at %d, want them started first", start, use)
+	}
+}
