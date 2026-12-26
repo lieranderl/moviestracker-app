@@ -133,6 +133,75 @@ func TestAUserIsToldWhenTheirNoteIsTooLong(t *testing.T) {
 	wantUnsaved(t, "a note of 2001 characters", sendSignals(t, h, http.MethodPost, "/api/titles/review?type=movie&id=438631", note, session), "A note has at most 2000 characters.")
 }
 
+// The stars show a pick the moment it is made, and an earlier "Saved" stays
+// beside them: after a save that failed they go back to what is kept, so that
+// the same star can be picked again and a later note does not carry a rating
+// that was never saved. The note being typed is not kept anywhere else, so
+// it stays as it is.
+func TestAFailedReviewShowsTheRatingThatIsKept(t *testing.T) {
+	const path = "/api/titles/review?type=movie&id=438631"
+	for _, tc := range []struct {
+		what, signals, why string
+		cfg                func(*testing.T, web.Config) web.Config
+		failing            bool
+	}{
+		{"picking 6 while TMDB is down", `{"reviewRating":6,"reviewNote":"typed"}`, tmdbSilent, tmdbDown, false},
+		{"picking 6 while the store takes no change", `{"reviewRating":6,"reviewNote":"typed"}`, notSaved, withTMDB, true},
+		{"clearing the rating while the store takes no change", `{"reviewRating":0,"reviewNote":"typed"}`, notSaved, withTMDB, true},
+		{"a note that is too long", `{"reviewRating":8,"reviewNote":"` + strings.Repeat("a", 2001) + `"}`, "A note has at most 2000 characters.", withTMDB, false},
+	} {
+		users := store.NewMemory()
+		if err := users.SaveReview(context.Background(), "1098765", store.Review{Kind: "movie", TMDBID: 438631, Title: "Dune", Rating: 8, Note: "kept"}); err != nil {
+			t.Fatal(err)
+		}
+		cfg := tc.cfg(t, newGoogle(t).config())
+		cfg.Store = users
+		if tc.failing {
+			cfg.Store = readOnlyStore{users}
+		}
+		h := web.New(cfg)
+		res := sendSignals(t, h, http.MethodPost, path, tc.signals, signIn(t, h))
+		wantUnsaved(t, tc.what, res, tc.why)
+		body := html.UnescapeString(res.Body.String())
+		// Only new stars show the kept one: a morph leaves the pick, as it
+		// does a box in Add to list.
+		if !strings.Contains(body, "data: mode replace\ndata: elements <div id=\"title-review\"") || !strings.Contains(body, `aria-label="8 of 10" checked`) || !strings.Contains(body, "8/10") {
+			t.Errorf("%s does not show the 8 that is kept:\n%s", tc.what, body)
+		}
+		if strings.Contains(body, "Saved") {
+			t.Errorf("%s still says Saved:\n%s", tc.what, body)
+		}
+		if !strings.Contains(body, `{"reviewRating":8}`) {
+			t.Errorf("%s leaves a rating that was not saved for the next save to send:\n%s", tc.what, body)
+		}
+	}
+}
+
+// When what is kept cannot be read back either, the page does not know
+// which star to show: it offers to send the same change again, which loads
+// nothing over the note being typed.
+func TestAFailedReviewOffersARetryWhenItCannotBeReadBack(t *testing.T) {
+	cfg := withTMDB(t, newGoogle(t).config())
+	cfg.Store = unansweringReviews{readOnlyStore{store.NewMemory()}}
+	h := web.New(cfg)
+	res := sendSignals(t, h, http.MethodPost, "/api/titles/review?type=movie&id=438631", `{"reviewRating":6,"reviewNote":"typed"}`, signIn(t, h))
+	wantUnsaved(t, "picking 6 while the store does not answer", res, notSaved)
+	body := html.UnescapeString(res.Body.String())
+	if !strings.Contains(body, `<div id="title-review" role="alert"`) || !strings.Contains(body, "Retry") || !strings.Contains(body, "@post('/api/titles/review?type=movie&id=438631'") {
+		t.Errorf("a change that failed is not offered again:\n%s", body)
+	}
+	if strings.Contains(body, "Saved") || strings.Contains(body, "reviewRating\":") || strings.Contains(body, "reviewNote\":") {
+		t.Errorf("the page says Saved, or loses the rating or note to send again:\n%s", body)
+	}
+}
+
+// unansweringReviews takes no change and cannot read reviews either.
+type unansweringReviews struct{ readOnlyStore }
+
+func (unansweringReviews) Review(context.Context, string, string, int) (store.Review, error) {
+	return store.Review{}, errReadOnly
+}
+
 // A box in Add to list is ticked by the click alone, which changes nothing
 // a morph compares: only a new menu shows it as the list is kept.
 func TestAddToListShowsTheListsAsKeptAfterAFailedChange(t *testing.T) {
