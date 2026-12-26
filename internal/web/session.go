@@ -74,24 +74,27 @@ type checkedSessionKey struct{}
 type checkedSession struct {
 	session session
 	valid   bool
+	// unread: the cookie is good, but the store did not say whether the
+	// account was deleted since. Nobody is signed in then.
+	unread bool
 }
 
-func (a *app) authenticateSession(r *http.Request) (session, bool) {
+func (a *app) authenticateSession(r *http.Request) checkedSession {
 	s, ok := a.signedSession(r)
 	if !ok {
-		return session{}, false
+		return checkedSession{}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
 	defer cancel()
 	deleted, err := a.cfg.Store.AccountDeletedAt(ctx, s.ID)
 	if err != nil {
 		slog.Warn("checking account revocation failed", "error", handlers.LogError(err))
-		return session{}, false
+		return checkedSession{unread: true}
 	}
 	if !deleted.IsZero() && !s.issuedAt().After(deleted) {
-		return session{}, false
+		return checkedSession{}
 	}
-	return s, true
+	return checkedSession{session: s, valid: true}
 }
 
 // sessionContext checks revocation once per request, never across requests or
@@ -102,21 +105,26 @@ func (a *app) sessionContext(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		s, ok := a.authenticateSession(r)
-		ctx := context.WithValue(r.Context(), checkedSessionKey{}, checkedSession{s, ok})
-		if ok {
-			ctx = store.WithAccountSession(ctx, s.ID, s.issuedAt())
+		checked := a.authenticateSession(r)
+		ctx := context.WithValue(r.Context(), checkedSessionKey{}, checked)
+		if checked.valid {
+			ctx = store.WithAccountSession(ctx, checked.session.ID, checked.session.issuedAt())
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
-func (a *app) currentUser(r *http.Request) (User, bool) {
+// checked is r's session as sessionContext checked it.
+func (a *app) checked(r *http.Request) checkedSession {
 	if checked, ok := r.Context().Value(checkedSessionKey{}).(checkedSession); ok {
-		return checked.session.User, checked.valid
+		return checked
 	}
-	s, ok := a.authenticateSession(r)
-	return s.User, ok
+	return a.authenticateSession(r)
+}
+
+func (a *app) currentUser(r *http.Request) (User, bool) {
+	checked := a.checked(r)
+	return checked.session.User, checked.valid
 }
 
 // handleSignInCallback is where Google sends the visitor back: the code is

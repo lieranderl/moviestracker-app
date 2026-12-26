@@ -176,12 +176,20 @@ func New(cfg Config) http.Handler {
 
 // handleHome is the catalog's home page for a signed-in visitor, and the
 // sign-in page for the others, leading back to the page that sent them
-// (?next=).
+// (?next=). While the store cannot tell which of the two someone is, it says
+// so: signing in again would not help.
 func (a *app) handleHome(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	if _, ok := a.currentUser(r); ok {
 		a.catalog.Home(w, r)
+		return
+	}
+	if a.checked(r).unread {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		if err := views.WebAccountUnread().Render(r.Context(), w); err != nil {
+			slog.Warn("render failed", "page", "home", "error", err)
+		}
 		return
 	}
 	if err := views.WebSignIn(a.signInPosters(r.Context()), r.URL.Query().Get("next")).Render(r.Context(), w); err != nil {

@@ -94,6 +94,16 @@ templ WebSignIn(posters []tmdb.MediaItem, next string) {
 	}
 }
 
+// WebAccountUnread is what a signed-in visitor gets in place of the sign-in
+// page while the store does not answer.
+templ WebAccountUnread() {
+	@authPageAt(tr(ctx, "Home"), "/") {
+		<div class="card-body">
+			@loadFailed(tr(ctx, "Your data could not be read right now. Please try again in a moment."))
+		</div>
+	}
+}
+
 // SignInPosters picks the poster wall from this week's trending movies and
 // series, alternating them and skipping titles without a poster.
 func SignInPosters(c tmdb.Catalog) []tmdb.MediaItem {

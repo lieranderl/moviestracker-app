@@ -436,6 +436,55 @@ func TestASignInTheStoreCannotCheckAsksToTryAgain(t *testing.T) {
 	}
 }
 
+// Signing in again would not help while the store does not answer, and
+// would look like having been signed out.
+func TestASignedInUserIsNotSentToSignInWhileTheStoreIsDown(t *testing.T) {
+	cfg := newGoogle(t).config()
+	users := store.NewMemory()
+	cfg.Store = users
+	session := signIn(t, web.New(cfg))
+	cfg.Store = failingAccounts{Memory: users, deletedAt: errors.New("firestore unavailable")}
+	down := web.New(cfg)
+
+	list := getWith(t, down, "/lists/want", session)
+	if list.Code != http.StatusSeeOther {
+		t.Fatalf("/lists/want = %d, want a redirect", list.Code)
+	}
+	for _, path := range []string{"/", list.Header().Get("Location")} {
+		page := getWith(t, down, path, session)
+		body := html.UnescapeString(page.Body.String())
+		if page.Code != http.StatusServiceUnavailable || !strings.Contains(body, "Your data could not be read right now. Please try again in a moment.") || !strings.Contains(body, "Try again") {
+			t.Errorf("%s = %d, want 503 and a way to try again:\n%s", path, page.Code, body)
+		}
+		if strings.Contains(body, "/auth/google") || strings.Contains(body, "Ann") {
+			t.Errorf("%s asks a signed-in user to sign in, or shows who they are unchecked", path)
+		}
+		if page.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s may be kept by a cache: %q", path, page.Header().Get("Cache-Control"))
+		}
+	}
+
+	// Everyone else still gets the sign-in page.
+	signedOut := func(who string, h http.Handler, session *httptest.ResponseRecorder) {
+		t.Helper()
+		if page := getWith(t, h, "/", session); page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "/auth/google") {
+			t.Errorf("%s gets %d, want the sign-in page", who, page.Code)
+		}
+	}
+	signedOut("a signed-out visitor", down, httptest.NewRecorder())
+	forged := cfg
+	forged.SessionKey = []byte("another-key-another-key-another-k")
+	signedOut("a visitor with a cookie this app did not sign", web.New(forged), session)
+	late := cfg
+	late.Now = func() time.Time { return now.Add(31 * 24 * time.Hour) }
+	signedOut("a visitor whose session expired", web.New(late), session)
+	if err := users.DeleteAccount(context.Background(), "1098765"); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Store = users
+	signedOut("a visitor whose account was deleted", web.New(cfg), session)
+}
+
 func TestASignedInUsersLanguageFollowsThemToOtherBrowsers(t *testing.T) {
 	g := newGoogle(t)
 	cfg := g.config()
