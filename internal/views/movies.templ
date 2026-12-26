@@ -28,8 +28,9 @@ if ($heroPaused || $heroHovered) {
 }
 `
 
-// heroGoto is appended to any slide change; it resets the timer and trailer.
-const heroGoto = `; $heroElapsed = 0; $heroPlayTrailer = false; $heroStopped = false`
+// heroGoto is appended to any slide change; it resets the timer and trailer,
+// and ends the hold of a preview.
+const heroGoto = `; $heroElapsed = 0; $heroPlayTrailer = false; $heroStopped = false; $heroPaused = false`
 
 // heroPreview plays the current slide's trailer, or stops the one playing,
 // however it started; a stopped one stays so until the viewer plays it,

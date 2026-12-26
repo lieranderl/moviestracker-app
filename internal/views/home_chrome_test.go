@@ -209,6 +209,18 @@ func TestAStoppedTrailerStaysStoppedUnderTheRestingPointer(t *testing.T) {
 	}
 }
 
+// Playing a preview holds its slide. The next one starts anew: it may have no
+// trailer, and so no button to end the hold with.
+func TestAnotherSlideEndsTheHoldOfAPreview(t *testing.T) {
+	_, out := billboard(t)
+	for _, label := range []string{"Previous slide", "Next slide", "Slide 1 of 2: Dune", "Slide 2 of 2: Arrival"} {
+		button := regexp.MustCompile(`<button[^>]*aria-label="` + label + `"[^>]*>`).FindString(out)
+		if !strings.Contains(button, "$heroPaused = false") {
+			t.Errorf("%q leaves the billboard held on the slide it opens: %s", label, button)
+		}
+	}
+}
+
 // A slide without a trailer has nothing to play, so nothing to stop either.
 func TestOnlyASlideWithATrailerOffersItsPreview(t *testing.T) {
 	_, out := billboard(t)
