@@ -149,6 +149,20 @@ func TestBothRemovalsAskWithTheSameDialog(t *testing.T) {
 	}
 }
 
+// A torrent the user's seedpipe did not remove stays in the list, and the
+// page's toast says why, as the self-hosted app's Streaming page does.
+func TestATorrentThatCouldNotBeRemovedIsToldInTheToast(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
+	dialog := regexp.MustCompile(`(?s)<dialog id="torr-confirm-modal".*?</dialog>`).FindString(out)
+	want := "tsRemoveTorrent($_list, $tsSelected, $confirmHash).then(removed => { if (!removed) { $toastError = true; $toast = 'seedpipe could not remove this torrent. Check that it is running.' } }); $confirmOpen = false"
+	if !strings.Contains(dialog, want) {
+		t.Errorf("the dialog does not tell about a torrent that stays; want %s in:\n%s", want, dialog)
+	}
+	if !strings.Contains(out, `data-text="$toast"`) {
+		t.Error("the page has no toast to say so")
+	}
+}
+
 // The page and the navbar link to it are called Streaming.
 func TestTheWebStreamingPageNamesNoEngine(t *testing.T) {
 	ctx := views.WithSite(context.Background(), views.Site{Cloud: true})

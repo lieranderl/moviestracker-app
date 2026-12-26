@@ -1,6 +1,7 @@
 package views
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -38,9 +39,12 @@ func webPlaylistPick() string {
 	return `const b = evt.target.closest('[data-at]'); if (b && $_queueHash === $activeHash) { const f = $_queue[+b.dataset.at]; if (f) { $_listMenu = false; $activeFileIndex = f.index; $streamTitle = f.title; ` + webStartPlay() + ` } }`
 }
 
-func confirmRemove(browser bool) string {
+// confirmRemove removes the torrent the dialog asked about. In the web app the
+// browser asks the seedpipe itself, so the page says when that failed.
+func confirmRemove(ctx context.Context, browser bool) string {
 	if browser {
-		return `tsRemoveTorrent($_list, $tsSelected, $confirmHash); $confirmOpen = false`
+		failed := jsString(trf(ctx, "%s could not remove this torrent. Check that it is running.", engineName))
+		return `tsRemoveTorrent($_list, $tsSelected, $confirmHash).then(removed => { if (!removed) { $toastError = true; $toast = ` + failed + ` } }); $confirmOpen = false`
 	}
 	return `@post('/api/torrents/action?op=rem&hash=' + encodeURIComponent($confirmHash), {filterSignals: {include: /^$/}}); $confirmOpen = false`
 }

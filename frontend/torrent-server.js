@@ -97,12 +97,14 @@ window.tsList = async (el, url, force = false) => {
   tell(el, "ts-torrents", { engine, torrents: list.value });
 };
 
-// tsRemoveTorrent removes a torrent, then lists the server's torrents again,
+// tsRemoveTorrent removes a torrent and returns whether it is gone: one the
+// server did not have counts too. It then lists the server's torrents again,
 // unless another was picked meanwhile (the page keeps the pick in
 // localStorage): that one's list is already being read.
 window.tsRemoveTorrent = async (el, url, hash) => {
-  if (!url) return;
-  await seedpipe.remove(url, hash);
+  if (!url) return false;
+  const res = await seedpipe.remove(url, hash);
+  if (res.problem && res.status !== 404) return false;
   let picked = url;
   try {
     picked = localStorage.getItem(selectedKey) ?? url;
@@ -110,6 +112,7 @@ window.tsRemoveTorrent = async (el, url, hash) => {
     // Storage blocked: assume the pick did not change.
   }
   if (picked === url) await window.tsList(el, url, true);
+  return true;
 };
 
 const webAddress = (value) => {

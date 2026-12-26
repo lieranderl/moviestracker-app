@@ -1286,7 +1286,7 @@ templ torrConfirmModal() {
 }
 
 templ torrConfirmModalFor(browser bool) {
-	@removeConfirmModal("torr-confirm-modal", "confirmOpen", tr(ctx, "Remove torrent?"), "confirmName", tr(ctx, "will be removed from your torrent server. This cannot be undone."), confirmRemove(browser))
+	@removeConfirmModal("torr-confirm-modal", "confirmOpen", tr(ctx, "Remove torrent?"), "confirmName", tr(ctx, "will be removed from your torrent server. This cannot be undone."), confirmRemove(ctx, browser))
 }
 
 // removeConfirmModal asks before removing something: title, then the name in
