@@ -91,6 +91,7 @@ var ru = map[string]string{ // #nosec G101 -- interface texts about tokens and p
 	"Enter the seedpipe address as http://host:port, e.g. http://127.0.0.1:7373.":                                               "Введите адрес seedpipe в виде http://хост:порт, например http://127.0.0.1:7373.",
 	"seedpipe at %s asks for a token: enter the one it was started with (--token or SEEDPIPE_TOKEN).":                           "seedpipe по адресу %s требует токен: введите тот, с которым он запущен (--token или SEEDPIPE_TOKEN).",
 	"seedpipe at %s refused the token.":                                                                                         "seedpipe по адресу %s отклонил токен.",
+	"To use seedpipe under this address, start it with --token and enter that token here.":                                      "Чтобы использовать seedpipe по этому адресу, запустите его с --token и введите этот токен здесь.",
 	"seedpipe at %s does not let this machine manage it. Start it with --lan-control and a --token, or run it on this machine.": "seedpipe по адресу %s не даёт этому компьютеру управлять собой. Запустите его с --lan-control и --token или запустите на этом компьютере.",
 	"No seedpipe answered at %s. Check that it is running and the address is right.":                                            "По адресу %s seedpipe не ответил. Проверьте, что он запущен и адрес верный.",
 	"Connected to seedpipe %s.": "Подключено к seedpipe %s.",
