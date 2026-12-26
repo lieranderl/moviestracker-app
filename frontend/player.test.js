@@ -612,11 +612,11 @@ const twoSlots=()=>{
  const start=api.start;
  let taken=1;
  api.start=(ms)=>{
-  if(taken>=2){api.refused=(api.refused??0)+1;return Promise.reject(Object.assign(new Error("busy"),{problem:"busy"}))}
+  if(taken>=2){api.refused=(api.refused??0)+1;return Promise.reject(Object.assign(new Error("busy"),{problem:"busy"}));}
   taken++;
   return wait(3).then(()=>start(ms));
  };
- api.close=(id)=>{api.closed.push(id);return wait(10).then(()=>{taken--})};
+ api.close=(id)=>{api.closed.push(id);return wait(10).then(()=>{taken--;});};
  return api;
 };
 
@@ -637,7 +637,7 @@ test("holding the skip key starts one conversion where it ends",async()=>{
  await playerWindow.playHlsSession("ih/0/a2",api,600);
  becomePlayable(0);
  const skips=[];
- for(let i=1;i<=8;i++){skips.push(playerWindow.playerSeek(video,600+100*i));await wait(1)}
+ for(let i=1;i<=8;i++){skips.push(playerWindow.playerSeek(video,600+100*i));await wait(1);}
  await Promise.all(skips);
  expect(api.starts.at(-1)).toBe(1400000);
  expect(api.starts.length).toBeLessThan(5);
