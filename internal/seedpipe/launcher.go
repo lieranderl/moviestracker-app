@@ -235,7 +235,7 @@ func (l *Launcher) start(ctx context.Context, checked string) error {
 
 	fail := func(err error) error {
 		l.mu.Lock()
-		l.status.State, l.status.LastError = Stopped, err.Error()
+		l.status.State, l.status.PID, l.status.LastError = Stopped, 0, err.Error()
 		l.mu.Unlock()
 		return err
 	}

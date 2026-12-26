@@ -318,6 +318,30 @@ func TestAStopDuringTheHealthWindowOfASwitchEndsItAtOnce(t *testing.T) {
 	}
 }
 
+// Stop may come just as seedpipe answers: the process is gone then, and the
+// status must not go on naming it.
+func TestAStopAsSeedpipeAnswersLeavesNoProcessInTheStatus(t *testing.T) {
+	root, dir := t.TempDir(), t.TempDir()
+	var l *seedpipe.Launcher
+	stopped := make(chan error, 1)
+	l = seedpipe.NewLauncher(seedpipe.LaunchConfig{
+		Binary: versioned(t, root, "1.0.0").Binary, Dir: dir, Port: freePort(t), Env: []string{fakeEnv + "=1"}, ReadyTimeout: 10 * time.Second,
+		OnReady: func(string, string) {
+			go func() { stopped <- l.Stop() }()
+			time.Sleep(200 * time.Millisecond) // Stop is under way before Start goes on
+		},
+	})
+	if err := l.Start(t.Context()); err == nil {
+		t.Error("Start succeeded although seedpipe was stopped")
+	}
+	if err := receive(t, stopped); err != nil {
+		t.Errorf("stop: %v", err)
+	}
+	if st := l.Status(); st.State != seedpipe.Stopped || st.PID != 0 {
+		t.Errorf("status after stop = %+v, want stopped without a process", st)
+	}
+}
+
 func TestASwitchStartsTheNewSeedpipeWithTheWorkerItChecked(t *testing.T) {
 	root, dir := t.TempDir(), t.TempDir()
 	old, next := versioned(t, root, "1.0.0"), versioned(t, root, "1.1.0")
