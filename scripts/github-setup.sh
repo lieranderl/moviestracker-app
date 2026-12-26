@@ -21,6 +21,8 @@
 #   MT_SHARED_TMDB_KEY secret from .tmdb-shared-key when present
 #   JACRED_APIKEY secret (jacred.su project key) from .jacred-shared-key when present
 set -euo pipefail
+# Under pipefail, "cmd | grep -q x" can fail after a match: grep -q stops
+# reading, cmd dies of SIGPIPE. Checks use "cmd | grep x >/dev/null".
 
 repo="${1:-lieranderl/moviestracker-app}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -148,7 +150,7 @@ gh api -X PUT "repos/$repo/environments/release" --input - --silent <<<'{
   "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}
 }'
 if ! gh api "repos/$repo/environments/release/deployment-branch-policies" \
-  --jq '.branch_policies[] | select(.type == "tag" and .name == "v*") | .id' | grep -q .; then
+  --jq '.branch_policies[] | select(.type == "tag" and .name == "v*") | .id' | grep . >/dev/null; then
   gh api -X POST "repos/$repo/environments/release/deployment-branch-policies" --silent \
     -f name='v*' -f type=tag
 fi
@@ -161,7 +163,7 @@ else
   say "  gh secret set MT_SHARED_TMDB_KEY --env release --repo $repo"
 fi
 # A repository-wide copy would reach every branch's workflows.
-if gh secret list --repo "$repo" --json name --jq '.[].name' | grep -qx MT_SHARED_TMDB_KEY; then
+if gh secret list --repo "$repo" --json name --jq '.[].name' | grep -x MT_SHARED_TMDB_KEY >/dev/null; then
   say "  removing the repository-wide MT_SHARED_TMDB_KEY"
   gh secret delete MT_SHARED_TMDB_KEY --repo "$repo"
 fi
@@ -173,7 +175,7 @@ else
   say "No .jacred-shared-key: set JACRED_APIKEY (Moviestracker's jacred.su project key) yourself for releases to carry it:"
   say "  gh secret set JACRED_APIKEY --env release --repo $repo"
 fi
-if gh secret list --repo "$repo" --json name --jq '.[].name' | grep -qx JACRED_APIKEY; then
+if gh secret list --repo "$repo" --json name --jq '.[].name' | grep -x JACRED_APIKEY >/dev/null; then
   say "  removing the repository-wide JACRED_APIKEY"
   gh secret delete JACRED_APIKEY --repo "$repo"
 fi
@@ -183,7 +185,7 @@ gh api -X PUT "repos/$repo/environments/pins" --input - --silent <<<'{
   "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}
 }'
 if ! gh api "repos/$repo/environments/pins/deployment-branch-policies" \
-  --jq '.branch_policies[] | select(.type == "branch" and .name == "main") | .id' | grep -q .; then
+  --jq '.branch_policies[] | select(.type == "branch" and .name == "main") | .id' | grep . >/dev/null; then
   gh api -X POST "repos/$repo/environments/pins/deployment-branch-policies" --silent \
     -f name=main -f type=branch
 fi
@@ -204,7 +206,7 @@ gh api -X PUT "repos/$repo/environments/web" --input - --silent <<<'{
   "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}
 }'
 if ! gh api "repos/$repo/environments/web/deployment-branch-policies" \
-  --jq '.branch_policies[] | select(.type == "branch" and .name == "main") | .id' | grep -q .; then
+  --jq '.branch_policies[] | select(.type == "branch" and .name == "main") | .id' | grep . >/dev/null; then
   gh api -X POST "repos/$repo/environments/web/deployment-branch-policies" --silent \
     -f name=main -f type=branch
 fi
