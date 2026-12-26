@@ -71,6 +71,20 @@ func TestAConnectedStreamingPageOpensOnItsTorrents(t *testing.T) {
 	}
 }
 
+// Adding a server patches the bar, which matches its spans by their order. The
+// span with the picked address comes first: after the names it would become
+// the new server's name and write the address over it.
+func TestTheBarNamesAServerAsSoonAsItIsAdded(t *testing.T) {
+	for _, servers := range [][]store.TorrentServer{nil, twoServers[:1], twoServers} {
+		out := html.UnescapeString(render(t, views.WebTorrentServerBar(servers)))
+		_, spans, _ := strings.Cut(out, `<span class="font-semibold`)
+		first := regexp.MustCompile(`<span[^>]*>`).FindString(spans)
+		if !strings.Contains(first, `data-text="$tsSelected"`) {
+			t.Errorf("with %d servers the bar does not start with the address: %s", len(servers), first)
+		}
+	}
+}
+
 // With no server there is nothing to check: the page opens as before,
 // on the explanation and Add server.
 func TestAPageWithoutServersOpensOnAddingOne(t *testing.T) {

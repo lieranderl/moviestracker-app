@@ -145,10 +145,12 @@ templ WebTorrentServerBar(servers []store.TorrentServer) {
 	<div id="ts-bar" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-box bg-base-200/60 border border-base-content/10 px-4 py-2" data-show="$tsStatus.ok || $tsStatus.checking">
 		@Icon("server", "size-4 text-primary shrink-0")
 		<span class="font-semibold min-w-0 truncate">
+			// First, so that the patch after a server was added keeps it apart from
+			// the names.
+			<span class="font-mono text-sm" data-show={ fmt.Sprintf("![%s].includes($tsSelected)", strings.Join(urls, ", ")) } data-text="$tsSelected"></span>
 			for _, s := range servers {
 				<span data-show={ "$tsSelected === " + jsString(s.URL) }>{ s.Name }</span>
 			}
-			<span class="font-mono text-sm" data-show={ fmt.Sprintf("![%s].includes($tsSelected)", strings.Join(urls, ", ")) } data-text="$tsSelected"></span>
 		</span>
 		<span class="text-sm text-base-content/70 flex items-center gap-2" data-show="$tsStatus.checking">
 			<span class="loading loading-spinner loading-xs"></span>
