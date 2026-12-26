@@ -589,7 +589,7 @@ var searchQualities = []struct {
 // qualities (none is all) and HDR only. Changing one searches again once
 // sources were asked for.
 templ searchFilters(search string) {
-	<div class="flex flex-wrap items-center gap-2" data-on:change={ researchSources(search) }>
+	<div class="flex flex-wrap items-center gap-2" data-asks-on-click data-on:change={ researchSources(search) }>
 		<div role="group" aria-label={ tr(ctx, "Search for qualities") } class="join">
 			for _, q := range searchQualities {
 				<label class="btn btn-sm join-item has-checked:btn-primary has-focus-visible:outline-2 has-focus-visible:outline-primary">

@@ -59,11 +59,15 @@ func match(re *regexp.Regexp, s string) string {
 // The clicks these pages take for the buttons and links inside.
 func TestSendingAReleaseAndPickingASeasonAreClicksToo(t *testing.T) {
 	pages := allPages()
-	for page, inside := range map[string]string{"movie": `id="torrent-results"`, "tv": `data-season="1"`} {
-		before, _, ok := strings.Cut(render(t, pages[page]), inside)
-		taker := regexp.MustCompile(`<[^<]*data-on:click=`).FindAllString(before, -1)
+	for _, c := range []struct{ page, inside, event string }{
+		{"movie", `id="torrent-results"`, "click"},
+		{"tv", `data-season="1"`, "click"},
+		{"movie", `data-bind="qual"`, "change"},
+	} {
+		before, _, ok := strings.Cut(render(t, pages[c.page]), c.inside)
+		taker := regexp.MustCompile(`<[^<]*data-on:`+c.event+`=[^<]*`).FindAllString(before, -1)
 		if !ok || len(taker) == 0 || !strings.Contains(taker[len(taker)-1], "data-asks-on-click") {
-			t.Errorf("%s: a click on %s that is refused says nothing", page, inside)
+			t.Errorf("%s: a %s of %s that is refused says nothing", c.page, c.event, c.inside)
 		}
 	}
 }
