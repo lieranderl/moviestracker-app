@@ -352,6 +352,25 @@ func TestAnAccountIsNotAddedWhileTheLibraryUnderItsUsernameCannotBePutAside(t *t
 	}
 }
 
+// An add that fails after the library was put aside says where it is: the next
+// try finds nothing under the username any more, and could not tell.
+func TestAnAddThatFailsSaysWhereTheLibraryWasPut(t *testing.T) {
+	const add = `{"newUsername":"anna","newPassword":"new anna password","newRole":"viewer"}`
+	dir := t.TempDir()
+	saveLibrary(t, dir, "anna")
+	l := newLocalIn(t, dir, withPeople(t))
+	admin := l.admin(t)
+	putBack := unreadable(t, dir, "moviestracker.json")
+	body := l.action(t, "/api/settings/users", add, admin).Body.String()
+	if !strings.Contains(body, "left-by-anna-1.json") || !strings.Contains(body, "could not be added") || l.accounts.Lookup("anna") != nil {
+		t.Errorf("the refused add does not say where anna's library is:\n%s", body)
+	}
+	putBack()
+	if aside := putAside(t, dir); len(aside) != 1 || len(jsonFile(t, dir, aside[0])) != len(libraryFiles) {
+		t.Errorf("put aside %q, want all of anna's library in one file", aside)
+	}
+}
+
 // unreadable puts a directory where the library file name of dir is, so it
 // can be neither read nor replaced, and returns how to put the file back.
 func unreadable(t *testing.T, dir, name string) (putBack func()) {

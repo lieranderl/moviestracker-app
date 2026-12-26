@@ -698,7 +698,8 @@ var ru = map[string]string{ // #nosec G101 -- interface texts about tokens and p
 	"Show IMDb ratings": "Показывать рейтинги IMDb",
 
 	// Handler messages
-	"%s can sign in now as %s. What was saved under this username before is kept in %s in the data directory; the new account starts empty.": "%s теперь может войти как %s. То, что раньше было сохранено под этим именем пользователя, лежит в файле %s в папке данных; новая учётная запись пока пуста.",
+	"The account could not be added: check that the data directory is writable. What was saved under this username before is kept in %s there.": "Не удалось добавить учётную запись: проверьте, что в папку данных можно писать. То, что раньше было сохранено под этим именем пользователя, лежит там в файле %s.",
+	"%s can sign in now as %s. What was saved under this username before is kept in %s in the data directory; the new account starts empty.":    "%s теперь может войти как %s. То, что раньше было сохранено под этим именем пользователя, лежит в файле %s в папке данных; новая учётная запись пока пуста.",
 	"%s can sign in now as %s.":   "%s теперь может войти как %s.",
 	"%s is a viewer now.":         "%s теперь зритель.",
 	"%s is an administrator now.": "%s теперь администратор.",

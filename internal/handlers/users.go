@@ -82,10 +82,19 @@ func (s *Server) clearLeftovers(ctx context.Context, username string) (keptIn st
 		return "", err
 	}
 	if path != "" {
-		slog.Warn("a new account's username had a library already; it was put aside, and the account starts empty", "username", username, "kept_as", path)
+		slog.Warn("a new account's username had a library already; it was put aside, and the account starts empty", "username", logValue(username), "kept_as", logValue(path))
 		keptIn = filepath.Base(path)
 	}
 	return keptIn, s.forgetAccount(ctx, username)
+}
+
+// notAdded says why an account could not be added, and where the library that
+// was under its username is by now: keptIn, "" when there was none.
+func notAdded(ctx context.Context, err error, keptIn string) views.SourceStatus {
+	if keptIn == "" {
+		return accountProblem(ctx, err)
+	}
+	return failed("The account could not be added: check that the data directory is writable. What was saved under this username before is kept in %s there.", keptIn)
 }
 
 // handleCreateUser adds an account from the "Add an account" form.
@@ -117,13 +126,13 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	if s.accounts.Lookup(name) == nil {
 		var err error
 		if keptIn, err = s.clearLeftovers(r.Context(), name); err != nil {
-			slog.Error("clearing the library under a new account's username failed", "username", name, "error", err)
-			s.patchAddUser(w, r, me, accountProblem(r.Context(), err), nil)
+			slog.Error("clearing the library under a new account's username failed", "username", logValue(name), "error", logError(err))
+			s.patchAddUser(w, r, me, notAdded(r.Context(), err, keptIn), nil)
 			return
 		}
 	}
 	if err := s.accounts.Create(sig.Username, sig.Name, sig.Password, sig.Role); err != nil {
-		s.patchAddUser(w, r, me, accountProblem(r.Context(), err), map[string]any{"newPassword": ""})
+		s.patchAddUser(w, r, me, notAdded(r.Context(), err, keptIn), map[string]any{"newPassword": ""})
 		return
 	}
 	st := succeeded("%s can sign in now as %s.", accountName(s.accounts, name), name)
@@ -213,7 +222,7 @@ func (s *Server) handleUserAction(w http.ResponseWriter, r *http.Request) {
 		// The library goes first: while some of it cannot be deleted, the
 		// account stays in the list, to try again.
 		if err := s.forgetAccount(r.Context(), username); err != nil {
-			slog.Error("deleting an account's library failed", "username", username, "error", err)
+			slog.Error("deleting an account's library failed", "username", logValue(username), "error", logError(err))
 			s.patchUsers(w, r, me, accountProblem(r.Context(), err), nil)
 			return
 		}
@@ -225,7 +234,7 @@ func (s *Server) handleUserAction(w http.ResponseWriter, r *http.Request) {
 		// A request that was still running may have saved something since. The
 		// account is gone by now, so there is nothing to try again.
 		if err := s.forgetAccount(r.Context(), username); err != nil {
-			slog.Error("deleting what a deleted account saved last failed", "username", username, "error", err)
+			slog.Error("deleting what a deleted account saved last failed", "username", logValue(username), "error", logError(err))
 		}
 		s.patchUsers(w, r, me, succeeded("%s's account is deleted.", name), nil)
 	default:
