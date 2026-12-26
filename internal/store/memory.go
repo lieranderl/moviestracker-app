@@ -734,9 +734,20 @@ func (m *Memory) FollowedSeries(_ context.Context, uid string) ([]FollowedSeries
 func (m *Memory) AlertCheckpoints(_ context.Context, uid string) (AlertCheckpoints, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	c := m.user(uid).checkpoints
-	c.Feeds, c.Begun = maps.Clone(c.Feeds), maps.Clone(c.Begun)
-	return c, nil
+	return cloneCheckpoints(m.user(uid).checkpoints), nil
+}
+
+// cloneCheckpoints is c apart from its maps and lists.
+func cloneCheckpoints(c AlertCheckpoints) AlertCheckpoints {
+	c.Feeds, c.Known, c.Begun = maps.Clone(c.Feeds), maps.Clone(c.Known), maps.Clone(c.Begun)
+	for feed, ids := range c.Known {
+		c.Known[feed] = slices.Clone(ids)
+	}
+	for feed, look := range c.Begun {
+		look.Known = slices.Clone(look.Known)
+		c.Begun[feed] = look
+	}
+	return c
 }
 
 // SaveAlertCheckpoints implements Store.
@@ -746,8 +757,7 @@ func (m *Memory) SaveAlertCheckpoints(ctx context.Context, uid string, c AlertCh
 	if err := m.checkAccountSession(ctx, uid); err != nil {
 		return err
 	}
-	c.Feeds, c.Begun = maps.Clone(c.Feeds), maps.Clone(c.Begun)
-	m.user(uid).checkpoints = c
+	m.user(uid).checkpoints = cloneCheckpoints(c)
 	return nil
 }
 

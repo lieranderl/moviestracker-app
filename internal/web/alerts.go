@@ -39,10 +39,12 @@ var alertFeeds = []releases.Feed{releases.Latest, releases.HDR10, releases.Dolby
 
 // feedLook is what one look through a feed came to: the alerts found, and
 // the checkpoints to keep once those are kept: the newest release looked
-// through (none when zero) and, of a look cut short, where it goes on.
+// through (none when zero), the followed movies among those of its time
+// and, of a look cut short, where it goes on.
 type feedLook struct {
 	found []store.Update
 	read  time.Time
+	known []int
 	begun store.BegunLook
 	err   error
 }
@@ -67,7 +69,7 @@ func (a *app) foundAlerts(ctx context.Context, uid string) ([]store.Update, stor
 		return nil, store.AlertCheckpoints{}, err
 	}
 	if since.Library != stamp {
-		since.Feeds, since.Begun = nil, nil
+		since.Feeds, since.Known, since.Begun = nil, nil, nil
 	}
 	muted, err := a.cfg.Store.MutedAlerts(ctx, uid)
 	if err != nil {
@@ -77,11 +79,13 @@ func (a *app) foundAlerts(ctx context.Context, uid string) ([]store.Update, stor
 	if err != nil {
 		return nil, store.AlertCheckpoints{}, err
 	}
-	followed := library.Followed
-	if len(muted) > 0 { // muted movies bring no alerts; the summary's map stays as kept
-		followed = maps.Clone(followed)
+	alerting := library.Followed
+	if len(muted) > 0 { // muted movies are looked for but bring no alerts; the summary's map stays as kept
+		alerting = maps.Clone(alerting)
 		for _, m := range muted {
-			delete(followed, m.TMDBID)
+			if alerting[m.TMDBID] {
+				alerting[m.TMDBID] = false
+			}
 		}
 	}
 	looks := make([]feedLook, len(alertFeeds))
@@ -90,7 +94,8 @@ func (a *app) foundAlerts(ctx context.Context, uid string) ([]store.Update, stor
 	for i, feed := range alertFeeds {
 		name := string(feed)
 		looking.Go(func() {
-			looks[i] = a.lookThrough(ctx, feed, since.Feeds[name], since.Begun[name], followed, choices[name])
+			last := feedLook{read: since.Feeds[name], known: since.Known[name], begun: since.Begun[name]}
+			looks[i] = a.lookThrough(ctx, feed, last, alerting, choices[name])
 		})
 	}
 	looking.Go(func() {
@@ -102,7 +107,7 @@ func (a *app) foundAlerts(ctx context.Context, uid string) ([]store.Update, stor
 	})
 	looking.Wait()
 
-	checkpoints := store.AlertCheckpoints{Library: stamp, Feeds: map[string]time.Time{}, Begun: map[string]store.BegunLook{}}
+	checkpoints := store.AlertCheckpoints{Library: stamp, Feeds: map[string]time.Time{}, Known: map[string][]int{}, Begun: map[string]store.BegunLook{}}
 	var found []store.Update
 	var failed error
 	keep := func(name string, look feedLook) {
@@ -110,6 +115,9 @@ func (a *app) foundAlerts(ctx context.Context, uid string) ([]store.Update, stor
 		failed = errors.Join(failed, look.err)
 		if !look.read.IsZero() {
 			checkpoints.Feeds[name] = look.read
+		}
+		if len(look.known) > 0 {
+			checkpoints.Known[name] = look.known
 		}
 		if look.begun.Pages > 0 {
 			checkpoints.Begun[name] = look.begun
@@ -125,26 +133,32 @@ func (a *app) foundAlerts(ctx context.Context, uid string) ([]store.Update, stor
 	return found, checkpoints, failed
 }
 
-// lookThrough looks through feed for the followed movies found after read,
-// or goes on with the look begun before. One cut short leaves read where it
-// was, and says where to go on.
-func (a *app) lookThrough(ctx context.Context, feed releases.Feed, read time.Time, begun store.BegunLook, followed map[int]bool, choice store.AlertFeed) feedLook {
-	look := feedLook{read: read, begun: begun}
-	if len(followed) == 0 { // nothing to look for; the feed is read once there is
+// lookThrough looks through feed for the followed movies not looked through
+// by the last look, or goes on with it. One cut short leaves the checkpoint
+// where it was, and says where to go on. alerting says of each followed
+// movie whether it alerts; muted ones do not.
+func (a *app) lookThrough(ctx context.Context, feed releases.Feed, last feedLook, alerting map[int]bool, choice store.AlertFeed) feedLook {
+	look := last
+	if len(alerting) == 0 { // nothing to look for; the feed is read once there is
 		return look
 	}
 	// The newest page usually holds all that is new, and the home rows
-	// keep it. A deeper look reads the backend afresh from the first
-	// page: kept pages may be of different ages, and a fresh first page
-	// before an older second would skip the releases between them. Going on
-	// with a look later skips none: releases found since only push the
-	// others to later pages, and are newer than the look's checkpoint.
+	// keep it. A deeper look reads the feed from the first page again:
+	// pages kept each for itself may be of different ages, and a fresh first
+	// page before an older second would skip the releases between them. Going
+	// on with a look later skips none: releases found since only push the
+	// others to later pages, and are not among those the look knows.
 	var scan feedScan
-	if begun.Pages == 0 {
-		scan, look.err = a.scanFeed(ctx, a.feeds.Page, feed, read, followed, choice.On, begun, 1)
+	fresh := last.begun.Pages == 0
+	if fresh {
+		scan, look.err = a.scanFeed(ctx, a.feeds.Page, feed, last, alerting, choice.On, 1)
 	}
 	if look.err == nil && !scan.done {
-		scan, look.err = a.scanFeed(ctx, a.feeds.src.Page, feed, read, followed, choice.On, begun, alertPages)
+		page := a.feeds.src.Page // goes on: pages this server kept may be older than those another read
+		if fresh {
+			page = a.feeds.deep().Page
+		}
+		scan, look.err = a.scanFeed(ctx, page, feed, last, alerting, choice.On, alertPages)
 		look.begun = scan.BegunLook
 	}
 	if !choice.Off { // a feed turned off is still read, so it alerts only for later releases once on
@@ -154,8 +168,12 @@ func (a *app) lookThrough(ctx context.Context, feed releases.Feed, read time.Tim
 		return look
 	}
 	look.begun = store.BegunLook{}
-	if !scan.Newest.IsZero() { // else nothing new
-		look.read = scan.Newest
+	switch {
+	case scan.Newest.IsZero(): // nothing new
+	case scan.Newest.Equal(last.read): // more of the same day
+		look.known = slices.Compact(slices.Sorted(slices.Values(slices.Concat(last.known, scan.Known))))
+	default:
+		look.read, look.known = scan.Newest, scan.Known
 	}
 	return look
 }
@@ -221,25 +239,37 @@ type feedScan struct {
 	done  bool
 }
 
-// scanFeed looks through feed, read by page, after the pages begun has been
-// through and up to its first pages pages, for the followed movies found
-// after read; none found by quiet (when the feed was turned back on) alerts.
-func (a *app) scanFeed(ctx context.Context, page func(context.Context, releases.Feed, int) (tmdb.Page, error), feed releases.Feed, read time.Time, followed map[int]bool, quiet time.Time, begun store.BegunLook, pages int) (feedScan, error) {
-	scan := feedScan{BegunLook: begun}
-	for n := begun.Pages + 1; n <= pages; n++ {
+// scanFeed looks through feed, read by page, after the pages the last look
+// has been through and up to its first pages pages, for the followed movies
+// that look does not know; none dated by quiet (when the feed was turned
+// back on) alerts. Releases as old as the checkpoint are looked through
+// again, as a later run of the backend dates its finds the same day.
+func (a *app) scanFeed(ctx context.Context, page func(context.Context, releases.Feed, int) (tmdb.Page, error), feed releases.Feed, last feedLook, alerting map[int]bool, quiet time.Time, pages int) (feedScan, error) {
+	scan := feedScan{BegunLook: last.begun}
+	for n := last.begun.Pages + 1; n <= pages; n++ {
 		p, err := page(ctx, feed, n)
 		if err != nil {
 			return scan, err
 		}
 		for _, it := range p.Items {
-			if !read.IsZero() && !it.FoundAt.After(read) {
+			if it.FoundAt.Before(last.read) {
 				scan.done = true // looked through already
 				return scan, nil
 			}
-			if begun.Newest.IsZero() && it.FoundAt.After(scan.Newest) {
+			// The first release is the newest; a later page's newer one
+			// landed since, before others not seen.
+			if scan.Newest.IsZero() {
 				scan.Newest = it.FoundAt
 			}
-			if followed[it.ID] && it.FoundAt.After(quiet) {
+			alerts, followed := alerting[it.ID]
+			if !followed {
+				continue
+			}
+			if it.FoundAt.Equal(scan.Newest) {
+				scan.Known = append(scan.Known, it.ID)
+			}
+			known := it.FoundAt.Equal(last.read) && slices.Contains(last.known, it.ID)
+			if alerts && !known && it.FoundAt.After(quiet) {
 				scan.found = append(scan.found, store.Update{Feed: string(feed), TMDBID: it.ID, Title: it.Title, Poster: it.PosterPath, FoundAt: a.now()})
 			}
 		}

@@ -61,8 +61,10 @@ type cachedFeeds struct {
 	now     func() time.Time
 	reading singleflight.Group
 
-	mu    sync.Mutex
-	pages map[feedPage]cachedPage
+	mu        sync.Mutex
+	pages     map[feedPage]cachedPage
+	looked    *cachedFeeds // see deep
+	lookAgain time.Time
 }
 
 type feedPage struct {
@@ -133,6 +135,20 @@ func (c *cachedFeeds) localizePosters(ctx context.Context, p tmdb.Page) (tmdb.Pa
 	}
 	p.Items = items
 	return p, true
+}
+
+// deep is the feeds for a look past their newest pages, read page by page
+// from the first: each page is kept as long as the look, so none is older
+// than the one before it. Looks begun within feedTTL share one, so however
+// many users ask, the backend is read once for all of them.
+func (c *cachedFeeds) deep() *cachedFeeds {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if now := c.now(); c.looked == nil || !now.Before(c.lookAgain) {
+		c.looked = newCachedFeeds(c.src, nil, func() time.Time { return now }) // its pages never expire
+		c.lookAgain = now.Add(feedTTL)
+	}
+	return c.looked
 }
 
 // Page implements releases.Source.

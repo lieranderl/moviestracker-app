@@ -125,7 +125,7 @@ type Update struct {
 	TMDBID  int    // the movie, or for EpisodesFeed the series
 	Title   string
 	Poster  string    // TMDB image path
-	FoundAt time.Time // when the backend found it, as the feed said then
+	FoundAt time.Time // when a look through the feed found it for the user
 	Seen    bool
 	Episode string // for EpisodesFeed, the episode that aired ("S02E05")
 }
@@ -487,16 +487,22 @@ func newOptions(opts []Option) options {
 type AlertCheckpoints struct {
 	Library string
 	Feeds   map[string]time.Time
+	// Known are the followed movies looked through whose release is of that
+	// same time, by feed: a day's releases share one time, and more of them
+	// come later in the day. Checkpoints kept before have none.
+	Known map[string][]int
 	// Begun are the looks through a feed that were cut short, by feed.
 	Begun map[string]BegunLook
 }
 
 // BegunLook is where a look through a feed that was cut short goes on:
 // after its first Pages pages. Newest is the newest release it saw, which
-// the feed is looked through to once the look ends.
+// the feed is looked through to once the look ends, and Known the followed
+// movies of that time it saw.
 type BegunLook struct {
 	Newest time.Time
 	Pages  int
+	Known  []int
 }
 
 // ErrTitleStateChanged says a title's state is no longer the one a change

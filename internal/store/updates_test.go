@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -198,14 +199,16 @@ func TestAlertsRememberHowFarTheyLookedThroughTheFeeds(t *testing.T) {
 		}
 		first := store.AlertCheckpoints{
 			Library: "a", Feeds: map[string]time.Time{"dvmovies": now, "hdr10movies": now.Add(-time.Hour)},
-			Begun: map[string]store.BegunLook{"hdr10movies": {Newest: now, Pages: 3}},
+			Known: map[string][]int{"dvmovies": {438631}, "hdr10movies": {329865, 438631}},
+			Begun: map[string]store.BegunLook{"hdr10movies": {Newest: now, Pages: 3, Known: []int{438631}}},
 		}
 		if err := s.SaveAlertCheckpoints(ctx, uid, first); err != nil {
 			t.Fatal(err)
 		}
 		next := store.AlertCheckpoints{
 			Library: "b", Feeds: map[string]time.Time{"dvmovies": now.Add(time.Minute)},
-			Begun: map[string]store.BegunLook{"latesttorrentsmovies": {Newest: now.Add(-time.Minute), Pages: 15}},
+			Known: map[string][]int{"dvmovies": {329865, 438631}},
+			Begun: map[string]store.BegunLook{"latesttorrentsmovies": {Newest: now.Add(-time.Minute), Pages: 15, Known: []int{95396, 603}}},
 		}
 		if err := s.SaveAlertCheckpoints(ctx, uid, next); err != nil {
 			t.Fatal(err)
@@ -219,6 +222,13 @@ func TestAlertsRememberHowFarTheyLookedThroughTheFeeds(t *testing.T) {
 		}
 		if begun := got.Begun["latesttorrentsmovies"]; len(got.Begun) != 1 || begun.Pages != 15 || !begun.Newest.Equal(now.Add(-time.Minute)) {
 			t.Errorf("looks cut short = %+v, want only the latest feed's, after 15 pages", got.Begun)
+		}
+		if len(got.Known) != 1 || !slices.Equal(got.Known["dvmovies"], []int{329865, 438631}) || !slices.Equal(got.Begun["latesttorrentsmovies"].Known, []int{95396, 603}) {
+			t.Errorf("releases looked through = %+v and, cut short, %+v; want those saved last", got.Known, got.Begun)
+		}
+		got.Known["dvmovies"][0], got.Begun["latesttorrentsmovies"].Known[0] = 1, 1
+		if again, err := s.AlertCheckpoints(ctx, uid); err != nil || again.Known["dvmovies"][0] != 329865 || again.Begun["latesttorrentsmovies"].Known[0] != 95396 {
+			t.Errorf("changing the checkpoints read changed the kept ones: %+v (%v)", again, err)
 		}
 	})
 }

@@ -292,6 +292,29 @@ func TestReleasesFoundDuringASlowLookBringTheirAlertsAfterIt(t *testing.T) {
 	})
 }
 
+// A look that takes several pages opened knows at its end also what its
+// first part saw: here a movie muted then, and unmuted since.
+func TestALookInPartsRemembersWhatItsFirstPartSaw(t *testing.T) {
+	feeds := releases.NewMemory(map[releases.Feed][]releases.Release{releases.Latest: append(dated(today, 95, 2001), dated(today, 1, 2002)...)})
+	h, session, users := slowAlerts(t, func(cfg *web.Config) { cfg.Releases = slowFeeds{feeds, time.Second} })
+	follow(t, users, 2001, 2002)
+	send(t, h, http.MethodPost, "/api/alerts/mute?id=2001&on=1", session)
+	synctest.Test(t, func(t *testing.T) {
+		if got := bellCount(t, h, session); got != "1" {
+			t.Fatalf("the first page's bell shows %q, want the 1 unread alert: the followed movie is deeper", got)
+		}
+		if got := bellCount(t, h, session); got != "2" {
+			t.Fatalf("the second page's bell shows %q, want 2 with the followed movie", got)
+		}
+		send(t, h, http.MethodPost, "/api/alerts/mute?id=2001&on=0", session)
+		for range 3 {
+			if got := bellCount(t, h, session); got != "2" {
+				t.Errorf("unmuting brought an alert for a release found while muted (bell %q)", got)
+			}
+		}
+	})
+}
+
 func TestTheAlertsPageOpensWhileTheFeedsAreSlow(t *testing.T) {
 	h, session, users := slowAlerts(t, func(cfg *web.Config) { cfg.Releases = slowFeeds{deepFeeds(), 150 * time.Millisecond} })
 	if err := users.AddFavorite(context.Background(), "1098765", store.Favorite{Kind: "movie", TMDBID: 5, Title: "Elsewhere"}); err != nil {

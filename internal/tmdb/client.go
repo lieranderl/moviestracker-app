@@ -47,8 +47,8 @@ type MediaItem struct {
 	VoteAverage  float64 `json:"vote_average"`
 	VoteCount    int     `json:"vote_count"`
 	MediaType    string  `json:"media_type"`
-	// FoundAt is when a release feed's backend last found the title; zero
-	// for TMDB's own lists.
+	// FoundAt is the day a release feed dates the title (see
+	// releases.Release); zero for TMDB's own lists.
 	FoundAt time.Time `json:"-"`
 }
 
