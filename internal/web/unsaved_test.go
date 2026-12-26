@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -311,16 +312,62 @@ func (unreadableLists) CustomLists(context.Context, string) ([]store.CustomList,
 	return nil, errReadOnly
 }
 
-// A feed's switch goes back to what is kept when turning it failed.
+// A feed's switch goes back to what is kept when turning it failed, which
+// another page may have changed meanwhile; when that cannot be read, to what
+// it was before the click.
 func TestAFeedsSwitchGoesBackWhenItWasNotSaved(t *testing.T) {
-	cfg := withTMDB(t, newGoogle(t).config())
-	cfg.Store = readOnlyStore{store.NewMemory()}
-	h := web.New(cfg)
-	session := signIn(t, h)
-	for on, back := range map[string]string{"0": "true", "1": "false"} {
-		body := send(t, h, http.MethodPost, "/api/alerts/feeds?feed=hdr10movies&on="+on, session).Body.String()
-		if !strings.Contains(body, `"_feedsOn":{"hdr10movies":`+back+`}`) {
-			t.Errorf("a switch turned to %s stays there:\n%s", on, body)
+	for _, tc := range []struct {
+		what            string
+		off, unreadable bool   // what is kept, and whether it can be read
+		click, goesBack string // ?on=, and what the switch then shows
+	}{
+		{"turning a feed off that is on", false, false, "0", "true"},
+		{"turning a feed on that is off", true, false, "1", "false"},
+		{"turning a feed off that is off already", true, false, "0", "false"},
+		{"turning a feed on that is on already", false, false, "1", "true"},
+		{"turning a feed off with nothing to read", true, true, "0", "true"},
+		{"turning a feed on with nothing to read", false, true, "1", "false"},
+	} {
+		users := store.NewMemory()
+		if err := users.SetAlertFeed(context.Background(), "1098765", "hdr10movies", !tc.off); err != nil {
+			t.Fatal(err)
 		}
+		cfg := withTMDB(t, newGoogle(t).config())
+		cfg.Store = readOnlyStore{users}
+		if tc.unreadable {
+			cfg.Store = unreadableFeeds{readOnlyStore{users}}
+		}
+		h := web.New(cfg)
+		body := send(t, h, http.MethodPost, "/api/alerts/feeds?feed=hdr10movies&on="+tc.click, signIn(t, h)).Body.String()
+		if !strings.Contains(body, `"_feedsOn":{"hdr10movies":`+tc.goesBack+`}`) {
+			t.Errorf("%s: want the switch to show %s:\n%s", tc.what, tc.goesBack, body)
+		}
+	}
+}
+
+type unreadableFeeds struct{ readOnlyStore }
+
+func (unreadableFeeds) AlertFeeds(context.Context, string) (map[string]store.AlertFeed, error) {
+	return nil, errReadOnly
+}
+
+// Turning a feed on and off are two requests, and the slower one's answer
+// would have the last word: a switch takes no click while its own runs. It
+// is not disabled for that, which would take the keyboard's focus away.
+func TestAFeedsSwitchWaitsForItsOwnAnswer(t *testing.T) {
+	h, session, _ := favorites(t)
+	page := html.UnescapeString(getWith(t, h, "/alerts", session).Body.String())
+	input := regexp.MustCompile(`<input[^>]*data-bind="_feedsOn\.hdr10movies"[^>]*>`).FindString(page)
+	for _, want := range []string{
+		`data-indicator="_feedBusy.hdr10movies"`,
+		`data-on:click="$_feedBusy.hdr10movies && evt.preventDefault()"`,
+		`data-attr:aria-disabled="$_feedBusy.hdr10movies ? 'true' : null"`,
+	} {
+		if !strings.Contains(input, want) {
+			t.Errorf("the HDR10 switch lacks %s:\n%s", want, input)
+		}
+	}
+	if strings.Contains(input, "data-attr:disabled") {
+		t.Errorf("the HDR10 switch is disabled while it waits:\n%s", input)
 	}
 }

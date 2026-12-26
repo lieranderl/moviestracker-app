@@ -489,11 +489,24 @@ func (a *app) handleAlertFeed(w http.ResponseWriter, r *http.Request) {
 	if err := a.cfg.Store.SetAlertFeed(ctx, uid, feed, on); err != nil {
 		slog.Warn("setting an alert feed failed", "error", handlers.LogError(err))
 		sse := handlers.PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
-		patchAlertFeed(sse, feed, !on) // the switch turned with the click
+		patchAlertFeed(sse, feed, a.alertFeedOn(r, uid, feed, !on)) // the switch turned with the click
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	patchAlertFeed(datastar.NewSSE(w, r), feed, on)
+}
+
+// alertFeedOn is whether the user's alerts for feed are kept on; before, as
+// the switch was, when that cannot be read.
+func (a *app) alertFeedOn(r *http.Request, uid, feed string, before bool) bool {
+	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
+	defer cancel()
+	kept, err := a.cfg.Store.AlertFeeds(ctx, uid)
+	if err != nil {
+		slog.Warn("reading alert feeds failed", "error", handlers.LogError(err))
+		return before
+	}
+	return !kept[feed].Off
 }
 
 // patchAlertFeed turns the page's switch for feed on or off.

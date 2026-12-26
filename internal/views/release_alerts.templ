@@ -83,7 +83,10 @@ func alertSignals(v AlertsView) string {
 	return string(b)
 }
 
-// alertFeedSwitches turn each release feed's alerts on or off.
+// alertFeedSwitches turn each release feed's alerts on or off. A switch
+// takes no click while its own request runs ($_feedBusy): on and off are two
+// requests, and the slower one would have the last word. Disabling it instead
+// would take the keyboard's focus away.
 templ alertFeedSwitches(failed bool) {
 	<fieldset class="fieldset" disabled?={ failed }>
 		<legend class="fieldset-legend">{ tr(ctx, "Alert me about") }</legend>
@@ -95,6 +98,10 @@ templ alertFeedSwitches(failed bool) {
 						disabled?={ failed }
 						class="toggle toggle-sm toggle-primary"
 						data-bind={ "_feedsOn." + feed }
+						data-indicator={ "_feedBusy." + feed }
+						data-attr:aria-disabled={ "$_feedBusy." + feed + " ? 'true' : null" }
+						data-class:opacity-50={ "$_feedBusy." + feed }
+						data-on:click={ "$_feedBusy." + feed + " && evt.preventDefault()" }
 						data-on:change={ fmt.Sprintf("@post('/api/alerts/feeds?feed=%s&on=' + ($_feedsOn.%s ? 1 : 0))", feed, feed) }
 					/>
 					{ tr(ctx, cmp.Or(alertFeedNames[feed], alertLabels[feed])) }
