@@ -18,10 +18,16 @@ import (
 // of the seedpipe at SPUPDATE_LIVE_FROM when that is set (its version in
 // SPUPDATE_LIVE_VERSION). The weekly seedpipe workflow then checks it with
 // the engine's contract test; its path goes to SPUPDATE_LIVE_DIR/binary.
+// SPUPDATE_LIVE_TOKEN, when set, signs in to GitHub's API.
 func TestTheNewestRealSeedpipeInstalls(t *testing.T) {
 	dir := os.Getenv("SPUPDATE_LIVE_DIR")
 	if dir == "" {
 		t.Skip("set SPUPDATE_LIVE_DIR to install the newest seedpipe from GitHub into it")
+	}
+	// Not left in the environment: the programs started below inherit it.
+	token := os.Getenv("SPUPDATE_LIVE_TOKEN")
+	if err := os.Unsetenv("SPUPDATE_LIVE_TOKEN"); err != nil {
+		t.Fatal(err)
 	}
 	port, err := childproc.AnyPort()
 	if err != nil {
@@ -44,7 +50,7 @@ func TestTheNewestRealSeedpipeInstalls(t *testing.T) {
 			list, err := seedpipe.NewEngine(l.Endpoint()).List(ctx)
 			return len(list), err
 		},
-	}, spupdate.WithTrial(5*time.Second))
+	}, spupdate.WithTrial(5*time.Second), spupdate.WithToken(token))
 	t.Cleanup(u.Close)
 	if err := u.Refresh(t.Context()); err != nil {
 		t.Fatal(err)

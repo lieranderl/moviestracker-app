@@ -100,6 +100,7 @@ type Updater struct {
 	cfg        Config
 	api, site  string
 	client     *http.Client
+	token      string // signs in to GitHub's API; none in the app
 	now        func() time.Time
 	health     time.Duration
 	retryEvery time.Duration
@@ -126,6 +127,11 @@ type Option func(*Updater)
 func WithGitHub(api, site string) Option {
 	return func(u *Updater) { u.api, u.site = strings.TrimRight(api, "/"), strings.TrimRight(site, "/") }
 }
+
+// WithToken signs in to GitHub's API, for the weekly check: GitHub limits
+// requests without a sign-in by address, and CI runners share theirs. Only
+// the list of releases is asked with it, never a download.
+func WithToken(token string) Option { return func(u *Updater) { u.token = token } }
 
 // WithClock replaces the wall clock, for tests.
 func WithClock(now func() time.Time) Option { return func(u *Updater) { u.now = now } }
