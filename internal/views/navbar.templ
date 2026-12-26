@@ -96,7 +96,7 @@ templ Navbar(user *auth.User) {
 				if user != nil {
 					@userMenu(user)
 				} else {
-					<a href={ templ.SafeURL(signInHref(ctx)) } class="btn btn-primary btn-sm gap-1.5">
+					<a href={ templ.SafeURL(signInFromHereHref(ctx)) } class="btn btn-primary btn-sm gap-1.5">
 						@Icon("log-in", "size-4")
 						{ tr(ctx, "Sign in") }
 					</a>

@@ -87,6 +87,16 @@ func TestNavbarIncludesThemeSwitcher(t *testing.T) {
 	}
 }
 
+func TestTheSelfHostedNavbarLeadsToItsLoginPage(t *testing.T) {
+	var buf bytes.Buffer
+	if err := views.Navbar(nil).Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(buf.String(), `<a href="/login"`); n != 2 {
+		t.Errorf("the signed-out navbar has %d links to /login, want the brand's and Sign in's", n)
+	}
+}
+
 func TestLoginIncludesThemeSwitcher(t *testing.T) {
 	var buf bytes.Buffer
 	ctx := context.Background()

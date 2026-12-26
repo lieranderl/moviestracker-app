@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -186,6 +187,33 @@ func TestAVisitorOfASharedListPicksALanguageAndStaysOnIt(t *testing.T) {
 	h.ServeHTTP(back, req)
 	if back.Code != http.StatusSeeOther || back.Header().Get("Location") != link {
 		t.Errorf("picking Russian on the list = %d to %q, want 303 back to %s", back.Code, back.Header().Get("Location"), link)
+	}
+}
+
+// Whoever opens a friend's list and signs in from the navbar comes back to
+// it; the brand still leads home.
+func TestAVisitorOfASharedListSignsInAndComesBackToIt(t *testing.T) {
+	h, session, users := favorites(t)
+	ctx := context.Background()
+	l, err := users.CreateCustomList(ctx, "1098765", "For Anna")
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(t, h, http.MethodPost, "/api/lists/"+l.ID+"/share", session)
+	kept, _, _ := users.CustomList(ctx, "1098765", l.ID)
+	list := "/l/" + kept.ShareID + "?from=anna&n=1"
+	navbar, _, _ := strings.Cut(get(t, h, list).Body.String(), "</header>")
+	links := regexp.MustCompile(`<a href="([^"]*)"`).FindAllStringSubmatch(navbar, -1)
+	if len(links) != 2 || links[0][1] != "/" {
+		t.Fatalf("the signed-out navbar links to %q, want home and the sign-in page", links)
+	}
+	signInPage := get(t, h, html.UnescapeString(links[1][1]))
+	google := regexp.MustCompile(`href="(/auth/google[^"]*)"`).FindStringSubmatch(signInPage.Body.String())
+	if signInPage.Code != http.StatusOK || google == nil {
+		t.Fatalf("Sign in leads to %q = %d, want the sign-in page", links[1][1], signInPage.Code)
+	}
+	if _, back := signInAt(t, h, html.UnescapeString(google[1])); back.Code != http.StatusSeeOther || back.Header().Get("Location") != list {
+		t.Errorf("signing in from the list = %d to %q, want 303 back to %s", back.Code, back.Header().Get("Location"), list)
 	}
 }
 

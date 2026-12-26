@@ -198,9 +198,15 @@ func patchRedirect(sse *datastar.ServerSentEventGenerator, destination string) e
 // sign-in page is told the page (?next=), to lead back to it.
 func ToSignIn(w http.ResponseWriter, r *http.Request, signIn string) {
 	if views.IsCloud(r.Context()) {
-		signIn += "?next=" + url.QueryEscape(r.URL.RequestURI())
+		signIn = SignInFrom(r, signIn)
 	}
 	http.Redirect(w, r, signIn, http.StatusSeeOther)
+}
+
+// SignInFrom is the address of the cloud web app's sign-in page signIn, told
+// r's page (?next=). BackTo checks that page before it is gone back to.
+func SignInFrom(r *http.Request, signIn string) string {
+	return signIn + "?next=" + url.QueryEscape(r.URL.RequestURI())
 }
 
 // Navigate sends the browser to destination: a Datastar request gets the

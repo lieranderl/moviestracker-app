@@ -295,10 +295,13 @@ var recentTorrents = templ.OrderedAttributes{
 }
 
 // webSite marks every page as the web app's, served at baseURL, so shared
-// views show its navigation and canonical addresses.
+// views show its navigation and canonical addresses, and lead back to the
+// page after signing in.
 func webSite(next http.Handler, baseURL string) http.Handler {
 	site := views.Site{Cloud: true, BaseURL: baseURL, TorrentServerCheck: torrentServerCheck, RecentTorrents: recentTorrents}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		site := site
+		site.SignIn = handlers.SignInFrom(r, "/")
 		next.ServeHTTP(w, r.WithContext(views.WithSite(r.Context(), site)))
 	})
 }
