@@ -207,7 +207,8 @@ func (s *Server) proxyHLSMedia(w http.ResponseWriter, r *http.Request, path stri
 }
 
 // sessionTracks lists the audio and subtitle tracks a session engine can
-// convert, asking again while it is still reading the file's header.
+// convert, asking again while it is still reading the file's header (the
+// engine itself holds an answer while it waits for the header to arrive).
 func sessionTracks(ctx context.Context, engine torrents.HLSSessions, hash string, index int) (audio, subs []torrents.MediaTrack, err error) {
 	var tracks torrents.MediaTracks
 	for {
@@ -218,7 +219,7 @@ func sessionTracks(ctx context.Context, engine torrents.HLSSessions, hash string
 		select {
 		case <-ctx.Done():
 			return nil, nil, ctx.Err()
-		case <-time.After(time.Second):
+		case <-time.After(250 * time.Millisecond):
 		}
 	}
 	if err != nil {

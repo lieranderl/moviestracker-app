@@ -36,9 +36,10 @@ func TestTotalsAddUpTheTorrentList(t *testing.T) {
 		{State: torrents.StateActive, DownloadRate: 4 << 20, UploadRate: 1 << 20, Seeders: 5, ActivePeers: 12, Loaded: 700 << 20, Downloaded: 800 << 20, Uploaded: 90 << 20},
 		{State: torrents.StatePreloading, DownloadRate: 1 << 20, Seeders: 1, ActivePeers: 3, Loaded: 50 << 20, Downloaded: 60 << 20, Uploaded: 10 << 20},
 		{State: torrents.StateIdle, Loaded: 900 << 20}, // dropped: in the database only
+		{State: torrents.StateFailed},                  // never came
 	}
 	got := stats.TotalsOf(list)
-	want := stats.Totals{Torrents: 3, Active: 2, Download: 5 << 20, Upload: 1 << 20, Seeders: 6, Peers: 15, Loaded: 750 << 20,
+	want := stats.Totals{Torrents: 4, Active: 2, Download: 5 << 20, Upload: 1 << 20, Seeders: 6, Peers: 15, Loaded: 750 << 20,
 		Downloaded: 860 << 20, Uploaded: 100 << 20}
 	if got != want {
 		t.Errorf("TotalsOf() = %+v\nwant %+v", got, want)

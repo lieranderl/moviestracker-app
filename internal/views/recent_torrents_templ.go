@@ -296,9 +296,10 @@ func recentTorrentHref(t torrents.Torrent, page func(string) string) string {
 	return "/torrents"
 }
 
-// recentTorrents are the torrents added last, newest first.
+// recentTorrents are the torrents added last, newest first; one that failed
+// was not added.
 func recentTorrents(list []torrents.Torrent) []torrents.Torrent {
-	out := slices.Clone(list)
+	out := slices.DeleteFunc(slices.Clone(list), func(t torrents.Torrent) bool { return t.State == torrents.StateFailed })
 	slices.SortStableFunc(out, func(a, b torrents.Torrent) int { return b.Added.Compare(a.Added) })
 	return out[:min(len(out), maxRecentTorrents)]
 }

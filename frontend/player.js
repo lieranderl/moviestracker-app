@@ -6,6 +6,12 @@ import Hls from "hls.js";
 
 let currentHls = null;
 let currentUrl = null;
+// The movie time (seconds) asked for before the video had loaded anything to
+// seek in: Resume pressed early, or the place of the stream before. What
+// loads next starts there.
+let wanted = 0;
+// The listeners that belong to the stream being loaded.
+let loading = new AbortController();
 
 const videoEl = () => document.getElementById("torr-video");
 
@@ -16,6 +22,8 @@ const absoluteUrl = (path, origin) =>
 
 const destroyHls = () => {
   currentUrl = null;
+  loading.abort();
+  loading = new AbortController();
   closeSession();
   if (currentHls) {
     // Clear first: tearing down fires a final "subtitles off" switch that
@@ -118,15 +126,29 @@ const subtitlePreference = (tracks) => {
 // Starts playback. Reloading the same <video> (e.g. after an audio-track
 // switch, which is a new GStreamer stream) resumes at the current position.
 // Repeat calls for the stream already loaded are ignored: a second reload
-// would read currentTime after the first one reset it to 0. The cloud player
-// explicitly forces retries after releasing its local playback lease.
+// would read currentTime after the first one reset it to 0. They only play on.
+// The cloud player explicitly forces retries after releasing its local
+// playback lease.
 window.playHlsVideo = (url, resume = true, force = false) => {
   const video = videoEl();
-  if (!url || !video || (!force && url === currentUrl)) return;
-  // A session's media time starts where it was opened: resume at the movie time.
-  const resumeAt = !resume ? 0 : session ? sessionTime(session, video) : video.currentSrc || currentHls ? video.currentTime : 0;
+  if (!url || !video) return;
+  if (!force && url === currentUrl) {
+    video.play().catch(() => {});
+    return;
+  }
+  const resumeAt = resume ? moviePlace(video) : wantedNext();
   destroyHls();
   currentUrl = url;
+  wanted = resumeAt;
+  video.addEventListener(
+    "loadedmetadata",
+    () => {
+      // hls.js goes to its start position itself.
+      if (wanted > 0 && (!currentHls || wanted !== resumeAt)) video.currentTime = wanted;
+      wanted = 0;
+    },
+    { once: true, signal: loading.signal },
+  );
   notifyUnplayable("");
 
   if (url.includes(".m3u8") && Hls.isSupported()) {
@@ -165,9 +187,6 @@ window.playHlsVideo = (url, resume = true, force = false) => {
     });
   } else {
     // Native HLS (Safari) or progressive stream.
-    if (resumeAt > 0) {
-      video.addEventListener("loadedmetadata", () => (video.currentTime = resumeAt), { once: true });
-    }
     video.addEventListener(
       "error",
       () => {
@@ -175,7 +194,7 @@ window.playHlsVideo = (url, resume = true, force = false) => {
           notifyUnplayable(anyFormat());
         }
       },
-      { once: true },
+      { once: true, signal: loading.signal },
     );
     video.src = url;
     video.play().catch(() => {});
@@ -190,6 +209,7 @@ window.stopHlsVideo = () => {
     video.load();
   }
   destroyHls();
+  wanted = 0;
   notifyUnplayable("");
 };
 
@@ -199,12 +219,14 @@ window.stopHlsVideo = () => {
 // Safari's native HLS, video.seekable.start(0)) is the session's start_ms, so
 // the player keeps the movie timeline itself: playerTime, playerDuration and
 // playerSeek speak movie seconds, and a seek outside what is converted opens
-// a new session there.
+// a new session there. seedpipe converts at the pace of the clock, pauses or
+// not, and lists only the last half minute: earlier parts are there only
+// while the browser still holds them.
 
-const timings = { poll: 300, keepalive: 15000, subtitles: 2500 };
+const timings = { poll: 300, keepalive: 15000, subtitles: 2500, release: 2500 };
 
 // setPlayerTimings shortens the session timers (status poll, keepalive,
-// subtitle refresh) in tests.
+// subtitle refresh, the longest wait for a session to end) in tests.
 export const setPlayerTimings = (overrides) => Object.assign(timings, overrides);
 
 // The video's movie <-> media mapping: media time origin is movie time startS.
@@ -221,11 +243,20 @@ export const convertedEnd = (...rangeLists) => {
   return end;
 };
 
-// seekDecision says whether media time target is already converted
-// ("inside": set currentTime) or needs a new session ("reopen"). The last
-// second before the converted end is kept as a margin.
-export const seekDecision = (target, origin, end, margin = 1) =>
-  target >= origin && target <= end - margin ? "inside" : "reopen";
+// seekDecision says whether media time target is in what the stream offers,
+// from start to end ("inside": set currentTime), or needs a new session
+// ("reopen"). The last second before the converted end is kept as a margin.
+export const seekDecision = (target, start, end, margin = 1) =>
+  target >= start && target <= end - margin ? "inside" : "reopen";
+
+// heldUntil is how far the browser holds the stream without a gap from media
+// time at: at itself when it holds nothing there.
+export const heldUntil = (buffered, at) => {
+  for (let i = 0; i < (buffered?.length ?? 0); i++) {
+    if (buffered.start(i) <= at && at <= buffered.end(i)) return buffered.end(i);
+  }
+  return at;
+};
 
 const vttTime = (time) => time.split(":").reduce((seconds, field) => 60 * seconds + Number(field), 0);
 
@@ -261,6 +292,10 @@ const sessionTextTracks = new WeakMap();
 // torr-hls-problem event naming it ("" once a session starts or is ready).
 const notifyProblem = (code) => videoEl()?.dispatchEvent(new CustomEvent("torr-hls-problem", { detail: code }));
 
+// While a conversion is being prepared there is nothing to play yet: Datastar
+// is told by a torr-hls-opening event.
+const notifyOpening = (opening) => videoEl()?.dispatchEvent(new CustomEvent("torr-hls-opening", { detail: opening }));
+
 const problemCodes = new Set(["busy", "unconvertible", "unavailable", "seek", "conversion", "expired"]);
 
 const reportProblem = (code) => {
@@ -274,13 +309,21 @@ const quietly = (fn) => {
   } catch {}
 };
 
+// seedpipe runs two conversions at most, and an ended one keeps its place
+// until its worker has stopped: ending is what the next start waits for.
+let ending = Promise.resolve();
+const endsWith = (work) => {
+  ending = Promise.allSettled([ending, work]);
+};
+const placeFreed = () => Promise.race([ending, sleep(timings.release)]);
+
 // releaseServer ends the server side of the session (best effort).
 const releaseServer = (s) => {
   clearInterval(s.keepaliveTimer);
   s.keepaliveTimer = null;
   const id = s.id;
   s.id = null;
-  if (id) quietly(() => s.api.close(id));
+  if (id) endsWith(new Promise((done) => done(s.api.close(id))));
 };
 
 const stopSubtitleRefresh = (s) => {
@@ -311,6 +354,7 @@ function closeSession() {
   if (!s) return;
   session = null;
   sessionEpoch++;
+  notifyOpening(false);
   releaseServer(s);
   detachMedia(s, null);
   s.listeners.abort();
@@ -321,6 +365,40 @@ const sessionTime = (s, video) => {
   if (!s.ready) return s.target;
   const movie = Math.max(0, toMovieTime(video.currentTime, s.startS, s.origin));
   return s.durationS > 0 ? Math.min(s.durationS, movie) : movie;
+};
+
+// moviePlace is the movie time the viewer is at, or asked for while nothing
+// was loaded yet.
+const moviePlace = (video) => {
+  if (session) return sessionTime(session, video);
+  return wanted || (video.currentSrc || currentHls ? video.currentTime : 0);
+};
+
+// wantedNext is the movie time asked for before what loads next was known. One
+// asked for while another file was loading is that file's.
+const wantedNext = () => (session || currentUrl ? 0 : wanted);
+
+// listedFrom is the media time the stream's playlist begins at now.
+const listedFrom = (s, video) => {
+  if (s.hls) return s.hls.latestLevelDetails?.fragmentStart ?? s.origin;
+  return video.seekable?.length ? video.seekable.start(0) : s.origin;
+};
+
+// followsOn is whether the film after what the browser holds from media time at
+// is still listed.
+const followsOn = (s, video, at) => heldUntil(video.buffered, at) + 0.5 >= listedFrom(s, video);
+
+// isOffered is whether the session can still play on from media time at.
+const isOffered = (s, video, at) =>
+  (heldUntil(video.buffered, at) > at && followsOn(s, video, at)) ||
+  seekDecision(at, listedFrom(s, video), convertedEnd(video.seekable, video.buffered)) === "inside";
+
+// goOnWithoutGap reopens the session where the viewer is once the film right
+// after what the browser holds is no longer listed (a long pause, or several
+// short ones): the browser's player would jump over it.
+const goOnWithoutGap = (s, video) => {
+  if (session !== s || !s.ready || s.expired || !s.id || video.paused || video.seeking) return;
+  if (!followsOn(s, video, video.currentTime)) openSession(s, sessionTime(s, video), true);
 };
 
 const postRate = (s, video) => {
@@ -425,6 +503,7 @@ const becomeReady = (s, epoch, video, native) => {
     video.currentTime = target;
   }
   notifyProblem("");
+  notifyOpening(false);
   video.dispatchEvent(new Event("durationchange"));
   video.dispatchEvent(new Event("timeupdate"));
   if (s.subtitleId != null) showSessionSubtitle(s);
@@ -499,9 +578,15 @@ async function openSession(s, at, autoplay) {
   s.target = Math.max(0, s.durationS > 0 ? Math.min(s.durationS, at) : at);
   s.keepPlaying = autoplay;
   notifyProblem("");
+  notifyOpening(true);
+  await placeFreed();
+  if (epoch !== sessionEpoch) return;
   let id;
   try {
-    ({ id } = await s.api.start(Math.round(s.target * 1000)));
+    const starting = s.api.start(Math.round(s.target * 1000));
+    // Superseded meanwhile, it is ended as soon as it has started.
+    endsWith(starting.then((started) => (epoch === sessionEpoch ? undefined : s.api.close(started.id))));
+    ({ id } = await starting);
   } catch (err) {
     if (epoch === sessionEpoch) {
       s.failed = true;
@@ -509,10 +594,7 @@ async function openSession(s, at, autoplay) {
     }
     return;
   }
-  if (epoch !== sessionEpoch) {
-    quietly(() => s.api.close(id));
-    return;
-  }
+  if (epoch !== sessionEpoch) return;
   s.id = id;
   for (;;) {
     let info;
@@ -542,22 +624,26 @@ async function openSession(s, at, autoplay) {
 }
 
 // Starts converted playback through a seedpipe session. key names the stream
-// (file and audio track): a repeat call for it is ignored unless forced or
+// (file and audio track): a repeat call for it only plays on, unless forced or
 // its open failed (a retry).
 // resume: true keeps the current movie position (e.g. an audio switch), a
-// number starts there (seconds), anything else starts at 0. api: {start(ms)
+// number starts there (seconds), anything else starts at 0, or where Resume
+// was pressed before anything had loaded. api: {start(ms)
 // -> {id}, status(id), close(id), rate(id, percent)}; subtitleTracks:
 // [{id, lang, name}] with Matroska track ids. Resolves once the stream is
 // attached (or the open failed or was superseded).
 window.playHlsSession = (key, api, resume = true, force = false, subtitleTracks = []) => {
   const video = videoEl();
-  if (!key || !api || !video || (!force && session?.key === key && !session.failed)) return Promise.resolve();
-  let at = 0;
-  if (typeof resume === "number" && Number.isFinite(resume)) at = resume;
-  else if (resume === true) {
-    if (session) at = sessionTime(session, video);
-    else if (video.currentSrc || currentHls) at = video.currentTime;
+  if (!key || !api || !video) return Promise.resolve();
+  if (!force && session?.key === key && !session.failed) {
+    session.keepPlaying = true;
+    if (session.ready) video.play().catch(() => {});
+    return Promise.resolve();
   }
+  let at = wantedNext();
+  if (typeof resume === "number" && Number.isFinite(resume)) at = resume;
+  else if (resume === true) at = moviePlace(video);
+  wanted = 0;
   // What the file's previous stream knew (another audio track of it).
   const fileOf = (k) => k.replace(/[:/][^:/]*$/, "");
   const previous = session && fileOf(session.key) === fileOf(key) ? session : null;
@@ -600,12 +686,19 @@ window.playHlsSession = (key, api, resume = true, force = false, subtitleTracks 
     },
     { signal },
   );
+  for (const event of ["play", "timeupdate", "waiting"]) {
+    video.addEventListener(event, () => goOnWithoutGap(s, video), { signal });
+  }
   return openSession(s, at, true);
 };
 
 // playerTime is the movie position in seconds: in session mode the media
-// time mapped onto the movie (the target while a session opens).
-window.playerTime = (video) => (session ? sessionTime(session, video) : video.currentTime);
+// time mapped onto the movie (the target while a session opens), before
+// anything has loaded the place asked for.
+window.playerTime = (video) => {
+  if (session) return sessionTime(session, video);
+  return video.readyState ? video.currentTime : wanted || video.currentTime;
+};
 
 // playerDuration is the movie length in seconds (0 when unknown).
 window.playerDuration = (video) => {
@@ -614,19 +707,21 @@ window.playerDuration = (video) => {
 };
 
 // playerSeek moves to a movie position in seconds. In session mode a position
-// already converted is a plain seek; any other opens a new session there.
+// the stream still offers is a plain seek; any other opens a new session there.
 // Resolves once done.
 window.playerSeek = (video, seconds) => {
   const s = session;
   if (!s) {
     const end = Number.isFinite(video.duration) ? video.duration : Infinity;
-    video.currentTime = clamp(seconds, 0, end);
+    // An empty video would keep the place for whatever it loads next.
+    if (video.readyState) video.currentTime = clamp(seconds, 0, end);
+    else wanted = clamp(seconds, 0, end);
     return Promise.resolve();
   }
   const target = clamp(seconds, 0, s.durationS > 0 ? s.durationS : Infinity);
   if (s.ready && !s.expired && s.id) {
     const media = toMediaTime(target, s.startS, s.origin);
-    if (seekDecision(media, s.origin, convertedEnd(video.seekable, video.buffered)) === "inside") {
+    if (media >= s.origin && isOffered(s, video, media)) {
       video.currentTime = media;
       return Promise.resolve();
     }

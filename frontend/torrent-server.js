@@ -125,7 +125,6 @@ const torrentLink = (value) => {
   if (webAddress(value) || /^(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(value)) return true;
   try {
     const url = new URL(value);
-    if (url.protocol === "torrs:") return true;
     return url.protocol === "magnet:" && url.searchParams.getAll("xt").some((xt) => /^urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(xt));
   } catch {
     return false;
@@ -141,6 +140,30 @@ window.tsResetAdd = async (el) => {
   const signal = begin(el);
   await Promise.resolve();
   if (!signal.aborted) tell(el, "ts-added", { adding: false, ok: false, problem: "", status: 0 });
+};
+
+// addAll adds jobs ({ link } or { file }) a few at a time and returns their
+// results in order. seedpipe downloads two .torrent files at a time, and a link
+// that waits for its turn loses that time. Once it answers nothing at all, the
+// rest are not tried.
+const addAll = async (jobs, add, signal) => {
+  const results = [];
+  let answered = 0;
+  let silent = null;
+  const run = async (i) => {
+    const before = answered;
+    results[i] = silent ?? (await add(jobs[i]));
+    if (results[i].problem !== "timeout") answered++;
+    else if (answered === before) silent = results[i];
+  };
+  const work = (queue, width) =>
+    Promise.all(Array.from({ length: width }, async () => {
+      while (queue.length && !signal.aborted) await run(queue.shift());
+    }));
+  const web = [], others = [];
+  jobs.forEach(({ link }, i) => (/^http/i.test(link ?? "") ? web : others).push(i));
+  await Promise.all([work(web, 2), work(others, 4)]);
+  return results;
 };
 
 // tsAddTorrent sends the form's torrents straight to the user's server.
@@ -179,14 +202,14 @@ window.tsAddTorrent = async (el, url, { link = "", title = "", poster = "", file
     }
     if (accepted.length > 1) title = poster = "";
     let addedCount = 0, failure = {};
-    for (const { link, file } of accepted) {
-      const result = await seedpipe.add(url, { link, file, title, poster, mediaId, mediaType }, signal);
-      if (signal.aborted) return;
-      if (result.problem) {
+    const results = await addAll(accepted, ({ link, file }) => seedpipe.add(url, { link, file, title, poster, mediaId, mediaType }, signal), signal);
+    if (signal.aborted) return;
+    accepted.forEach(({ link, file }, i) => {
+      if (results[i].problem) {
         failed.push((file?.name || link).slice(0, 512));
-        failure = result;
+        failure = results[i];
       } else addedCount++;
-    }
+    });
     tell(el, "ts-added", { adding: false, ok: addedCount > 0 && !refused.length && !failed.length, problem: failure.problem || (refused.length ? "input" : ""), status: failure.status || 0, added:addedCount, refused, failed, engine });
   } finally {
     if (adding.get(el) === signal) adding.delete(el);
@@ -199,11 +222,17 @@ const playerLoads = new WeakMap();
 const hashOK = (hash) => /^[a-f0-9]{40}$/i.test(hash);
 const fileOK = (url, hash, index) => webAddress(url) && hashOK(hash) && Number.isSafeInteger(index) && index > 0;
 
+// tracksWithin is how long the header of a file may take to arrive, in ms (as
+// in handleTorrentServerTracks): a conversion cannot start before it either.
+const tracksWithin = 20000;
+
 // readTracks reads the tracks seedpipe can convert, asking again while it
-// still reads the file's header. null when it cannot tell: the conversion
-// then plays the file's default audio.
+// still reads the file's header (it holds each answer for up to 3 s while it
+// waits for it). null when it cannot tell: the conversion then plays the
+// file's default audio.
 const readTracks = async (url, hash, index, signal) => {
-  for (let attempt = 0; attempt < 6 && !signal.aborted; attempt++) {
+  const until = Date.now() + tracksWithin;
+  while (Date.now() < until && !signal.aborted) {
     let tracks;
     try {
       tracks = await seedpipe.tracks(url, hash, index, signal);
@@ -212,7 +241,7 @@ const readTracks = async (url, hash, index, signal) => {
     }
     if (tracks.state === "ready") return tracks;
     if (tracks.state !== "pending") return null;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
   return null;
 };
@@ -234,8 +263,9 @@ window.tsPlayerLoad = async (el, url, hash, index, kind, nonce) => {
   const files = result.value?.files;
   const file = files?.find((f) => f.index === index - 1);
   if ((result.problem === "status" && result.status === 404) || (files?.length && !file)) result = { problem: "missing", status: 404 };
-  // seedpipe converts only MKV files (MK3D is one in 3D): others play Direct. A file whose name
-  // could not be read may be one: seedpipe then says if it converts.
+  // seedpipe converts only MKV files (MK3D is one in 3D): others play Direct.
+  // A file whose name could not be read may be one: seedpipe then says if it
+  // converts.
   const mkv = !file || /\.mk(v|3d)$/i.test(filePath(file));
   const [tracks, media] = result.problem
     ? [null, null]

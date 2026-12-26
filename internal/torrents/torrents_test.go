@@ -23,6 +23,7 @@ func TestATorrentSaysPlainlyWhetherItIsIdleOrActive(t *testing.T) {
 		{torrents.Torrent{State: torrents.StateClosed}, "Closed", false},
 		{torrents.Torrent{State: torrents.StateResolving}, "Getting Info", false},
 		{torrents.Torrent{State: torrents.StateAdded}, "Added", false},
+		{torrents.Torrent{State: torrents.StateFailed}, "Failed", false},
 		{torrents.Torrent{}, "Dropped", false},
 	} {
 		if got := c.t.StatusLabel(); got != c.label {
@@ -107,6 +108,13 @@ func TestATorrentIsNamedByItsTitleElseItsNameElseItsHash(t *testing.T) {
 	const hash = "fc6ff111339de219fec8631c1aa1df472739ffb2"
 	if got := (torrents.Torrent{Hash: hash, Title: "Custom Title", Name: "Lanterns.S01"}).DisplayName(); got != "Custom Title" {
 		t.Errorf("expected 'Custom Title', got %q", got)
+	}
+	clean := torrents.Torrent{Hash: hash, CleanName: "Lanterns S01", Name: "Lanterns.S01.1080p"}
+	if got := clean.DisplayName(); got != "Lanterns S01" {
+		t.Errorf("a torrent with a clean name is shown as %q", got)
+	}
+	if !strings.Contains(clean.MagnetLink(), "dn=Lanterns.S01.1080p") {
+		t.Errorf("the magnet link lost the release's name: %q", clean.MagnetLink())
 	}
 	named := torrents.Torrent{Hash: hash, Name: "Lanterns.S01"}
 	if named.DisplayName() != "Lanterns.S01" {

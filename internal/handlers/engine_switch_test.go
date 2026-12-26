@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -58,6 +60,27 @@ func TestASeedpipeRefusingTheTokenIsNotSaved(t *testing.T) {
 	}
 	if st := server.store.State(); st.Seedpipe.URL == sp.URL {
 		t.Error("a seedpipe that refused the token was saved")
+	}
+}
+
+// seedpipe refuses management from another device before it looks at the
+// token, so its answer says nothing about the token.
+func TestASeedpipeThatOnlyItsOwnMachineManagesIsNotBlamedOnTheToken(t *testing.T) {
+	sp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"type":"urn:seedpipe:problem:local-control-only","status":403}`))
+	}))
+	t.Cleanup(sp.Close)
+	for _, token := range []string{seedpipeTestToken, ""} {
+		server := newTestServer(t)
+		body := postSignals(t, server, "/api/settings/sources/seedpipe", `{"seedpipeMode":"external","seedpipeUrl":"`+sp.URL+`","seedpipeToken":"`+token+`"}`).Body.String()
+		if !strings.Contains(body, "Start it with --lan-control and a --token") || strings.Contains(body, "refused the token") || strings.Contains(body, "asks for a token") {
+			t.Errorf("with token %q the page does not tell about --lan-control: %s", token, body)
+		}
+		if st := server.store.State(); st.Seedpipe.URL == sp.URL {
+			t.Error("a seedpipe that cannot be managed was saved")
+		}
 	}
 }
 

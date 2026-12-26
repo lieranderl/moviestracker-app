@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/starfederation/datastar-go/datastar"
+	"golang.org/x/sync/errgroup"
 )
 
 // handleTorrentServerPage serves the Streaming page.
@@ -48,10 +50,10 @@ func (s *Server) handleTorrentServerPage(w http.ResponseWriter, r *http.Request)
 	if play, ok := s.progress.PlayRequest(r); ok {
 		// The file is gone when the engine answered without its torrent, or
 		// listed the torrent's files without it; a torrent listed without
-		// file metadata may still have it.
+		// file metadata may still have it, unless it failed.
 		gone := listErr == nil && info.Online()
 		for _, t := range list {
-			if !strings.EqualFold(t.Hash, play.Hash) {
+			if !strings.EqualFold(t.Hash, play.Hash) || t.State == torrents.StateFailed {
 				continue
 			}
 			gone = gone && len(t.Files) > 0
@@ -60,6 +62,7 @@ func (s *Server) handleTorrentServerPage(w http.ResponseWriter, r *http.Request)
 					links := s.streamLinks()
 					play.Clean = links.Direct(t.Hash, f)
 					play.Title = cmp.Or(play.Title, t.DisplayName())
+					play.File = f.Path
 					gone = false
 				}
 			}
@@ -181,8 +184,8 @@ const (
 var torrentHash = regexp.MustCompile(`^(?i:[0-9a-f]{40}|[a-z2-7]{32})$`)
 
 // torrentLink reports whether the engine may be given link: a magnet, an
-// http(s) link to a .torrent, a torrs:// link or an info-hash. Anything else
-// (file://, a path on this machine) is refused.
+// http(s) link to a .torrent or an info-hash. Anything else (file://, a path
+// on this machine) is refused.
 func torrentLink(link string) bool {
 	if torrentHash.MatchString(link) {
 		return true
@@ -196,10 +199,68 @@ func torrentLink(link string) bool {
 		return strings.HasPrefix(strings.ToLower(link), "magnet:?")
 	case "http", "https":
 		return u.Host != ""
-	case "torrs":
-		return true
 	}
 	return false
+}
+
+// torrentAdd is one link or file of the Add Torrents form.
+type torrentAdd struct {
+	name string
+	web  bool // a link to a .torrent file, which the engine downloads first
+	add  func(ctx context.Context) error
+}
+
+// addAll adds them a few at a time and returns the names of those that were
+// not added, in order. Each has its own time, so a slow one leaves the others
+// theirs; once the engine answers nothing at all, the rest are not tried.
+func addAll(ctx context.Context, adds []torrentAdd) []string {
+	errs := make([]error, len(adds))
+	var answered atomic.Int64
+	var silent atomic.Bool
+	// seedpipe downloads two .torrent files at a time, and one that waits for
+	// its turn loses that time.
+	var web, others errgroup.Group
+	web.SetLimit(2)
+	others.SetLimit(8)
+	run := func(i int) error {
+		if silent.Load() {
+			errs[i] = errors.New("the engine does not answer")
+			return nil
+		}
+		before := answered.Load()
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		errs[i] = adds[i].add(ctx)
+		if errs[i] == nil || ctx.Err() == nil {
+			answered.Add(1)
+		} else if answered.Load() == before {
+			silent.Store(true)
+		}
+		return nil
+	}
+	// Each group blocks while it is full: the links must not hold up the rest.
+	others.Go(func() error {
+		for i := range adds {
+			if adds[i].web {
+				web.Go(func() error { return run(i) })
+			}
+		}
+		return web.Wait()
+	})
+	for i := range adds {
+		if !adds[i].web {
+			others.Go(func() error { return run(i) })
+		}
+	}
+	_ = others.Wait()
+	var failed []string
+	for i, err := range errs {
+		if err != nil {
+			slog.Warn("the engine did not add a torrent", "name", logValue(adds[i].name), "error", logError(err))
+			failed = append(failed, adds[i].name)
+		}
+	}
+	return failed
 }
 
 // handleTorrentServerAdd adds the torrents of the Add Torrents form: links (one
@@ -254,26 +315,19 @@ func (s *Server) handleTorrentServerAdd(w http.ResponseWriter, r *http.Request) 
 		title = strings.TrimSpace(r.FormValue("addTitle"))
 	}
 	engine := s.torrentEngine()
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	added := 0
-	var failed []string
+	var adds []torrentAdd
 	for _, link := range links {
-		if err := engine.Add(ctx, torrents.Add{Link: link, Title: title}); err != nil {
-			slog.Warn("the engine did not add a torrent link", "error", logError(err))
-			failed = append(failed, link)
-			continue
-		}
-		added++
+		adds = append(adds, torrentAdd{link, strings.HasPrefix(strings.ToLower(link), "http"), func(ctx context.Context) error {
+			return engine.Add(ctx, torrents.Add{Link: link, Title: title})
+		}})
 	}
 	for _, f := range files {
-		if err := engine.Upload(ctx, f.name, f.data, title); err != nil {
-			slog.Warn("the engine did not add a torrent file", "file", logValue(f.name), "error", logError(err))
-			failed = append(failed, f.name)
-			continue
-		}
-		added++
+		adds = append(adds, torrentAdd{f.name, false, func(ctx context.Context) error {
+			return engine.Upload(ctx, f.name, f.data, title)
+		}})
 	}
+	failed := addAll(r.Context(), adds)
+	added := len(adds) - len(failed)
 
 	if r.Header.Get("Datastar-Request") != "true" {
 		http.Redirect(w, r, "/torrents", http.StatusSeeOther)
@@ -282,6 +336,8 @@ func (s *Server) handleTorrentServerAdd(w http.ResponseWriter, r *http.Request) 
 	msg, kind := TorrentAddResult(r.Context(), s.engineName(), added, refused, failed)
 	sse := datastar.NewSSE(w, r)
 	if added > 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
 		list, _ := engine.List(ctx)
 		info, _ := engine.Info(ctx)
 		_ = s.patchTorrLive(sse, list, info)
@@ -327,7 +383,7 @@ func TorrentAddResult(ctx context.Context, engine string, added int, refused, fa
 		parts = append(parts, i18n.T(ctx, "Nothing was added."))
 	}
 	if len(refused) > 0 {
-		parts = append(parts, i18n.Tf(ctx, "Not torrent links or .torrent files: %s. Use magnet, http(s) or torrs links, info-hashes or .torrent files.", strings.Join(refused, ", ")))
+		parts = append(parts, i18n.Tf(ctx, "Not torrent links or .torrent files: %s. Use magnet or http(s) links, info-hashes or .torrent files.", strings.Join(refused, ", ")))
 	}
 	if len(failed) > 0 {
 		parts = append(parts, i18n.Tf(ctx, "%s could not add: %s.", engine, strings.Join(failed, ", ")))
@@ -460,7 +516,9 @@ func (s *Server) handleTorrentServerTracks(w http.ResponseWriter, r *http.Reques
 		idx = 1
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	// The file's header may take a while to arrive; a conversion cannot start
+	// before it either.
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 
 	engine, ok := s.hlsSessions()

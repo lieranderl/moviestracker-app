@@ -27,6 +27,7 @@ import (
 const (
 	torrentSearchTimeout = 20 * time.Second
 	torrStatsTimeout     = 3 * time.Second
+	torrGoneAfter        = 10 * time.Second // a list may be from before an add
 )
 
 var errDetailsUnavailable = errors.New("tmdb details provider not configured")
@@ -487,21 +488,42 @@ func (s *Server) handleTorrentStats(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	sub := s.live.Subscribe(topicTorrents)
 	defer sub.Close()
+	// An idle list wakes nobody.
+	tick := time.NewTicker(torrGoneAfter / 2)
+	defer tick.Stop()
 	var last string
+	var kept *torrents.Torrent // as last listed
+	var missing time.Time      // since when the list lacks it
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-sub.C:
+		case <-tick.C:
 		}
+		state, listed := sub.Snapshot(topicTorrents).Value.(torrentsState)
 		var found *torrents.Torrent
-		for _, t := range liveValue[torrentsState](sub, topicTorrents).List {
+		for _, t := range state.List {
 			if strings.EqualFold(t.Hash, hash) {
 				found = &t
 				break
 			}
 		}
-		if err := patchIfChanged(ctx, sse, views.TorrActivityStats(found), &last); err != nil {
+		card := views.TorrActivityStats(found)
+		switch {
+		case found != nil:
+			kept, missing = found, time.Time{}
+		case kept != nil && kept.State == torrents.StateFailed:
+			// The engine forgets a failed torrent after a while.
+			card = views.TorrActivityStats(kept)
+		case !listed:
+			missing = time.Time{}
+		case missing.IsZero():
+			missing = time.Now()
+		case time.Since(missing) >= torrGoneAfter:
+			card = views.TorrActivityGone()
+		}
+		if err := patchIfChanged(ctx, sse, card, &last); err != nil {
 			logSSEError(r, "patch torrent stats stream", err)
 			return
 		}

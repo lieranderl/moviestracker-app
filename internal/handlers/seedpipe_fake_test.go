@@ -88,7 +88,9 @@ func newSeedpipeServer(t *testing.T, details *fakeTMDBDetails, url string, set .
 
 // SeedpipeTorrent is a torrent a SeedpipeDouble holds, in seedpipe's terms:
 // Category is "movie", "series", "music", "other" or "", and Files are
-// numbered from 0. No files is a magnet still resolving.
+// numbered from 0. No files is a magnet still resolving; a Failed one is a
+// magnet it gave up on, which it holds no torrent of and lists only among
+// its adds.
 type SeedpipeTorrent struct {
 	Hash, Title, Name string
 	Category, Poster  string
@@ -101,6 +103,7 @@ type SeedpipeTorrent struct {
 	Resident, Pieces  int64 // pieces in the cache, of all
 	Downloaded, Sent  int64 // transfer totals
 	Files             []SeedpipeFile
+	Failed            bool
 }
 
 // SeedpipeFile is one of a torrent's files.
@@ -293,7 +296,15 @@ func (d *SeedpipeDouble) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = w.Write([]byte(metrics))
 	case r.URL.Path == "/api/v1/adds":
-		_, _ = w.Write([]byte(`[]`))
+		d.mu.Lock()
+		jobs := []map[string]string{}
+		for _, t := range d.torrents {
+			if t.Failed {
+				jobs = append(jobs, map[string]string{"info_hash": t.Hash, "state": "failed", "error": "metadata timeout"})
+			}
+		}
+		d.mu.Unlock()
+		writeSeedpipeJSON(w, jobs)
 	case r.URL.Path == "/api/v1/torrents" && r.Method == http.MethodPost:
 		if failing {
 			fail()
@@ -304,7 +315,9 @@ func (d *SeedpipeDouble) serve(w http.ResponseWriter, r *http.Request) {
 		d.mu.Lock()
 		list := make([]seedpipeSummary, 0, len(d.torrents))
 		for _, t := range d.torrents {
-			list = append(list, t.summary())
+			if !t.Failed {
+				list = append(list, t.summary())
+			}
 		}
 		d.mu.Unlock()
 		writeSeedpipeJSON(w, list)
@@ -367,6 +380,8 @@ func (d *SeedpipeDouble) torrent(w http.ResponseWriter, r *http.Request, path []
 		d.removed = append(d.removed, t.Hash)
 		d.torrents = slices.Delete(d.torrents, i, i+1)
 		w.WriteHeader(http.StatusNoContent)
+	case t.Failed:
+		http.NotFound(w, r)
 	case len(path) == 1:
 		writeSeedpipeJSON(w, t.summary())
 	case len(path) == 2 && path[1] == "status":
