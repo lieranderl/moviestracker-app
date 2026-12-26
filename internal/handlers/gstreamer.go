@@ -42,7 +42,7 @@ func (s *Server) gstSetup(user *auth.User, st gstinstall.Status, info torrents.I
 		Can: s.gstCan(), Follow: s.gst != nil, Admin: user != nil && user.IsAdmin(),
 		Phase: string(st.Phase), Error: st.Error, Installed: st.Installed, Pinned: st.Pinned,
 		Size: size(st.Total), From: st.From, Disk: size(st.Disk), Working: working, Version: version,
-		Unchecked: !info.Online() && st.Installed != "",
+		Unchecked: !info.Online(),
 	}
 	if st.Phase == gstinstall.Downloading && st.Total > 0 {
 		v.Percent = int(st.Downloaded * 100 / st.Total)

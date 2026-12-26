@@ -810,6 +810,7 @@ var ru = map[string]string{ // #nosec G101 -- interface texts about tokens and p
 	"From %s, about %s on disk. No admin password.":                                                       "С %s, около %s на диске. Пароль администратора не нужен.",
 	"GStreamer %s comes with this version of Moviestracker; the torrent server uses %s until you update.": "С этой версией Moviestracker поставляется GStreamer %s; до обновления торрент-сервер использует %s.",
 	"GStreamer %s is installed, but the torrent server is not answering, so it cannot be checked.":        "GStreamer %s установлен, но торрент-сервер не отвечает, поэтому проверить его нельзя.",
+	"The torrent server is not answering, so it is not known whether GStreamer works.":                    "Торрент-сервер не отвечает, поэтому неизвестно, работает ли GStreamer.",
 	"GStreamer %s is ready: the torrent server runs with it, so MKV files now play in the browser.":       "GStreamer %s готов: торрент-сервер работает с ним, и MKV-файлы теперь воспроизводятся в браузере.",
 	"GStreamer download":          "Загрузка GStreamer",
 	"GStreamer was not installed": "GStreamer не установлен",
