@@ -138,9 +138,9 @@ const torrQueueFetch = `$playerOpen && $activeHash && @get('/api/torrents/queue?
 // torrWheelVolume turns the volume up as the wheel or the fingers go up,
 // down as they go down: 5% a mouse notch, finer on a trackpad. Macs scroll
 // "naturally" (inverted: fingers up scroll down), which Safari reports and
-// other browsers leave to guess from the platform. Over an open menu the
-// wheel scrolls the menu instead.
-const torrWheelVolume = `if (!evt.deltaY || evt.target.closest('.dropdown-content')) return
+// other browsers leave to guess from the platform. Over an open menu or an
+// error the wheel scrolls that instead.
+const torrWheelVolume = `if (!evt.deltaY || evt.target.closest('.dropdown-content, [role=alert]')) return
 evt.preventDefault()
 const inverted = evt.webkitDirectionInvertedFromDevice ?? (` + onMac + `)
 const px = (evt.deltaMode ? evt.deltaY * 40 : evt.deltaY) * (inverted ? -1 : 1)
@@ -2922,11 +2922,11 @@ func torrPlayerModalFor(browser bool) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 205, "\"></p><!-- The browser refused the stream (player.js names the format it cannot decode). --><div class=\"absolute inset-0 z-20 grid place-items-center p-6 bg-base-content/90\" data-show=\"$_unplayable\" role=\"alert\"><div class=\"max-w-md text-center space-y-2 text-base-100\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 205, "\"></p><!-- The browser refused the stream (player.js names the format it cannot decode). --><div class=\"absolute inset-0 z-20 grid place-items-center overflow-y-auto p-3 sm:p-6 bg-base-content/90\" data-show=\"$_unplayable\" role=\"alert\"><div class=\"max-w-md text-center space-y-2 text-base-100\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = Icon("circle-alert", "size-8 mx-auto text-warning").Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = Icon("circle-alert", "size-8 mx-auto text-warning max-sm:hidden").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -3068,11 +3068,11 @@ func torrPlayerModalFor(browser bool) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 217, "</p></div></div><!-- The torrent server could not run the conversion (player.js names why). --><div class=\"absolute inset-0 z-20 grid place-items-center p-6 bg-base-content/90\" data-show=\"$_hlsProblem && !$_unplayable\" role=\"alert\"><div class=\"max-w-md text-center space-y-3 text-base-100\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 217, "</p></div></div><!-- The torrent server could not run the conversion (player.js names why). --><div class=\"absolute inset-0 z-20 grid place-items-center overflow-y-auto p-3 sm:p-6 bg-base-content/90\" data-show=\"$_hlsProblem && !$_unplayable\" role=\"alert\"><div class=\"max-w-md text-center space-y-3 text-base-100\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = Icon("circle-alert", "size-8 mx-auto text-warning").Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = Icon("circle-alert", "size-8 mx-auto text-warning max-sm:hidden").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -4576,7 +4576,7 @@ func torrConfirmModalFor(browser bool) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = removeConfirmModal("torr-confirm-modal", "confirmOpen", tr(ctx, "Remove torrent?"), "confirmName", tr(ctx, "will be removed from your torrent server. This cannot be undone."), confirmRemove(browser)).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = removeConfirmModal("torr-confirm-modal", "confirmOpen", tr(ctx, "Remove torrent?"), "confirmName", tr(ctx, "will be removed from your torrent server. This cannot be undone."), confirmRemove(ctx, browser)).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
