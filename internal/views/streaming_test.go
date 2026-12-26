@@ -13,7 +13,7 @@ import (
 
 // engineInfo is an engine that answered; hls says it converts.
 func engineInfo(hls bool) torrents.Info {
-	return torrents.Info{Name: "seedpipe", Version: "1.5.1", HLS: torrents.Capability{Known: true, Available: hls}}
+	return torrents.Info{Name: "seedpipe", Version: "1.6.0", HLS: torrents.Capability{Known: true, Available: hls}}
 }
 
 // testLinks stands in for the signed share links the server makes.
@@ -550,7 +550,7 @@ func TestAnUnplayableFileOffersTheAlternativeThatApplies(t *testing.T) {
 		t.Errorf("with HLS the notice should switch to it:\n%s", notice)
 	}
 	for _, want := range []string{
-		`data-show="$gstKnown && !$gst"`, "started with --web-hls, and GStreamer installed",
+		`data-show="$gstKnown && !$gst"`, "needs seedpipe started with --web-hls, and GStreamer installed",
 		`data-show="$gst && !$_mkv"`, "converts only MKV files",
 		`data-show="!$gstKnown"`, "Couldn't check whether this server can convert it to HLS",
 		"for VLC, another player or your TV",
@@ -694,7 +694,7 @@ func TestTheStreamingPageSaysHowSeedpipeIs(t *testing.T) {
 		return html.UnescapeString(render(t, views.TorrentServer(testUser, "Your seedpipe", "", testLinks, info, nil, views.GStreamerSetup{})))
 	}
 	online := page(engineInfo(false))
-	if !strings.Contains(online, ">1.5.1<") || strings.Contains(online, "does not answer yet") {
+	if !strings.Contains(online, ">1.6.0<") || strings.Contains(online, "does not answer yet") {
 		t.Error("the status line lacks seedpipe's version, or says it does not answer")
 	}
 	offline := page(torrents.Info{Name: "seedpipe"})
@@ -711,8 +711,17 @@ func TestTheStreamingPageSaysHowSeedpipeIs(t *testing.T) {
 // seedpipe converts MKV for this player only, as a session the player
 // drives, and the page says why a conversion could not run.
 func TestHLSPlaysHereOnlyAndSaysWhyItCouldNotRun(t *testing.T) {
-	out := torrPageWith(t, torrents.File{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}, torrents.File{Number: 2, Path: "dir/movie.mp4", Size: 1 << 30})
-	if n := len(regexp.MustCompile(`<button[^>]*data-action="play"[^>]*data-index="2"[^>]*data-kind="hls"`).FindAllString(out, -1)); n != 0 {
+	out := torrPageWith(t, torrents.File{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}, torrents.File{Number: 2, Path: "dir/movie.mp4", Size: 1 << 30}, torrents.File{Number: 3, Path: "dir/movie.3D.mk3d", Size: 1 << 30})
+	hls := map[string]bool{}
+	for _, button := range regexp.MustCompile(`<button[^>]*data-action="play"[^>]*>`).FindAllString(out, -1) {
+		if strings.Contains(button, `data-kind="hls"`) {
+			hls[regexp.MustCompile(`data-index="(\d)"`).FindStringSubmatch(button)[1]] = true
+		}
+	}
+	if !hls["1"] || !hls["3"] {
+		t.Errorf("an MKV and an MK3D, an MKV in 3D, should offer HLS: %v", hls)
+	}
+	if hls["2"] {
 		t.Error("an MP4 offers HLS, which only MKV files have")
 	}
 	for _, want := range []string{

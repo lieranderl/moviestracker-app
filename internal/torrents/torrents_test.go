@@ -44,6 +44,17 @@ func TestSizesAndVideoFilesAreToldForPeople(t *testing.T) {
 	if !torrents.IsVideoFile("test.mkv") || !torrents.IsVideoFile("movie.mp4") {
 		t.Errorf("expected video files to be recognized")
 	}
+	// Every video seedpipe streams, 3D films and TV recordings included.
+	for _, name := range []string{"Film.MK3D", "recording.trp", "recording.tp", "disc.m2t", "disc.mts", "old.mpg", "clip.ogv", "phone.3gp"} {
+		if !torrents.IsVideoFile(name) {
+			t.Errorf("%s is not taken for a video", name)
+		}
+	}
+	for name, want := range map[string]bool{"Film.mkv": true, "Film.MK3D": true, "Film.mp4": false, "Film.webm": false, "mkv": false} {
+		if got := torrents.IsMatroska(name); got != want {
+			t.Errorf("IsMatroska(%q) = %t, want %t", name, got, want)
+		}
+	}
 	if torrents.IsVideoFile("image.jpg") || torrents.IsVideoFile("sub.srt") {
 		t.Errorf("expected non-video files to not be recognized")
 	}

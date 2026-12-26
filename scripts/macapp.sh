@@ -38,8 +38,8 @@ for arch in arm64 amd64; do
     -ldflags "-s -w -X main.version=$version -X main.sharedTMDBKey=$shared_tmdb_key -X main.sharedJacRedKey=$shared_jacred_key" -o "$work/moviestracker-$arch" ./cmd/server
 done
 lipo -create -output "$contents/MacOS/moviestracker-server" "$work/moviestracker-arm64" "$work/moviestracker-amd64"
-# seedpipe's HLS build: two universal programs side by side (seedpipe finds
-# seedpipe-hls-worker beside itself), with their licences.
+# seedpipe: two universal programs side by side (it finds seedpipe-hls-worker
+# beside itself), with their licences.
 if [ -n "${SEEDPIPE_FROM:-}" ]; then
   install -m 0755 "$SEEDPIPE_FROM/seedpipe" "$contents/MacOS/seedpipe"
   install -m 0755 "$SEEDPIPE_FROM/seedpipe-hls-worker" "$contents/MacOS/seedpipe-hls-worker"

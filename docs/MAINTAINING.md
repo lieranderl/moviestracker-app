@@ -163,7 +163,7 @@ and serves, and that the user store works with Firestore's emulator.
   file nor the token is sent to Cloud Run. After an add, the browser relays the
   updated list for rendering.
   Files play Direct from links seedpipe signs (`POST …/playback`, 12 hours),
-  or, for MKV files with seedpipe's HLS build (`serve --web-hls`), through
+  or, for MKV files with GStreamer installed (`serve --web-hls`), through
   hls.js from a conversion session per viewer, closed with the player. The
   browser relays the torrent with its `/status`, the file's `/info` and its
   tracks to signed-in rendering endpoints; audio tracks, subtitles,
@@ -298,7 +298,10 @@ directive signs the uninstaller too.
 - seedpipe and its HLS worker are pinned by version and SHA-256 in
   `internal/seedpipe/seedpipe.lock` (the Docker image too). Installs can move to a newer
   seedpipe of the same major version by themselves (Settings → Sources), so the pin is the
-  oldest one Moviestracker must work with.
+  oldest one Moviestracker must work with. Since 1.6.0 seedpipe's normal archives
+  hold the HLS worker and there are no `-hls` ones, which Moviestracker 0.18 and
+  older look for: those are offered nothing newer than seedpipe 1.5.2 until they
+  are updated themselves.
 - The Docker base images are pinned by tag and digest in the `Dockerfile`;
   GStreamer in the image is Debian 13's.
 - GStreamer for the Mac app is pinned in `macos/install-gstreamer.sh`. On
@@ -313,6 +316,6 @@ at least a week old (`scripts/update-pins.sh`, which you can also run
 yourself: it takes the `.sha256sum` beside GStreamer's installer and the one
 PyPI publishes for each Windows package (once all of them are uploaded), and
 skips GStreamer's odd, development minor versions). CI builds and tests the apps and the image with
-it; before merging, play an MKV (HLS) and an MP4 (Direct) in the Mac app. seedpipe is moved by hand (`internal/seedpipe/seedpipe.lock`, with its `-hls` archives); a bump needs the same check, and an MKV played as HLS in the web app against `seedpipe-hls serve --web-hls`. The
+it; before merging, play an MKV (HLS) and an MP4 (Direct) in the Mac app. seedpipe is moved by hand (`internal/seedpipe/seedpipe.lock`); a bump needs the same check, and an MKV played as HLS in the web app against `seedpipe serve --web-hls`. The
 next release carries the new versions to everyone. Installed apps can move to a
 newer seedpipe before that (Settings → Sources); nothing else updates on its own.

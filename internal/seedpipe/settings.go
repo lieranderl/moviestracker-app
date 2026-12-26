@@ -103,8 +103,8 @@ func (e *Engine) Settings(ctx context.Context) (Settings, error) {
 // SaveSettings saves changes (int64 or bool, by field) and returns the
 // settings after it. seedpipe replaces every saved value at once, so the
 // others are read first and sent back; a value that is seedpipe's default is
-// left unsaved, to follow the default of a later seedpipe. Speed limits apply
-// at once, the rest at the next start (Restart).
+// left unsaved, to follow the default of a later seedpipe. Speed limits and
+// no_upload apply at once, the rest at the next start (Restart).
 func (e *Engine) SaveSettings(ctx context.Context, changes map[string]any) (Settings, error) {
 	e.settings.Lock()
 	defer e.settings.Unlock()

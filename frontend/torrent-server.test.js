@@ -194,20 +194,20 @@ test("a batch adds valid entries and continues after a failure", async () => {
 
 test("a server is checked with its token for its version and HLS", async () => {
   client.tsSaveToken(server, "s3cret");
-  serve(() => Response.json({ version: "1.5.1", hls: true }));
+  serve(() => Response.json({ version: "1.6.0", hls: true }));
   const { el, events } = heard("ts-status");
   await client.tsCheck(el, server);
   const [target, init] = requests.mock.calls[0];
   expect(target.href).toBe(`${server}/api/v1/status`);
   expect(init.headers.Authorization).toBe("Bearer s3cret");
-  expect(events.at(-1)).toEqual({ checking: false, ok: true, version: "seedpipe 1.5.1", hls: true, hlsKnown: true, problem: "", status: 0 });
+  expect(events.at(-1)).toEqual({ checking: false, ok: true, version: "seedpipe 1.6.0", hls: true, hlsKnown: true, problem: "", status: 0 });
   serve(() => new Response("", { status: 401 }));
   await client.tsCheck(el, server);
   expect(events.at(-1)).toMatchObject({ ok: false, hlsKnown: false, problem: "login", status: 401 });
 });
 
 test("a file-menu check reports readiness apart from the list's connection", async () => {
-  serve(() => Response.json({ version: "1.5.1", hls: true }));
+  serve(() => Response.json({ version: "1.6.0", hls: true }));
   const { el, events } = heard("ts-status");
   const readiness = [];
   el.addEventListener("ts-readiness", (evt) => readiness.push(evt.detail));
@@ -294,7 +294,8 @@ test("a player closed while its link is signed does not start", async () => {
 test("a file played as HLS offers seedpipe's tracks, once it has read them", async () => {
   let reads = 0;
   const tracks = [{ id: "2", kind: "audio", codec: "A_AC3", language: "rus", name: "Dub", default: true, enabled: true, supported: true }];
-  serveTorrent([{ index: 0, path: ["Sintel", "Sintel.mkv"], bytes: 10 }, { index: 1, path: ["Sintel", "Trailer.mp4"], bytes: 1 }], {
+  serveTorrent([{ index: 0, path: ["Sintel", "Sintel.mkv"], bytes: 10 }, { index: 1, path: ["Sintel", "Trailer.mp4"], bytes: 1 }, { index: 2, path: ["Sintel", "Sintel 3D.mk3d"], bytes: 9 }], {
+    "/files/2/tracks": () => Response.json({ state: "ready", tracks }),
     "/files/0/tracks": () => Response.json(reads++ === 0 ? { state: "pending", tracks: [] } : { state: "ready", tracks }),
   });
   const { el, events } = heard("ts-player");
@@ -305,6 +306,9 @@ test("a file played as HLS offers seedpipe's tracks, once it has read them", asy
   await client.tsPlayerLoad(el, "https://tracks.example", hash, 2, "hls", 8);
   expect(events.at(-1)).toMatchObject({ nonce: 8, mkv: false, tracks: null });
   expect(reads).toBe(2);
+  // An MK3D is an MKV in 3D.
+  await client.tsPlayerLoad(el, "https://tracks.example", hash, 3, "hls", 9);
+  expect(events.at(-1)).toMatchObject({ nonce: 9, mkv: true, tracks: { state: "ready", tracks } });
 });
 
 test("a file whose name could not be read is still offered for conversion", async () => {

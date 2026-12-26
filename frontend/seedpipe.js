@@ -258,7 +258,7 @@ export const resumeAt = async (url, hash, index) => {
 // file to HLS for a browser that cannot play it. Unlike the calls above,
 // these reject with an Error whose problem is call's kind or one of their
 // own: "busy" (both of seedpipe's sessions in use), "unconvertible" (no such
-// torrent, or a file that is not .mkv), "unavailable" (HLS is off) and, for a
+// torrent, or a file that is not .mkv or .mk3d), "unavailable" (HLS is off) and, for a
 // session, "expired". The player consumes them as rejections.
 
 // slugProblems are seedpipe's problem types the player tells apart.

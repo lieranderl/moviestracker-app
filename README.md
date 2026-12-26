@@ -88,9 +88,11 @@ and sign in with an account.
 Sign in with Google at [moviestracker.net](https://moviestracker.net). Favourites
 and settings are kept in your account. The web version runs no torrent server:
 your browser talks to your own seedpipe directly, which must be at an `https://`
-address or on the same computer (for example `http://localhost:7373`). It no
-longer works with TorrServer: add a seedpipe on the Streaming page, then remove
-the TorrServer saved there.
+address or on the same computer (for example `http://localhost:7373`). To play
+MKV in the browser, install GStreamer and start seedpipe 1.6 or newer with
+`--web-hls`; the Streaming page has the commands. The web version no longer works
+with TorrServer: add a seedpipe on the Streaming page, then remove the TorrServer
+saved there.
 
 ### Verify a download
 
