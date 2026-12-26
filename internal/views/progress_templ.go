@@ -66,7 +66,7 @@ const webResumeFetch = "tsTimecode($tsSelected, d.hash, d.index).then(at => { if
 // TorrResume offers to jump to where the user stopped in a file; at 0 it
 // offers nothing. Its state ($_resume, $_resumeAt) is patched with it; it
 // hides once answered, once the video passes that point or another file
-// opens.
+// opens, and while an error is shown, whose buttons it would lie over.
 func TorrResume(hash string, index int, at time.Duration) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -95,9 +95,9 @@ func TorrResume(hash string, index int, at time.Duration) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var2 string
-			templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("$_resume === '%s' && $activeHash.toLowerCase() === '%s' && +$activeFileIndex === %d && $_time < $_resumeAt", key, strings.ToLower(hash), index)).Resolve(ctx)
+			templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("$_resume === '%s' && $activeHash.toLowerCase() === '%s' && +$activeFileIndex === %d && $_time < $_resumeAt && !$_unplayable && !$_hlsProblem", key, strings.ToLower(hash), index)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/progress.templ`, Line: 68, Col: 172}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/progress.templ`, Line: 68, Col: 206}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
 			if templ_7745c5c3_Err != nil {

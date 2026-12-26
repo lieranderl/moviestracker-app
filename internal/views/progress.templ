@@ -57,7 +57,7 @@ const webResumeFetch = "tsTimecode($tsSelected, d.hash, d.index).then(at => { if
 // TorrResume offers to jump to where the user stopped in a file; at 0 it
 // offers nothing. Its state ($_resume, $_resumeAt) is patched with it; it
 // hides once answered, once the video passes that point or another file
-// opens.
+// opens, and while an error is shown, whose buttons it would lie over.
 templ TorrResume(hash string, index int, at time.Duration) {
 	<div id="torr-resume" class="absolute left-3 bottom-20 z-30">
 		if at > 0 {
@@ -65,7 +65,7 @@ templ TorrResume(hash string, index int, at time.Duration) {
 			<div
 				role="status"
 				class="alert alert-soft shadow-xl py-2 text-sm"
-				data-show={ fmt.Sprintf("$_resume === '%s' && $activeHash.toLowerCase() === '%s' && +$activeFileIndex === %d && $_time < $_resumeAt", key, strings.ToLower(hash), index) }
+				data-show={ fmt.Sprintf("$_resume === '%s' && $activeHash.toLowerCase() === '%s' && +$activeFileIndex === %d && $_time < $_resumeAt && !$_unplayable && !$_hlsProblem", key, strings.ToLower(hash), index) }
 			>
 				@Icon("history", "size-4")
 				<span>{ trf(ctx, "Resume from %s", clockTime(at)) }</span>

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/views"
@@ -878,5 +879,15 @@ func TestHLSPlaysHereOnlyAndSaysWhyItCouldNotRun(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("page lacks %q", want)
 		}
+	}
+}
+
+// The offer to resume lies over the video's lower left, where an error's
+// buttons are on a phone held sideways. It waits until the error is gone.
+func TestTheResumeOfferLeavesAnErrorsButtonsFree(t *testing.T) {
+	out := html.UnescapeString(render(t, views.TorrResume(strings.Repeat("a", 40), 1, 2*time.Minute)))
+	show := regexp.MustCompile(`role="status"[^>]*? data-show="([^"]*)"`).FindStringSubmatch(out)
+	if show == nil || !strings.Contains(show[1], "!$_unplayable && !$_hlsProblem") {
+		t.Errorf("the offer to resume shows over an error: %q", show)
 	}
 }
