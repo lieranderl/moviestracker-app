@@ -374,22 +374,8 @@ func (m *Memory) AddUpdates(ctx context.Context, uid string, updates []Update) e
 func (m *Memory) Updates(_ context.Context, uid, after string) ([]Update, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := slices.Collect(maps.Values(m.user(uid).updates))
-	slices.SortFunc(out, newestFound)
-	if after != "" {
-		at, id, err := parseCursor(after)
-		if err != nil {
-			return nil, "", err
-		}
-		last := Update{FoundAt: at}
-		out = slices.DeleteFunc(out, func(u Update) bool {
-			return newestFound(u, last) < 0 || (u.FoundAt.Equal(at) && u.ID() >= id)
-		})
-	}
-	if len(out) <= updateLimit {
-		return out, "", nil
-	}
-	return out[:updateLimit], updateCursor(out[updateLimit-1]), nil
+	kept := slices.Collect(maps.Values(m.user(uid).updates))
+	return pageOf(kept, func(u Update) time.Time { return u.FoundAt }, Update.ID, after, updateLimit)
 }
 
 // UnseenUpdates implements Store.

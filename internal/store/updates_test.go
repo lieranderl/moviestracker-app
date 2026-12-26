@@ -99,6 +99,36 @@ func TestUpdatesComeAPageAtATimeNewestFirst(t *testing.T) {
 	})
 }
 
+// A page can end among updates found at the same moment: the next one goes on
+// with the rest of them.
+func TestAPageOfUpdatesCanEndAmongThoseOfOneMoment(t *testing.T) {
+	eachStore(t, func(t *testing.T, s store.Store, uid string, _ *time.Time) {
+		ctx := context.Background()
+		updates := manyUpdates(130)
+		for i := range updates {
+			updates[i].FoundAt = now
+		}
+		if err := s.AddUpdates(ctx, uid, updates); err != nil {
+			t.Fatal(err)
+		}
+		first, next, err := s.Updates(ctx, uid, "")
+		if err != nil || len(first) != 100 || next == "" {
+			t.Fatalf("first page = %d updates, next %q, %v; want 100 and more", len(first), next, err)
+		}
+		rest, last, err := s.Updates(ctx, uid, next)
+		if err != nil || len(rest) != 30 || last != "" {
+			t.Fatalf("second page = %d updates, next %q, %v; want the other 30 and no more", len(rest), last, err)
+		}
+		seen := map[int]bool{}
+		for _, u := range append(first, rest...) {
+			seen[u.TMDBID] = true
+		}
+		if len(seen) != 130 {
+			t.Errorf("listed %d of 130 updates", len(seen))
+		}
+	})
+}
+
 // Only the updates the user was shown become seen; the count of unseen
 // ones covers every update, not just the newest page.
 func TestOnlyTheUpdatesShownBecomeSeen(t *testing.T) {
