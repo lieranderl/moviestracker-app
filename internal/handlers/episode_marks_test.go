@@ -89,6 +89,14 @@ func TestAUserTicksOffEpisodesAndSeesTheNextUnwatched(t *testing.T) {
 	}
 }
 
+// A season TMDB does not have is no outage: trying again cannot help.
+func TestEpisodesOfASeasonTMDBDoesNotHaveCannotBeMarked(t *testing.T) {
+	s, cookie := severanceServer(t)
+	if res := requestWith(t, s, http.MethodPost, "/api/episodes?tv=95396&season=9&episode=1&watched=1", cookie); res.Code != http.StatusNotFound {
+		t.Errorf("marking an episode of season 9 = %d, want 404:\n%s", res.Code, res.Body)
+	}
+}
+
 // requestWith sends a request with the given cookies.
 func requestWith(t *testing.T, s *Server, method, path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()

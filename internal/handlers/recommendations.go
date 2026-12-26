@@ -214,7 +214,8 @@ func (rc *Recommendations) patchRows(w http.ResponseWriter, r *http.Request, uid
 
 // handleFeedback gives or takes back the user's feedback on a recommended
 // title (?type=, ?id=, ?feedback=notInterested|moreLikeThis, ?on=1|0), or
-// forgets it all (/reset), and patches the rows.
+// forgets it all (/reset), and patches the rows; what was not saved is told
+// in the page's toast.
 func (rc *Recommendations) handleFeedback(w http.ResponseWriter, r *http.Request) {
 	uid, ok := rc.user(r)
 	if !ok {
@@ -231,7 +232,7 @@ func (rc *Recommendations) handleFeedback(w http.ResponseWriter, r *http.Request
 		defer cancel()
 		if err := feedback.ResetFeedback(ctx, uid); err != nil {
 			slog.Warn("resetting recommendation feedback failed", "error", logError(err))
-			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+			PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
 			return
 		}
 		rc.patchRows(w, r, uid, nil)
@@ -255,7 +256,7 @@ func (rc *Recommendations) handleFeedback(w http.ResponseWriter, r *http.Request
 	defer cancel()
 	if err := feedback.SetFeedback(ctx, uid, which, store.TitleRef{Kind: kind, TMDBID: id, Title: item.Title}, on); err != nil {
 		slog.Warn("saving recommendation feedback failed", "error", logError(err))
-		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
 		return
 	}
 	var undone *tmdb.MediaItem

@@ -38,6 +38,13 @@ func (readOnlyStore) AddToList(context.Context, string, string, store.ListTitle)
 func (readOnlyStore) RemoveFromList(context.Context, string, string, string, int) error {
 	return errReadOnly
 }
+func (readOnlyStore) MarkEpisodes(context.Context, string, int, int, []int, bool) error {
+	return errReadOnly
+}
+func (readOnlyStore) SetFeedback(context.Context, string, store.Feedback, store.TitleRef, bool) error {
+	return errReadOnly
+}
+func (readOnlyStore) ResetFeedback(context.Context, string) error { return errReadOnly }
 func (readOnlyStore) RemoveCustomList(context.Context, string, string) error { return errReadOnly }
 func (readOnlyStore) ShareList(context.Context, string, string, bool) (store.CustomList, error) {
 	return store.CustomList{}, errReadOnly
@@ -81,11 +88,16 @@ func TestAUserIsToldWhenTheirChangeWasNotSaved(t *testing.T) {
 		{http.MethodDelete, "/api/lists/" + l.ID + "/titles?type=movie&id=438631&from=list", notSaved},
 		{http.MethodDelete, "/api/lists/" + l.ID, notSaved},
 		{http.MethodPost, "/api/lists/" + l.ID + "/share", notSaved},
+		{http.MethodPost, "/api/episodes?tv=95396&season=1&episode=1&watched=1", notSaved},
+		{http.MethodPost, "/api/episodes/season?tv=95396&season=1&watched=0", notSaved},
+		{http.MethodPost, "/api/recommendations/feedback?type=movie&id=438631&feedback=notInterested&on=1", notSaved},
+		{http.MethodPost, "/api/recommendations/feedback?type=movie&id=438631&feedback=moreLikeThis&on=1", notSaved},
+		{http.MethodPost, "/api/recommendations/feedback/reset", notSaved},
 	} {
 		wantUnsaved(t, tc.method+" "+tc.path, send(t, h, tc.method, tc.path, session), tc.why)
 	}
 	wantUnsaved(t, "saving a note", sendSignals(t, h, http.MethodPost, "/api/titles/review?type=movie&id=438631", `{"reviewRating":0,"reviewNote":"Anna recommends it"}`, session), notSaved)
-	for _, page := range []string{"/movie/438631", "/tv/95396", "/alerts", "/lists/c/" + l.ID} {
+	for _, page := range []string{"/", "/movie/438631", "/tv/95396", "/alerts", "/lists/c/" + l.ID} {
 		if !strings.Contains(getWith(t, h, page, session).Body.String(), `data-text="$_quickToast"`) {
 			t.Errorf("%s has no toast to say so", page)
 		}
@@ -107,6 +119,8 @@ func TestAUserIsToldWhenTMDBKeepsAChangeFromBeingSaved(t *testing.T) {
 		"/api/follow?id=95396",
 		"/api/favorites?type=movie&id=438631",
 		"/api/lists/" + l.ID + "/titles?type=movie&id=438631",
+		"/api/episodes?tv=95396&season=1&episode=1&watched=1",
+		"/api/episodes/season?tv=95396&season=1&watched=1",
 	} {
 		wantUnsaved(t, "POST "+path, send(t, h, http.MethodPost, path, session), tmdbSilent)
 	}
