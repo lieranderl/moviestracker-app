@@ -10,8 +10,10 @@ import (
 )
 
 // heroTick advances the billboard once per second:
-//   - hovered or paused: after 3s start the trailer of the current slide
-//   - otherwise: rotate to the next slide every 5s
+//   - hovered or paused: after 3s start the trailer of the current slide,
+//     unless the viewer stopped it
+//   - otherwise: rotate to the next slide every 5s, but not from under a
+//     keyboard user
 //
 // For a viewer who asked for reduced motion it does nothing: slides change
 // and trailers play only when they choose.
@@ -19,15 +21,21 @@ const heroTick = `
 if ($heroReduced) return
 $heroElapsed++
 if ($heroPaused || $heroHovered) {
-	if ($heroElapsed >= 3) { $heroPlayTrailer = true }
-} else if ($heroElapsed >= 5) {
+	if ($heroElapsed >= 3 && !$heroStopped) { $heroPlayTrailer = true }
+} else if ($heroElapsed >= 5 && !$heroFocused) {
 	$heroSlide = ($heroSlide + 1) % $heroTotal
 	$heroElapsed = 0
 }
 `
 
-// heroGoto is appended to any slide change; it resets the timer and trailer.
-const heroGoto = `; $heroElapsed = 0; $heroPlayTrailer = false`
+// heroGoto is appended to any slide change; it resets the timer and trailer,
+// and ends the hold of a preview.
+const heroGoto = `; $heroElapsed = 0; $heroPlayTrailer = false; $heroStopped = false; $heroPaused = false`
+
+// heroPreview plays the current slide's trailer, or stops the one playing,
+// however it started; a stopped one stays so until the viewer plays it,
+// changes the slide or points at the billboard anew.
+const heroPreview = `$heroPlayTrailer = !$heroPlayTrailer; $heroPaused = $heroPlayTrailer; $heroStopped = !$heroPlayTrailer; $heroElapsed = 0`
 
 // heroMute toggles trailer audio through the YouTube IFrame postMessage API
 // (third-party control: the one allowed imperative exception).
@@ -58,7 +66,7 @@ templ Movies(user *auth.User, hero []tmdb.MediaItem, movies []tmdb.MediaItem, se
 				}
 				@recommendationsSlot()
 				for _, r := range rails {
-					@homeRailSection(r, map[string][]tmdb.MediaItem{"trending-movies": movies, "trending-series": series})
+					@homeRailSection(r, map[string][]tmdb.MediaItem{"trending-movies": movies, "trending-series": series}, !discover && user.IsAdmin())
 				}
 				if discover {
 					<div class="hidden" data-init="@get('/api/discover')"></div>
@@ -75,10 +83,12 @@ templ HeroBillboard(items []tmdb.MediaItem) {
 		<section
 			aria-roledescription="carousel"
 			aria-label={ tr(ctx, "Trending highlights") }
-			data-signals={ fmt.Sprintf("{ heroSlide: 0, heroTotal: %d, heroPaused: false, heroHovered: false, heroElapsed: 0, heroPlayTrailer: false, heroMuted: true, heroReduced: matchMedia('(prefers-reduced-motion: reduce)').matches }", len(items)) }
+			data-signals={ fmt.Sprintf("{ heroSlide: 0, heroTotal: %d, heroPaused: false, heroHovered: false, heroFocused: false, heroStopped: false, heroElapsed: 0, heroPlayTrailer: false, heroMuted: true, heroReduced: matchMedia('(prefers-reduced-motion: reduce)').matches }", len(items)) }
 			data-on-interval__duration.1s={ heroTick }
-			data-on:mouseenter="$heroHovered = true; if (!$heroPlayTrailer) { $heroElapsed = 0 }"
+			data-on:mouseenter="$heroHovered = true; $heroStopped = false; if (!$heroPlayTrailer) { $heroElapsed = 0 }"
 			data-on:mouseleave="$heroHovered = false; if (!$heroPaused) { $heroPlayTrailer = false; $heroElapsed = 0 }"
+			data-on:focusin="$heroFocused = evt.target.matches(':focus-visible')"
+			data-on:focusout="if ($heroFocused && !el.contains(evt.relatedTarget)) { $heroFocused = false; $heroElapsed = 0 }"
 			class="relative w-full overflow-hidden bg-base-300"
 		>
 			if req := heroIMDbRequest(items); req != "" {
@@ -241,20 +251,22 @@ templ heroSlide(idx, total int, item tmdb.MediaItem) {
 						@Icon("info", "size-4")
 						{ tr(ctx, "More info") }
 					</a>
-					<button
-						type="button"
-						data-on:click="$heroPaused = !$heroPaused; $heroPlayTrailer = $heroPaused; $heroElapsed = 0"
-						data-attr:aria-pressed="$heroPaused"
-						class="btn btn-ghost text-white border-white/30 hover:bg-white/10 gap-2"
-					>
-						<span data-class:hidden="$heroPaused">
-							@Icon("play", "size-4 fill-current")
-						</span>
-						<span class="hidden" data-class:hidden="!$heroPaused">
-							@Icon("square", "size-4 fill-current")
-						</span>
-						<span data-text={ "$heroPaused ? " + trJS(ctx, "Stop Preview") + " : " + trJS(ctx, "Play Preview") }>{ tr(ctx, "Play Preview") }</span>
-					</button>
+					if item.TrailerKey != "" {
+						<button
+							type="button"
+							data-on:click={ heroPreview }
+							data-attr:aria-pressed="$heroPlayTrailer"
+							class="btn btn-ghost text-white border-white/30 hover:bg-white/10 gap-2"
+						>
+							<span data-class:hidden="$heroPlayTrailer">
+								@Icon("play", "size-4 fill-current")
+							</span>
+							<span class="hidden" data-class:hidden="!$heroPlayTrailer">
+								@Icon("square", "size-4 fill-current")
+							</span>
+							<span data-text={ "$heroPlayTrailer ? " + trJS(ctx, "Stop Preview") + " : " + trJS(ctx, "Play Preview") }>{ tr(ctx, "Play Preview") }</span>
+						</button>
+					}
 				</div>
 			</div>
 		</div>

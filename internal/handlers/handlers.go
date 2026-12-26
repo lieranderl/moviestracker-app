@@ -70,7 +70,6 @@ type Server struct {
 	progress           *Progress                         // where each account stopped watching
 	titleStates        *TitleStates                      // what each account wants to watch or watched
 	accountData        sync.RWMutex
-	localPresets       *store.DiscoveryPresetFile
 	localMappings      *store.EpisodeMappingFile
 	localProgress      *store.ProgressFile
 	customLists        *CustomLists        // the lists each account makes
@@ -86,6 +85,7 @@ type Server struct {
 	hlsPlays           hlsPlays      // who plays each seedpipe conversion
 	setupCode          string        // lets another device create the first admin
 	titles             *TitleMatcher // looks up torrents' titles on TMDB
+	libraryFiles       []libraryFile // what each account saved
 }
 
 // NewServer initializes all HTTP routes and returns the configured Server.
@@ -149,7 +149,6 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.localPresets = presets
 	presetHandlers := NewDiscoveryPresets(presets, s.username, s.Catalog)
 	presetHandlers.guard = &s.accountData
 	s.KeepDiscoveryPresets(presetHandlers)
@@ -195,6 +194,18 @@ func NewServer(cfg Config) (*Server, error) {
 	filters, err := store.OpenFilterFile(filepath.Join(cfg.Store.Dir(), "filters.json"))
 	if err != nil {
 		return nil, err
+	}
+	s.libraryFiles = []libraryFile{
+		{"discovery-presets.json", presets.DeleteAccountPresets},
+		{"progress.json", progress.DeleteAccountProgress},
+		{"titles.json", titles.DeleteAccountTitles},
+		{"lists.json", lists.DeleteAccountLists},
+		{"episodes.json", episodes.DeleteAccountEpisodes},
+		{"episode-mappings.json", mappings.DeleteAccountMappings},
+		{"follows.json", follows.DeleteAccountFollows},
+		{"reviews.json", reviews.DeleteAccountReviews},
+		{"feedback.json", s.feedback.ResetFeedback},
+		{"filters.json", filters.DeleteAccountFilters},
 	}
 	s.releaseFilterPrefs = NewReleaseFilterPrefs(filters, s.username)
 	s.RememberReleaseFilters(s.releaseFilterPrefs)
@@ -285,8 +296,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /readyz", s.handleReadyz)
 
 	// Static Assets
-	fileServer := http.FileServer(http.FS(webstatic.Files))
-	s.mux.Handle("GET /static/", http.StripPrefix("/static/", fileServer))
+	s.mux.Handle("GET /static/", webstatic.Handler())
 
 	// Web Pages
 	s.Register(s.mux, homePath)

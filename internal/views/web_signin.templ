@@ -2,6 +2,7 @@ package views
 
 import (
 	"context"
+	"net/url"
 
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
 )
@@ -34,13 +35,22 @@ func webAppLD(ctx context.Context) map[string]any {
 	}
 }
 
+// googleSignIn starts signing in, to be led to next afterwards.
+func googleSignIn(next string) templ.SafeURL {
+	if next == "" {
+		return "/auth/google"
+	}
+	return templ.SafeURL("/auth/google?next=" + url.QueryEscape(next))
+}
+
 // maxSignInPosters fills the poster wall's four columns three rows deep.
 const maxSignInPosters = 12
 
 // WebSignIn is the cloud web app's sign-in page (internal/web): any verified
-// Google account can sign in. Posters are this week's trending titles, shown
+// Google account can sign in, and is then led to next, a page's address (home
+// when empty). Posters are this week's trending titles, shown
 // beside the steps on wide screens; without them the steps stand alone.
-templ WebSignIn(posters []tmdb.MediaItem) {
+templ WebSignIn(posters []tmdb.MediaItem, next string) {
 	@layoutWithMeta(PageMeta{Title: tr(ctx, "Find movies and series, watch them on your own server"), Description: tr(ctx, homeDescription), Path: "/"}) {
 		@templ.JSONScript("app-ld", webAppLD(ctx)).WithType("application/ld+json")
 		<main class="grow flex flex-col">
@@ -62,7 +72,7 @@ templ WebSignIn(posters []tmdb.MediaItem) {
 						}
 					</ol>
 					<div class="space-y-3">
-						<a href="/auth/google" class="btn btn-primary btn-lg w-full sm:w-auto">
+						<a href={ googleSignIn(next) } class="btn btn-primary btn-lg w-full sm:w-auto">
 							@Icon("log-in", "size-5")
 							{ tr(ctx, "Sign in with Google") }
 						</a>
@@ -81,6 +91,16 @@ templ WebSignIn(posters []tmdb.MediaItem) {
 			</div>
 			@footer(false)
 		</main>
+	}
+}
+
+// WebAccountUnread is what a signed-in visitor gets in place of the sign-in
+// page while the store does not answer.
+templ WebAccountUnread() {
+	@authPageAt(tr(ctx, "Home"), "/") {
+		<div class="card-body">
+			@loadFailed(tr(ctx, "Your data could not be read right now. Please try again in a moment."))
+		</div>
 	}
 }
 

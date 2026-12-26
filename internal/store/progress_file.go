@@ -34,18 +34,17 @@ func (f *ProgressFile) SaveProgress(_ context.Context, uid string, p Progress) e
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	files := f.users[uid]
-	if files == nil {
-		files = map[string]Progress{}
-		f.users[uid] = files
-	}
+	files := editable(f.users[uid])
 	p.UpdatedAt = f.opts.now().UTC()
 	files[id] = p
 	if len(files) > recentWindow {
 		oldest := slices.MinFunc(slices.Collect(maps.Keys(files)), func(a, b string) int { return files[a].UpdatedAt.Compare(files[b].UpdatedAt) })
 		delete(files, oldest)
 	}
-	return f.write()
+	if err := saveUser(f.path, &f.users, uid, files); err != nil {
+		return fmt.Errorf("save progress: %w", err)
+	}
+	return nil
 }
 
 // ResetProgress implements ProgressStore.
@@ -61,20 +60,10 @@ func (f *ProgressFile) ResetProgress(_ context.Context, uid, hash string, index 
 		return nil
 	}
 	p.Position = 0
-	users := maps.Clone(f.users)
-	users[uid] = maps.Clone(f.users[uid])
-	users[uid][id] = p
-	if err := writeJSONFile(f.path, users); err != nil {
+	files := editable(f.users[uid])
+	files[id] = p
+	if err := saveUser(f.path, &f.users, uid, files); err != nil {
 		return fmt.Errorf("reset progress: %w", err)
-	}
-	f.users = users
-	return nil
-}
-
-// write replaces the file with f's progress. f.mu must be held.
-func (f *ProgressFile) write() error {
-	if err := writeJSONFile(f.path, f.users); err != nil {
-		return fmt.Errorf("save progress: %w", err)
 	}
 	return nil
 }
@@ -96,6 +85,17 @@ func (f *ProgressFile) RecentProgress(_ context.Context, uid string, limit int) 
 	f.mu.Lock()
 	all := slices.Collect(maps.Values(f.users[uid]))
 	f.mu.Unlock()
-	slices.SortFunc(all, func(a, b Progress) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	slices.SortFunc(all, lastWatched)
 	return unfinished(all, limit), nil
+}
+
+// DeleteAccountProgress removes the playback positions of a local account, so nobody who
+// gets its username later finds them.
+func (f *ProgressFile) DeleteAccountProgress(_ context.Context, uid string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("delete progress: %w", err)
+	}
+	return nil
 }

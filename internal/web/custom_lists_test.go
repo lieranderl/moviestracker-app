@@ -2,9 +2,11 @@ package web_test
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -76,6 +78,48 @@ func TestAUserAddsAMovieToTheirListFromItsPage(t *testing.T) {
 	}
 }
 
+// The list changed last comes first, so rows trade places after a change:
+// each is known by its list, or the browser would leave the ticks and the
+// keyboard's focus where they were, on another list.
+func TestEachListInThePickerIsKnownByItsRow(t *testing.T) {
+	h, session, users := favorites(t)
+	var ids []string
+	for _, name := range []string{"Weekend", "Kids"} {
+		l, err := users.CreateCustomList(context.Background(), "1098765", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, l.ID)
+	}
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		body := html.UnescapeString(send(t, h, method, "/api/lists/"+ids[0]+"/titles?type=movie&id=438631", session).Body.String())
+		for _, id := range ids {
+			_, row, ok := strings.Cut(body, `<li id="list-pick-`+id+`">`)
+			if row, _, _ = strings.Cut(row, "</li>"); !ok || !strings.Contains(row, `data-list="`+id+`"`) {
+				t.Errorf("%s: the row of list %s is not known by its list:\n%s", method, id, body)
+			}
+		}
+	}
+}
+
+// Why a change failed is no longer so once a later one was saved.
+func TestASavedChangeClearsWhyTheLastOneFailed(t *testing.T) {
+	h, session, users := favorites(t)
+	l, err := users.CreateCustomList(context.Background(), "1098765", "Weekend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []struct{ method, path, signals string }{
+		{http.MethodPost, "/api/lists/" + l.ID + "/titles?type=movie&id=438631", ""},
+		{http.MethodDelete, "/api/lists/" + l.ID + "/titles?type=movie&id=438631", ""},
+		{http.MethodPost, "/api/lists?type=movie&id=438631", `{"listName":"Kids"}`},
+	} {
+		if body := sendSignals(t, h, change.method, change.path, change.signals, session).Body.String(); !strings.Contains(body, `<div id="new-list-error"></div>`) {
+			t.Errorf("%s %s leaves an earlier reason in the dialog:\n%s", change.method, change.path, body)
+		}
+	}
+}
+
 func TestAUserMakesAListForAMovieFromItsPage(t *testing.T) {
 	h, session, users := favorites(t)
 	res := sendSignals(t, h, http.MethodPost, "/api/lists?type=movie&id=438631", `{"listName":"To show Anna"}`, session)
@@ -98,14 +142,68 @@ func TestAUserCannotSeeOrChangeAnotherUsersList(t *testing.T) {
 	if res := getWith(t, h, "/lists/c/"+theirs.ID, session); res.Code != http.StatusNotFound {
 		t.Errorf("another user's list page = %d, want 404", res.Code)
 	}
-	if res := send(t, h, http.MethodPost, "/api/lists/"+theirs.ID+"/titles?type=movie&id=438631", session); res.Code != http.StatusNotFound {
-		t.Errorf("adding to another user's list = %d, want 404", res.Code)
-	}
-	if res := send(t, h, http.MethodDelete, "/api/lists/"+theirs.ID, session); res.Code != http.StatusNotFound {
-		t.Errorf("deleting another user's list = %d, want 404", res.Code)
+	// Answered as for a list that does not exist, which tells nothing of theirs.
+	stamp := regexp.MustCompile(`"_quickID":\d+`) // the time of the answer
+	for _, change := range []struct{ method, path string }{
+		{http.MethodPost, "/titles?type=movie&id=438631"},
+		{http.MethodDelete, "/titles?type=movie&id=438631&from=list"},
+		{http.MethodPost, "/share"},
+		{http.MethodDelete, ""},
+	} {
+		answer := func(list string) string {
+			res := send(t, h, change.method, "/api/lists/"+list+change.path, session)
+			return fmt.Sprint(res.Code, stamp.ReplaceAllString(res.Body.String(), ""))
+		}
+		if got, want := answer(theirs.ID), answer("no-such-list"); got != want || strings.Contains(got, "Private") {
+			t.Errorf("%s %s of another user's list answers\n%s\nwant, as for no list,\n%s", change.method, change.path, got, want)
+		}
 	}
 	if kept, _, _ := users.CustomList(context.Background(), "someone-else", theirs.ID); kept.Name != "Private" || len(kept.Titles) != 0 {
 		t.Errorf("their list is now %+v", kept)
+	}
+}
+
+// A page that was open before its list was deleted, in another tab or on
+// another device, still offers it: what is done there is refused in words,
+// since Datastar drops the body of a 404.
+func TestAUserIsToldThatAListIsGone(t *testing.T) {
+	h, session, users := favorites(t)
+	gone, err := users.CreateCustomList(context.Background(), "1098765", "Weekend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := users.CreateCustomList(context.Background(), "1098765", "Kids")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.RemoveCustomList(context.Background(), "1098765", gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	const why = "This list is gone."
+	list := "/api/lists/" + gone.ID
+
+	add := send(t, h, http.MethodPost, list+"/titles?type=movie&id=438631", session)
+	if body := add.Body.String(); add.Code != http.StatusOK || !strings.Contains(body, `<div id="new-list-error" role="alert"`) || !strings.Contains(body, why) {
+		t.Errorf("ticking it = %d, want the dialog to say %q:\n%s", add.Code, why, body)
+	}
+	takeOut := send(t, h, http.MethodDelete, list+"/titles?type=movie&id=438631", session)
+	wantUnsaved(t, "unticking it", takeOut, why)
+	for what, res := range map[string]*httptest.ResponseRecorder{"ticking": add, "unticking": takeOut} {
+		if body := res.Body.String(); !strings.Contains(body, "data: mode replace\ndata: elements <ul id=\"list-picker\"") || !strings.Contains(body, kept.ID) || strings.Contains(body, gone.ID) {
+			t.Errorf("%s it should leave the lists that are kept:\n%s", what, body)
+		}
+	}
+
+	fromPage := send(t, h, http.MethodDelete, list+"/titles?type=movie&id=438631&from=list", session)
+	wantUnsaved(t, "taking a title out on its page", fromPage, why)
+	if strings.Contains(fromPage.Body.String(), "list-picker") {
+		t.Errorf("the list's page was sent a title's menu:\n%s", fromPage.Body)
+	}
+	wantUnsaved(t, "sharing it", send(t, h, http.MethodPost, list+"/share", session), why)
+	wantUnsaved(t, "no longer sharing it", send(t, h, http.MethodDelete, list+"/share", session), why)
+
+	if res := send(t, h, http.MethodDelete, list, session); !strings.Contains(res.Body.String(), `"redirectUrl":"/lists/want"`) {
+		t.Errorf("deleting it again = %d, want My lists as after deleting it:\n%s", res.Code, res.Body)
 	}
 }
 
@@ -160,6 +258,59 @@ func TestAUserSharesAListByALinkAnyoneCanOpenUntilTheyStop(t *testing.T) {
 	send(t, h, http.MethodDelete, shareURL, session)
 	if res := getWith(t, h, link, httptest.NewRecorder()); res.Code != http.StatusNotFound {
 		t.Errorf("after sharing stopped the link = %d, want 404", res.Code)
+	}
+}
+
+// The language form goes back to the page its Referer names, so a shared
+// list lets this site's own requests name it, and no other site's.
+func TestAVisitorOfASharedListPicksALanguageAndStaysOnIt(t *testing.T) {
+	h, session, users := favorites(t)
+	ctx := context.Background()
+	l, err := users.CreateCustomList(ctx, "1098765", "For Anna")
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(t, h, http.MethodPost, "/api/lists/"+l.ID+"/share", session)
+	kept, _, _ := users.CustomList(ctx, "1098765", l.ID)
+	link := "/l/" + kept.ShareID
+	page := get(t, h, link)
+	if got := page.Header().Get("Referrer-Policy"); page.Code != http.StatusOK || got != "same-origin" {
+		t.Fatalf("GET %s = %d with Referrer-Policy %q, want 200 with same-origin", link, page.Code, got)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/language", strings.NewReader("lang=ru"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Referer", testBaseURL+link)
+	back := httptest.NewRecorder()
+	h.ServeHTTP(back, req)
+	if back.Code != http.StatusSeeOther || back.Header().Get("Location") != link {
+		t.Errorf("picking Russian on the list = %d to %q, want 303 back to %s", back.Code, back.Header().Get("Location"), link)
+	}
+}
+
+// Whoever opens a friend's list and signs in from the navbar comes back to
+// it; the brand still leads home.
+func TestAVisitorOfASharedListSignsInAndComesBackToIt(t *testing.T) {
+	h, session, users := favorites(t)
+	ctx := context.Background()
+	l, err := users.CreateCustomList(ctx, "1098765", "For Anna")
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(t, h, http.MethodPost, "/api/lists/"+l.ID+"/share", session)
+	kept, _, _ := users.CustomList(ctx, "1098765", l.ID)
+	list := "/l/" + kept.ShareID + "?from=anna&n=1"
+	navbar, _, _ := strings.Cut(get(t, h, list).Body.String(), "</header>")
+	links := regexp.MustCompile(`<a href="([^"]*)"`).FindAllStringSubmatch(navbar, -1)
+	if len(links) != 2 || links[0][1] != "/" {
+		t.Fatalf("the signed-out navbar links to %q, want home and the sign-in page", links)
+	}
+	signInPage := get(t, h, html.UnescapeString(links[1][1]))
+	google := regexp.MustCompile(`href="(/auth/google[^"]*)"`).FindStringSubmatch(signInPage.Body.String())
+	if signInPage.Code != http.StatusOK || google == nil {
+		t.Fatalf("Sign in leads to %q = %d, want the sign-in page", links[1][1], signInPage.Code)
+	}
+	if _, back := signInAt(t, h, html.UnescapeString(google[1])); back.Code != http.StatusSeeOther || back.Header().Get("Location") != list {
+		t.Errorf("signing in from the list = %d to %q, want 303 back to %s", back.Code, back.Header().Get("Location"), list)
 	}
 }
 

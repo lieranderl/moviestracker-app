@@ -25,6 +25,10 @@ const (
 	defaultBaseURL  = "https://api.themoviedb.org"
 	defaultTimeout  = 5 * time.Second
 	defaultCacheTTL = 10 * time.Minute
+	// catalogRetry is how long TMDB is not asked again after it failed to give
+	// a list of the catalog: short enough for a visitor who tries again, and
+	// no request at every view while TMDB is down.
+	catalogRetry = 5 * time.Second
 	// heroSize is how many trending titles the home billboard rotates through.
 	heroSize = 7
 )
@@ -43,8 +47,8 @@ type MediaItem struct {
 	VoteAverage  float64 `json:"vote_average"`
 	VoteCount    int     `json:"vote_count"`
 	MediaType    string  `json:"media_type"`
-	// FoundAt is when a release feed's backend last found the title; zero
-	// for TMDB's own lists.
+	// FoundAt is the day a release feed dates the title (see
+	// releases.Release); zero for TMDB's own lists.
 	FoundAt time.Time `json:"-"`
 }
 
@@ -111,7 +115,15 @@ type Catalog struct {
 	Movies    []MediaItem
 	Series    []MediaItem
 	FetchedAt time.Time
-	Stale     bool
+	// Stale tells that TMDB failed to give a list, which is the one before.
+	Stale bool
+}
+
+// keptCatalog is how asking TMDB for a language's catalog last went.
+type keptCatalog struct {
+	catalog Catalog
+	err     error     // why there is no catalog to show, or nil
+	until   time.Time // when TMDB is asked again
 }
 
 // CatalogProvider provides one coherent movies-page snapshot.
@@ -126,7 +138,7 @@ type Client struct {
 	httpClient *http.Client
 	cacheMu    sync.RWMutex
 	refreshMu  sync.Mutex
-	cached     map[i18n.Lang]*Catalog // by the language it is in
+	cached     map[i18n.Lang]keptCatalog // by the language it is in
 	cacheTTL   time.Duration
 	// collectionWait is how long a movie waits for its collection.
 	collectionWait time.Duration
@@ -332,49 +344,51 @@ func validMediaType(value string) bool {
 // carries; each language is cached on its own.
 func (c *Client) GetCatalog(ctx context.Context) (Catalog, error) {
 	lang := i18n.FromContext(ctx)
-	if catalog, ok := c.freshCatalog(lang); ok {
-		return catalog, nil
+	if kept := c.kept(lang); c.now().Before(kept.until) {
+		return cloneCatalog(kept.catalog), kept.err
 	}
 
 	c.refreshMu.Lock()
 	defer c.refreshMu.Unlock()
-	if catalog, ok := c.freshCatalog(lang); ok {
-		return catalog, nil
+	old := c.kept(lang)
+	if c.now().Before(old.until) {
+		return cloneCatalog(old.catalog), old.err
 	}
 
-	catalog, err := c.fetchCatalog(ctx)
-	if err != nil {
-		c.cacheMu.RLock()
-		defer c.cacheMu.RUnlock()
-		if old := c.cached[lang]; old != nil {
-			stale := cloneCatalog(*old)
-			stale.Stale = true
-			return stale, nil
+	catalog, failed := c.fetchCatalog(ctx, old.catalog)
+	next := keptCatalog{catalog: catalog, until: c.now().Add(c.cacheTTL)}
+	if failed != nil {
+		next.until = c.now().Add(min(catalogRetry, c.cacheTTL))
+		if catalog.FetchedAt.IsZero() {
+			next.err = failed
 		}
-		return Catalog{}, err
+		// A visitor who left says nothing about TMDB: the next one asks again.
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return cloneCatalog(catalog), next.err
+		}
 	}
 	c.cacheMu.Lock()
 	if c.cached == nil {
-		c.cached = make(map[i18n.Lang]*Catalog, len(i18n.Supported))
+		c.cached = make(map[i18n.Lang]keptCatalog, len(i18n.Supported))
 	}
-	stored := cloneCatalog(catalog)
-	c.cached[lang] = &stored
+	c.cached[lang] = next
 	c.cacheMu.Unlock()
-	return cloneCatalog(catalog), nil
+	return cloneCatalog(catalog), next.err
 }
 
-// freshCatalog is lang's cached catalog while it is fresh.
-func (c *Client) freshCatalog(lang i18n.Lang) (Catalog, bool) {
+// kept is lang's keptCatalog, the zero one before TMDB was first asked. Its
+// lists are shared: callers of GetCatalog get copies.
+func (c *Client) kept(lang i18n.Lang) keptCatalog {
 	c.cacheMu.RLock()
 	defer c.cacheMu.RUnlock()
-	if cached := c.cached[lang]; cached != nil && c.now().Sub(cached.FetchedAt) < c.cacheTTL {
-		return cloneCatalog(*cached), true
-	}
-	return Catalog{}, false
+	return c.cached[lang]
 }
 
-// fetchCatalog retrieves the trending lists once and derives hero candidates from them.
-func (c *Client) fetchCatalog(ctx context.Context) (Catalog, error) {
+// fetchCatalog retrieves the trending lists once and derives hero candidates
+// from them. When a list fails it returns the error along with a catalog that
+// has the list of old, the one before, in its place; that is the zero Catalog
+// when both fail and there is none before.
+func (c *Client) fetchCatalog(ctx context.Context, old Catalog) (Catalog, error) {
 	var movies, series []MediaItem
 	var errMovies, errSeries error
 	var wg sync.WaitGroup
@@ -385,8 +399,16 @@ func (c *Client) fetchCatalog(ctx context.Context) (Catalog, error) {
 		series, errSeries = c.GetTrendingSeries(ctx, "week")
 	})
 	wg.Wait()
-	if errMovies != nil && errSeries != nil {
-		return Catalog{}, errors.Join(errMovies, errSeries)
+	failed := errors.Join(errMovies, errSeries)
+	stale := failed != nil && !old.FetchedAt.IsZero()
+	switch {
+	case errMovies != nil && errSeries != nil:
+		old.Stale = stale
+		return old, failed
+	case errMovies != nil:
+		movies = old.Movies
+	case errSeries != nil:
+		series = old.Series
 	}
 	hero := selectHeroCandidates(movies, series, heroSize)
 	c.enrichHero(ctx, hero)
@@ -395,7 +417,8 @@ func (c *Client) fetchCatalog(ctx context.Context) (Catalog, error) {
 		Movies:    movies,
 		Series:    series,
 		FetchedAt: c.now(),
-	}, nil
+		Stale:     stale,
+	}, failed
 }
 
 func cloneCatalog(c Catalog) Catalog {

@@ -277,7 +277,7 @@ test("a server's list is told once until it changes, or is asked for", async () 
 test("a removed torrent is deleted on the server and the list read again", async () => {
   serve((_, init) => (init.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json([])));
   const { el, events } = heard("ts-torrents");
-  await client.tsRemoveTorrent(el, server, hash);
+  expect(await client.tsRemoveTorrent(el, server, hash)).toBe(true);
   expect(requests.mock.calls.find(([, init]) => init.method === "DELETE")[0].href).toBe(`${server}${torrentPath}`);
   expect(events).toEqual([{ engine: "seedpipe", torrents: [] }]);
 });
@@ -286,8 +286,20 @@ test("a removal does not list a server the user has left", async () => {
   storage.set("mt-ts-selected", "https://other.example");
   serve((_, init) => (init.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json([])));
   const { el, events } = heard("ts-torrents");
-  await client.tsRemoveTorrent(el, server, hash);
+  expect(await client.tsRemoveTorrent(el, server, hash)).toBe(true);
   expect(events).toEqual([]);
+});
+
+test("a removal says whether the torrent is gone from the server", async () => {
+  const { el } = heard("ts-torrents");
+  const answer = (reply) => serve((_, init) => (init.method === "DELETE" ? reply() : Response.json([])));
+  answer(() => new Response("", { status: 503 }));
+  expect(await client.tsRemoveTorrent(el, server, hash)).toBe(false);
+  answer(() => { throw new TypeError("Failed to fetch"); });
+  expect(await client.tsRemoveTorrent(el, server, hash)).toBe(false);
+  // Removed elsewhere meanwhile: it is gone, as asked.
+  answer(() => new Response("", { status: 404 }));
+  expect(await client.tsRemoveTorrent(el, server, hash)).toBe(true);
 });
 
 test("routine list polling cannot cancel the viewer's file refresh", async () => {
@@ -501,4 +513,26 @@ test("TorrServer logins and picks kept by older versions are forgotten once", as
   expect(localStorage.getItem("mt-ts-selected")).toBe("http://localhost:7373");
   await import("./torrent-server.js?again");
   expect(localStorage.getItem("mt-ts-selected")).toBe("http://localhost:7373");
+});
+
+test("downloading a playlist saves it, or says that it could not", async () => {
+  const saved = [];
+  const originalDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ click() { saved.push(this.download); } }) };
+  try {
+    serve((path) => {
+      if (path === `${torrentPath}/playback`) return Response.json({ path: `/playlist/${hash}.m3u?sig=abc` });
+      return path === `/playlist/${hash}.m3u` ? new Response("#EXTM3U\n") : new Response("", { status: 404 });
+    });
+    expect(await client.tsDownloadPlaylist(server, hash)).toBe(true);
+    expect(saved).toEqual([`${hash}.m3u8`]);
+    serve(() => new Response("", { status: 401 }));
+    expect(await client.tsDownloadPlaylist(server, hash)).toBe(false);
+    serve(() => { throw new TypeError("Failed to fetch"); });
+    expect(await client.tsDownloadPlaylist(server, hash)).toBe(false);
+    expect(await client.tsDownloadPlaylist("", hash)).toBe(false);
+    expect(saved).toHaveLength(1);
+  } finally {
+    globalThis.document = originalDocument;
+  }
 });

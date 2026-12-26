@@ -14,7 +14,7 @@ type UsersView struct {
 	Accounts []UserRow
 }
 
-const usersSignals = `{newUsername: '', newName: '', newPassword: '', newRole: 'viewer', resetFor: '', resetName: '', resetPassword: '', resetOpen: false}`
+const usersSignals = `{newUsername: '', newName: '', newPassword: '', newRole: 'viewer', resetFor: '', resetName: '', resetPassword: '', resetError: '', resetOpen: false}`
 
 // UsersPage lets administrators add accounts, reset passwords, change roles
 // and delete accounts.
@@ -32,14 +32,16 @@ templ UsersPage(user *auth.User, v UsersView) {
 					<strong>{ tr(ctx, "Administrators") }</strong> { tr(ctx, "also change settings and manage accounts.") }
 				</p>
 			</header>
-			@UsersSection(v, SourceStatus{})
+			@UsersSection(v, SourceStatus{}, SourceStatus{})
 			@resetPasswordDialog()
 		</div>
 	}
 }
 
-// UsersSection is the patchable part: the accounts and the add form.
-templ UsersSection(v UsersView, st SourceStatus) {
+// UsersSection is the patchable part: the accounts and the add form. st is
+// what became of an account, added what became of the add form: each is said
+// where it was asked for.
+templ UsersSection(v UsersView, st, added SourceStatus) {
 	<div id="users-section" class="space-y-6">
 		@sourceStatus(st)
 		<section class="card bg-base-200/60 border border-base-content/10">
@@ -67,7 +69,7 @@ templ UsersSection(v UsersView, st SourceStatus) {
 				</div>
 			</div>
 		</section>
-		@addUserForm()
+		@addUserForm(added)
 	</div>
 }
 
@@ -101,7 +103,7 @@ templ userRow(u UserRow, me bool) {
 					class="btn btn-ghost btn-xs"
 					data-user={ u.Username }
 					data-name={ u.Name }
-					data-on:click="$resetFor = el.dataset.user; $resetName = el.dataset.name; $resetPassword = ''; $resetOpen = true"
+					data-on:click="$resetFor = el.dataset.user; $resetName = el.dataset.name; $resetPassword = ''; $resetError = ''; $resetOpen = true"
 				>
 					@Icon("key-round", "size-3.5")
 					{ tr(ctx, "Reset password") }
@@ -123,7 +125,7 @@ templ userRow(u UserRow, me bool) {
 						class="btn btn-ghost btn-xs text-error"
 						data-user={ u.Username }
 						data-name={ u.Name }
-						data-on:click={ "confirm(" + trJS(ctx, "Delete the account of %s? They are signed out at once.") + ".replace('%s', el.dataset.name)) && @post('/api/settings/users/' + encodeURIComponent(el.dataset.user) + '/delete', {filterSignals: {include: /^$/}})" }
+						data-on:click={ "confirm(" + trJS(ctx, "Delete the account of %s? Their lists, watch history, ratings, notes and saved filters are deleted too, and they are signed out at once. This cannot be undone.") + ".replace('%s', el.dataset.name)) && @post('/api/settings/users/' + encodeURIComponent(el.dataset.user) + '/delete', {filterSignals: {include: /^$/}})" }
 					>
 						@Icon("trash-2", "size-3.5")
 						{ tr(ctx, "Delete") }
@@ -134,7 +136,7 @@ templ userRow(u UserRow, me bool) {
 	</tr>
 }
 
-templ addUserForm() {
+templ addUserForm(st SourceStatus) {
 	<section class="card bg-base-200/60 border border-base-content/10">
 		<div class="card-body gap-4">
 			<h2 class="card-title">
@@ -149,17 +151,17 @@ templ addUserForm() {
 				<fieldset class="fieldset">
 					<legend class="fieldset-legend">{ tr(ctx, "Username") }</legend>
 					<input type="text" required maxlength="64" autocomplete="off" class="input w-full" placeholder="anna" data-bind="newUsername"/>
-					<p class="label">{ tr(ctx, "Letters, digits, '.', '-' or '_'; used to sign in") }</p>
+					<p class="label whitespace-normal">{ tr(ctx, "Letters, digits, '.', '-' or '_'; used to sign in") }</p>
 				</fieldset>
 				<fieldset class="fieldset">
 					<legend class="fieldset-legend">{ tr(ctx, "Name") }</legend>
 					<input type="text" maxlength="100" autocomplete="off" class="input w-full" placeholder="Anna" data-bind="newName"/>
-					<p class="label">{ tr(ctx, "Shown in the menu; optional") }</p>
+					<p class="label whitespace-normal">{ tr(ctx, "Shown in the menu; optional") }</p>
 				</fieldset>
 				<fieldset class="fieldset">
 					<legend class="fieldset-legend">{ tr(ctx, "Password") }</legend>
 					<input type="password" required minlength="10" autocomplete="new-password" class="input w-full" data-bind="newPassword"/>
-					<p class="label">{ tr(ctx, "At least 10 characters; share it with them privately") }</p>
+					<p class="label whitespace-normal">{ tr(ctx, "At least 10 characters; share it with them privately") }</p>
 				</fieldset>
 				<fieldset class="fieldset">
 					<legend class="fieldset-legend">{ tr(ctx, "Role") }</legend>
@@ -167,9 +169,10 @@ templ addUserForm() {
 						<option value="viewer">{ tr(ctx, "Viewer") }</option>
 						<option value="admin">{ tr(ctx, "Administrator") }</option>
 					</select>
-					<p class="label">{ tr(ctx, "Viewers cannot open Settings") }</p>
+					<p class="label whitespace-normal">{ tr(ctx, "Viewers cannot open Settings") }</p>
 				</fieldset>
-				<div class="sm:col-span-2">
+				<div class="sm:col-span-2 space-y-3">
+					@sourceStatus(st)
 					<button type="submit" class="btn btn-primary" data-attr:disabled="$userAdding">
 						<span class="loading loading-spinner loading-xs hidden" data-class:hidden="!$userAdding"></span>
 						@Icon("user-plus", "size-4")
@@ -181,13 +184,15 @@ templ addUserForm() {
 	</section>
 }
 
+// resetPasswordDialog stays open when a reset is refused, and says why itself:
+// the page behind it is dimmed and may be scrolled away.
 templ resetPasswordDialog() {
-	@modalDialog("users-reset-modal", "resetOpen", "", "$resetPassword = ''", "max-w-md", nil) {
+	@modalDialog("users-reset-modal", "resetOpen", "", "$resetPassword = ''; $resetError = ''", "max-w-md", nil) {
 		@modalHeader("users-reset-modal", tr(ctx, "Reset password"), "key-round", "text-primary")
 		<form
 			class="mt-4 space-y-4"
 			data-indicator:resetting
-			data-on:submit="@post('/api/settings/users/' + encodeURIComponent($resetFor) + '/password', {filterSignals: {include: /^resetPassword$/}})"
+			data-on:submit="$resetError = ''; @post('/api/settings/users/' + encodeURIComponent($resetFor) + '/password', {filterSignals: {include: /^resetPassword$/}})"
 		>
 			<p class="text-sm text-base-content/70">
 				{ tr(ctx, "A new password for") } <strong data-text="$resetName"></strong>. { tr(ctx, "They are signed out of every browser and sign in again with it.") }
@@ -197,6 +202,10 @@ templ resetPasswordDialog() {
 				<input type="password" required minlength="10" autocomplete="new-password" class="input w-full" data-bind="resetPassword"/>
 				<p class="label">{ tr(ctx, "At least 10 characters") }</p>
 			</fieldset>
+			<div role="alert" aria-live="assertive" class="alert alert-error alert-soft text-sm py-2.5 hidden" data-class:hidden="!$resetError">
+				@Icon("circle-alert", "size-4")
+				<span data-text="$resetError"></span>
+			</div>
 			<div class="modal-action">
 				<button type="button" class="btn btn-ghost btn-sm" data-on:click="$resetOpen = false">{ tr(ctx, "Cancel") }</button>
 				<button type="submit" class="btn btn-primary btn-sm" data-attr:disabled="$resetting">

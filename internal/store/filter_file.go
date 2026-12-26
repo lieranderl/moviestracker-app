@@ -42,9 +42,19 @@ func (f *FilterFile) SaveReleaseFilters(_ context.Context, uid string, filters R
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	filters.Qualities = slices.Clone(filters.Qualities)
-	f.users[uid] = filters
-	if err := writeJSONFile(f.path, f.users); err != nil {
+	if err := saveUser(f.path, &f.users, uid, filters); err != nil {
 		return fmt.Errorf("save release filters: %w", err)
+	}
+	return nil
+}
+
+// DeleteAccountFilters removes the release filters of a local account, so nobody who
+// gets its username later finds them.
+func (f *FilterFile) DeleteAccountFilters(_ context.Context, uid string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("delete release filters: %w", err)
 	}
 	return nil
 }

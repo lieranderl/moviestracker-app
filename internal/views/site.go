@@ -1,6 +1,7 @@
 package views
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -18,6 +19,9 @@ type Site struct {
 	// BaseURL is where visitors reach the web app (https://…, no trailing
 	// slash), for its pages' canonical addresses; empty has none.
 	BaseURL string
+	// SignIn is where the web app's navbar leads to sign in, and from there
+	// back to the page it is on.
+	SignIn string
 	// TorrentServerCheck are the Datastar attributes, from the site's adapter,
 	// by which the navbar's torrent server status learns whether it answers:
 	// they set $_tsNav to "online", "offline" or "none". Nil shows none.
@@ -87,7 +91,8 @@ func navLinks(ctx context.Context) []navLink {
 }
 
 // homeHref is where the brand leads a signed-in user; signInHref is where
-// signed-out visitors sign in.
+// signed-out visitors sign in, and signInFromHereHref the same, to come back
+// to this page where the site can.
 func homeHref(ctx context.Context) string {
 	if siteOf(ctx).Cloud {
 		return "/"
@@ -100,4 +105,8 @@ func signInHref(ctx context.Context) string {
 		return "/"
 	}
 	return "/login"
+}
+
+func signInFromHereHref(ctx context.Context) string {
+	return cmp.Or(siteOf(ctx).SignIn, signInHref(ctx))
 }

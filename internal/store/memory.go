@@ -87,7 +87,7 @@ func (m *Memory) Favorites(_ context.Context, uid string) ([]Favorite, error) {
 	for _, f := range m.user(uid).favorites {
 		favs = append(favs, f)
 	}
-	slices.SortFunc(favs, func(a, b Favorite) int { return b.AddedAt.Compare(a.AddedAt) })
+	slices.SortFunc(favs, newestFavorite)
 	return favs, nil
 }
 
@@ -270,7 +270,7 @@ func (m *Memory) RecentProgress(_ context.Context, uid string, limit int) ([]Pro
 	m.mu.Lock()
 	all := slices.Collect(maps.Values(m.user(uid).progress))
 	m.mu.Unlock()
-	slices.SortFunc(all, func(a, b Progress) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	slices.SortFunc(all, lastWatched)
 	return unfinished(all[:min(len(all), recentWindow)], limit), nil
 }
 
@@ -374,22 +374,8 @@ func (m *Memory) AddUpdates(ctx context.Context, uid string, updates []Update) e
 func (m *Memory) Updates(_ context.Context, uid, after string) ([]Update, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := slices.Collect(maps.Values(m.user(uid).updates))
-	slices.SortFunc(out, newestFound)
-	if after != "" {
-		at, id, err := parseCursor(after)
-		if err != nil {
-			return nil, "", err
-		}
-		last := Update{FoundAt: at}
-		out = slices.DeleteFunc(out, func(u Update) bool {
-			return newestFound(u, last) < 0 || (u.FoundAt.Equal(at) && u.ID() >= id)
-		})
-	}
-	if len(out) <= updateLimit {
-		return out, "", nil
-	}
-	return out[:updateLimit], updateCursor(out[updateLimit-1]), nil
+	kept := slices.Collect(maps.Values(m.user(uid).updates))
+	return pageOf(kept, func(u Update) time.Time { return u.FoundAt }, Update.ID, after, updateLimit)
 }
 
 // UnseenUpdates implements Store.
@@ -464,13 +450,13 @@ func (m *Memory) SaveReleaseFilters(ctx context.Context, uid string, f ReleaseFi
 }
 
 // CreateCustomList implements Store.
-func (m *Memory) CreateCustomList(ctx context.Context, uid, name string) (CustomList, error) {
+func (m *Memory) CreateCustomList(ctx context.Context, uid, name string, titles ...ListTitle) (CustomList, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.checkAccountSession(ctx, uid); err != nil {
 		return CustomList{}, err
 	}
-	return m.user(uid).lists.create(name, m.opts.now().UTC())
+	return m.user(uid).lists.create(name, titles, m.opts.now().UTC())
 }
 
 // CustomLists implements Store.
@@ -608,7 +594,7 @@ func (m *Memory) ExportAccount(ctx context.Context, uid string) (Account, error)
 	updates := slices.SortedFunc(maps.Values(u.updates), newestFound)
 	return Account{
 		Preferences: u.prefs, Favorites: favs, TorrentServers: servers,
-		Progress:    slices.SortedFunc(maps.Values(u.progress), func(a, b Progress) int { return b.UpdatedAt.Compare(a.UpdatedAt) }),
+		Progress:    slices.SortedFunc(maps.Values(u.progress), lastWatched),
 		TitleStates: append(watched, want...), Updates: updates, ReleaseFilters: filters, Lists: lists,
 		Reviews: slices.Collect(maps.Values(u.reviews)), Episodes: u.watchedEpisodes(),
 		Follows: follows, Feedback: feedback, MutedAlerts: choices.MutedAlerts, AlertFeeds: choices.AlertFeeds,
@@ -748,9 +734,20 @@ func (m *Memory) FollowedSeries(_ context.Context, uid string) ([]FollowedSeries
 func (m *Memory) AlertCheckpoints(_ context.Context, uid string) (AlertCheckpoints, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	c := m.user(uid).checkpoints
-	c.Feeds = maps.Clone(c.Feeds)
-	return c, nil
+	return cloneCheckpoints(m.user(uid).checkpoints), nil
+}
+
+// cloneCheckpoints is c apart from its maps and lists.
+func cloneCheckpoints(c AlertCheckpoints) AlertCheckpoints {
+	c.Feeds, c.Known, c.Begun = maps.Clone(c.Feeds), maps.Clone(c.Known), maps.Clone(c.Begun)
+	for feed, ids := range c.Known {
+		c.Known[feed] = slices.Clone(ids)
+	}
+	for feed, look := range c.Begun {
+		look.Known = slices.Clone(look.Known)
+		c.Begun[feed] = look
+	}
+	return c
 }
 
 // SaveAlertCheckpoints implements Store.
@@ -760,8 +757,7 @@ func (m *Memory) SaveAlertCheckpoints(ctx context.Context, uid string, c AlertCh
 	if err := m.checkAccountSession(ctx, uid); err != nil {
 		return err
 	}
-	c.Feeds = maps.Clone(c.Feeds)
-	m.user(uid).checkpoints = c
+	m.user(uid).checkpoints = cloneCheckpoints(c)
 	return nil
 }
 

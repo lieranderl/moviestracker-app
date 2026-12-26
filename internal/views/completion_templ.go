@@ -197,7 +197,7 @@ func PlayerCompletion(key, title string, id int, review store.Review, state stri
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = TitleReview("movie", id, review.Rating, false).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = TitleReview("movie", id, review.Rating, false, false).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

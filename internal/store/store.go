@@ -125,7 +125,7 @@ type Update struct {
 	TMDBID  int    // the movie, or for EpisodesFeed the series
 	Title   string
 	Poster  string    // TMDB image path
-	FoundAt time.Time // when the backend found it, as the feed said then
+	FoundAt time.Time // when a look through the feed found it for the user
 	Seen    bool
 	Episode string // for EpisodesFeed, the episode that aired ("S02E05")
 }
@@ -236,8 +236,15 @@ func pageOf[T any](items []T, at func(T) time.Time, key func(T) string, after st
 
 func favoriteAt(f Favorite) time.Time { return f.AddedAt }
 func favoriteKey(f Favorite) string   { return fmt.Sprintf("%s-%d", f.Kind, f.TMDBID) }
-func titleAt(t TitleState) time.Time  { return t.UpdatedAt }
-func titleKey(t TitleState) string    { return fmt.Sprintf("%s-%d", t.Kind, t.TMDBID) }
+
+// newestFavorite orders favourites newest first. Those added at the same
+// moment (a coarse clock) have one order every time, as in Firestore.
+func newestFavorite(a, b Favorite) int {
+	return cmp.Or(favoriteAt(b).Compare(favoriteAt(a)), strings.Compare(favoriteKey(b), favoriteKey(a)))
+}
+
+func titleAt(t TitleState) time.Time { return t.UpdatedAt }
+func titleKey(t TitleState) string   { return fmt.Sprintf("%s-%d", t.Kind, t.TMDBID) }
 
 // updateID is an update's key: its feed and TMDB ID ("dvmovies-438631").
 func updateID(u Update) (string, error) {
@@ -446,6 +453,13 @@ func progressID(hash string, index int) (string, error) {
 	return fmt.Sprintf("%s-%d", strings.ToLower(hash), index), nil
 }
 
+// lastWatched orders progress most recently watched first. Files stopped at
+// the same moment (a coarse clock) have one order every time, as in Firestore.
+func lastWatched(a, b Progress) int {
+	key := func(p Progress) string { return fmt.Sprintf("%s-%d", strings.ToLower(p.Hash), p.Index) }
+	return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), strings.Compare(key(b), key(a)))
+}
+
 // unfinished is up to limit of ps that are not finished, in order.
 func unfinished(ps []Progress, limit int) []Progress {
 	out := []Progress{}
@@ -487,6 +501,23 @@ func newOptions(opts []Option) options {
 type AlertCheckpoints struct {
 	Library string
 	Feeds   map[string]time.Time
+	// Known are the followed movies looked through whose release is of that
+	// same time, by feed: a day's releases share one time, and more of them
+	// come later in the day. Checkpoints kept before have none.
+	Known map[string][]int
+	// Begun are the looks through a feed that were cut short, by feed.
+	Begun map[string]BegunLook
+}
+
+// BegunLook is where a look through a feed that was cut short goes on:
+// after its first Pages pages. Newest is the newest release it saw, which
+// the feed is looked through to once the look ends, and Known the followed
+// movies of that time it saw. ID tells it from every other look, until it ends.
+type BegunLook struct {
+	ID     string
+	Newest time.Time
+	Pages  int
+	Known  []int
 }
 
 // ErrTitleStateChanged says a title's state is no longer the one a change

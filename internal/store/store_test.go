@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,32 @@ func TestFavouritesAreListedNewestFirst(t *testing.T) {
 		}
 		if is, err := s.IsFavorite(ctx, uid, "tv", 95396); err != nil || !is {
 			t.Errorf("IsFavorite(Severance) = %v, %v, want true", is, err)
+		}
+	})
+}
+
+// Favourites added at the same moment (a coarse clock, as on Windows) keep
+// their places: they do not swap each time they are read.
+func TestFavouritesAddedAtTheSameMomentKeepOneOrder(t *testing.T) {
+	eachStore(t, func(t *testing.T, s store.Store, uid string, _ *time.Time) {
+		ctx := context.Background()
+		for _, id := range []int{103, 101, 106, 102, 105, 104} {
+			if err := s.AddFavorite(ctx, uid, store.Favorite{Kind: "movie", TMDBID: id, Title: "Film"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 10 {
+			favs, err := s.Favorites(ctx, uid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []int
+			for _, f := range favs {
+				got = append(got, f.TMDBID)
+			}
+			if want := []int{106, 105, 104, 103, 102, 101}; !slices.Equal(got, want) {
+				t.Fatalf("favourites added at the same moment = %v, want %v every time", got, want)
+			}
 		}
 	})
 }

@@ -157,10 +157,19 @@ func alreadyIn(ctx context.Context, state string) string {
 	return i18n.T(ctx, "Already in Want to watch")
 }
 
-func patchQuickNotice(w http.ResponseWriter, r *http.Request, n quickNotice) {
+// PatchSaveError says in the page's toast why a change was not saved. It
+// answers 200, since Datastar drops the body of any other status, and
+// returns the stream for what else the page needs.
+func PatchSaveError(w http.ResponseWriter, r *http.Request, why string) *datastar.ServerSentEventGenerator {
+	return patchQuickNotice(w, r, quickNotice{Toast: why, Error: true})
+}
+
+func patchQuickNotice(w http.ResponseWriter, r *http.Request, n quickNotice) *datastar.ServerSentEventGenerator {
 	n.ID = time.Now().UnixNano()
 	w.Header().Set("Cache-Control", "no-store")
-	if err := datastar.NewSSE(w, r).MarshalAndPatchSignals(n); err != nil {
+	sse := datastar.NewSSE(w, r)
+	if err := sse.MarshalAndPatchSignals(n); err != nil {
 		slog.Warn(fmt.Sprintf("patching the card toast failed: %v", err))
 	}
+	return sse
 }

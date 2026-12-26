@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"maps"
 	"sync"
 )
 
@@ -46,10 +45,7 @@ func (f *EpisodeMappingFile) SaveEpisodeMapping(_ context.Context, uid string, m
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	kept := maps.Clone(f.users[uid])
-	if kept == nil {
-		kept = map[string]EpisodeMapping{}
-	}
+	kept := editable(f.users[uid])
 	kept[id] = m
 	return f.save(uid, kept)
 }
@@ -65,7 +61,7 @@ func (f *EpisodeMappingFile) ClearEpisodeMapping(_ context.Context, uid, hash st
 	if _, found := f.users[uid][id]; !found {
 		return nil
 	}
-	kept := maps.Clone(f.users[uid])
+	kept := editable(f.users[uid])
 	delete(kept, id)
 	return f.save(uid, kept)
 }
@@ -78,24 +74,16 @@ func (f *EpisodeMappingFile) DeleteAccountMappings(_ context.Context, uid string
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.users[uid]) == 0 {
-		return nil
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("delete episode mappings: %w", err)
 	}
-	return f.save(uid, nil)
+	return nil
 }
 
-// save commits live state only after the owner-only replacement succeeds.
-// f.mu must be held and kept must not alias the current user's map.
+// save makes kept the user's confirmations. f.mu must be held.
 func (f *EpisodeMappingFile) save(uid string, kept map[string]EpisodeMapping) error {
-	users := maps.Clone(f.users)
-	if len(kept) == 0 {
-		delete(users, uid)
-	} else {
-		users[uid] = kept
-	}
-	if err := writeJSONFile(f.path, users); err != nil {
+	if err := saveUser(f.path, &f.users, uid, kept); err != nil {
 		return fmt.Errorf("save episode mappings: %w", err)
 	}
-	f.users = users
 	return nil
 }

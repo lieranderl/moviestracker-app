@@ -1,6 +1,9 @@
 package views
 
-import "fmt"
+import (
+	"context"
+	"fmt"
+)
 
 type disclaimerPoint struct {
 	Icon     string
@@ -97,6 +100,13 @@ templ ConsentStep() {
 	</div>
 }
 
+// attemptRefused puts into signal why a sign-in or setup form's request
+// failed without an answer to show: too many attempts, or else otherwise.
+func attemptRefused(ctx context.Context, signal, otherwise string) string {
+	return "if (evt.detail.el === el && ['error', 'retries-failed'].includes(evt.detail.type)) " + signal +
+		" = evt.detail.argsRaw.status === '429' ? " + trJS(ctx, "Too many attempts. Try again in a minute.") + " : " + otherwise
+}
+
 // SignInStep is the local account sign-in form.
 templ SignInStep(errorMsg string) {
 	<div
@@ -116,7 +126,7 @@ templ SignInStep(errorMsg string) {
 			@Icon("circle-alert", "size-4")
 			<span data-text="$errorMessage">{ errorMsg }</span>
 		</div>
-		<form action="/api/login" method="POST" data-indicator:submitting data-on:submit="$errorMessage = ''; @post('/api/login')">
+		<form action="/api/login" method="POST" data-indicator:submitting data-on:submit="$errorMessage = ''; @post('/api/login')" data-on:datastar-fetch={ attemptRefused(ctx, "$errorMessage", trJS(ctx, "Could not sign in. Please try again.")) }>
 			<fieldset class="fieldset gap-3" data-attr:disabled="$submitting">
 				<legend class="sr-only">{ tr(ctx, "Account") }</legend>
 				<label class="input w-full">

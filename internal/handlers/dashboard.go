@@ -149,6 +149,7 @@ func (s *Server) handleDashboardStream(w http.ResponseWriter, r *http.Request) {
 		played := s.dashPlayed(ctx, now, tState.List)
 		sp := liveValue[seedpipeState](sub, topicSeedpipe)
 		problems, notes := s.dashProblems(ctx, sp)
+		gst := gstKnown(sub) // before the card is made: an answer may come between
 		for _, card := range []struct {
 			id string
 			c  templ.Component
@@ -164,6 +165,9 @@ func (s *Server) handleDashboardStream(w http.ResponseWriter, r *http.Request) {
 			{"problems", views.DashProblemsCard(problems, notes)},
 			{"gstreamer", views.GStreamerCard(s.gstSetup(user, liveValue[gstinstall.Status](sub, topicGStreamer), liveValue[torrents.Info](sub, topicEngine)), true)},
 		} {
+			if card.id == "gstreamer" && !gst {
+				continue
+			}
 			if err := patch(card.id, card.c); err != nil {
 				logSSEError(r, "patch dashboard "+card.id, err)
 				return

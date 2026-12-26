@@ -1,6 +1,7 @@
 package views
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
@@ -43,8 +44,25 @@ templ cardAction(item tmdb.MediaItem, state, icon, label string) {
 // signal patches cannot cancel as they would a debounce).
 const cardToastHide = `patch._quickID === $_quickID && ($_quickToast = '', $_quickError = false, $_quickUndo = '')`
 
+// clickRefused says in the card toast that what the user pressed was refused
+// with a 401, whose body Datastar drops: they were signed out meanwhile, or
+// the web app cannot check whether they still are signed in. An element that
+// takes the clicks of those inside it is marked data-asks-on-click.
+//
+// It leaves out what the page asks for by itself, which would raise the
+// toast again and again; the web app's form that adds a torrent, whose
+// request comes after the torrent was added; and controls that show a
+// message of their own.
+func clickRefused(ctx context.Context) string {
+	return `if (evt.detail.type === 'error' && evt.detail.argsRaw.status === '401'
+	&& evt.detail.el.matches('button, input, select, form:not([data-on\\:ts-added]), [data-asks-on-click]')
+	&& [null, el].includes(evt.detail.el.closest('[data-on\\:datastar-fetch]'))) {
+	$_quickID = Date.now(); $_quickUndo = ''; $_quickError = true; $_quickToast = ` + trJS(ctx, "That did not work. Reload the page and try again.") + `
+}`
+}
+
 // cardToast tells what a card's quick action did, offering to undo it
-// while $_quickUndo holds the address that does.
+// while $_quickUndo holds the address that does, or that a click was refused.
 templ cardToast() {
 	<div
 		popover="manual"
@@ -55,6 +73,7 @@ templ cardToast() {
 		data-effect="if ($_quickToast) { el.matches(':popover-open') ? (el.hidePopover(), el.showPopover()) : el.showPopover() } else if (el.matches(':popover-open')) { el.hidePopover() }"
 		data-on-signal-patch__delay.5s={ cardToastHide }
 		data-on-signal-patch-filter="{ include: /^_quickID$/ }"
+		data-on:datastar-fetch={ clickRefused(ctx) }
 	>
 		<div class="alert shadow-xl text-sm" data-class="{ 'alert-success': !$_quickError, 'alert-error': $_quickError }">
 			<span data-text="$_quickToast"></span>

@@ -81,3 +81,44 @@ func TestAddServerAfterAnEditStartsAfresh(t *testing.T) {
 		t.Error("the page still asks to remove a server to change its token")
 	}
 }
+
+// A seedpipe on another device is reached by a name, for which it wants a
+// token: the guide says so first, and the page when it was started without.
+func TestAPersonLearnsThatSeedpipeOnAnotherDeviceNeedsAToken(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, nil)))
+	for _, want := range []string{
+		`data-show="$tsStatus.problem === "host""`,
+		"To use seedpipe under this address, start it with --token, then edit the server to enter that token.",
+		"seedpipe on another device needs a token: start it there with --token too, and enter the same token here.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the Streaming page lacks %q", want)
+		}
+	}
+}
+
+// Safari blocks http://localhost from an HTTPS page (WebKit bug 171934), and
+// the browser says only that nothing answered.
+func TestASafariUserLearnsWhySeedpipeOnThisComputerDoesNotAnswer(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, nil)))
+	guide, status, _ := strings.Cut(out, `id="ts-status"`)
+	for where, text := range map[string]string{"the guide": guide, "the connection": status} {
+		if !strings.Contains(text, "Safari does not let this site reach http://localhost: use Chrome, Edge or Firefox, or a trusted HTTPS address of seedpipe.") {
+			t.Errorf("%s does not say that Safari cannot reach http://localhost", where)
+		}
+	}
+}
+
+// seedpipe's Docker image and Android TV app have no HLS worker, so there
+// GStreamer and --web-hls change nothing.
+func TestAPersonLearnsWhereSeedpipeCannotConvertMKV(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, nil)))
+	const text = "seedpipe's Docker image and its Android TV app cannot convert MKV files for browsers: that needs seedpipe installed on macOS, Windows or Linux."
+	guide, status, _ := strings.Cut(out, `id="ts-status"`)
+	if at := strings.Index(guide, text); at < 0 || at > strings.Index(guide, "brew install gstreamer") {
+		t.Error("the guide does not say so before it has GStreamer installed")
+	}
+	if off := regexp.MustCompile(`(?s)<p[^>]*data-show="\$tsStatus.hlsKnown && !\$tsStatus.hls">.*?</p>`).FindString(status); !strings.Contains(off, text) {
+		t.Errorf("a connected server without HLS does not say so: %s", off)
+	}
+}

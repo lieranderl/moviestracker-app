@@ -1,12 +1,16 @@
 package web_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -81,7 +85,13 @@ func signIn(t *testing.T, h http.Handler) *httptest.ResponseRecorder {
 // signInFrom is signIn that also returns the redirect to Google.
 func signInFrom(t *testing.T, h http.Handler) (start, back *httptest.ResponseRecorder) {
 	t.Helper()
-	start = get(t, h, "/auth/google")
+	return signInAt(t, h, "/auth/google")
+}
+
+// signInAt is signInFrom that starts at the sign-in page's link.
+func signInAt(t *testing.T, h http.Handler, link string) (start, back *httptest.ResponseRecorder) {
+	t.Helper()
+	start = get(t, h, link)
 	to, err := url.Parse(start.Header().Get("Location"))
 	if err != nil {
 		t.Fatal(err)
@@ -182,6 +192,47 @@ func TestAVerifiedGoogleAccountSignsIn(t *testing.T) {
 	sum := sha256.Sum256([]byte(g.verifier))
 	if challenge := to.Query().Get("code_challenge"); base64.RawURLEncoding.EncodeToString(sum[:]) != challenge {
 		t.Errorf("code_verifier %q does not answer code_challenge %q", g.verifier, challenge)
+	}
+}
+
+// A link from a friend or a bookmark opens its page once the visitor signed
+// in, however they come by the sign-in page.
+func TestSigningInLeadsBackToThePageAskedFor(t *testing.T) {
+	h := web.New(withTMDB(t, newGoogle(t).config()))
+	for _, page := range []string{
+		"/movie/438631", "/search?q=dune&page=2", "/browse/trending-movies", "/discover?type=tv", "/calendar", "/lists/want", "/lists/c/abc",
+		"/favorites", "/torrents?play=aaaa&file=2", "/alerts", "/account",
+	} {
+		asked := get(t, h, page)
+		signInPage := get(t, h, asked.Header().Get("Location"))
+		link := regexp.MustCompile(`href="(/auth/google[^"]*)"`).FindStringSubmatch(signInPage.Body.String())
+		if asked.Code != http.StatusSeeOther || signInPage.Code != http.StatusOK || link == nil {
+			t.Fatalf("GET %s signed out = %d to %q, want 303 to the sign-in page", page, asked.Code, asked.Header().Get("Location"))
+		}
+		_, back := signInAt(t, h, html.UnescapeString(link[1]))
+		if back.Code != http.StatusSeeOther || back.Header().Get("Location") != page {
+			t.Errorf("signing in from %s = %d to %q, want 303 back to it", page, back.Code, back.Header().Get("Location"))
+		}
+	}
+}
+
+// Whoever writes the link, signing in here never leads to another site.
+func TestSigningInNeverLeadsToAnotherSite(t *testing.T) {
+	h := web.New(newGoogle(t).config())
+	for _, next := range []string{
+		"//evil.example", `/\evil.example`, `\\evil.example`, "https://evil.example", "https:evil.example", "javascript:alert(1)",
+		"/%2Fevil.example", "/%5Cevil.example", "%2F%2Fevil.example", "/\t/evil.example", "/api/logout", "movie/1", "",
+		"/search?q=" + strings.Repeat("a", 5000), // no cookie holds it: signing in still works
+	} {
+		_, back := signInAt(t, h, "/auth/google?next="+url.QueryEscape(next))
+		if back.Code != http.StatusSeeOther || back.Header().Get("Location") != "/" || sessionCookie(back) == nil {
+			t.Errorf("signing in with next %.40q = %d to %.40q, want 303 to /", next, back.Code, back.Header().Get("Location"))
+		}
+	}
+	// Of an address elsewhere at most the path is taken, on this site.
+	_, back := signInAt(t, h, "/auth/google?next="+url.QueryEscape("https://evil.example/movie/1"))
+	if got := back.Header().Get("Location"); got != "/movie/1" {
+		t.Errorf("signing in with another site's page leads to %q, want this site's /movie/1", got)
 	}
 }
 
@@ -313,10 +364,125 @@ func TestSigningOutEndsTheSession(t *testing.T) {
 	}
 }
 
+// The next person to use the browser must not see the torrents of the server
+// picked before: signing out and deleting the account forget the pick.
+func TestThePickedServerIsForgottenWithTheAccount(t *testing.T) {
+	h := web.New(newGoogle(t).config())
+	session := signIn(t, h)
+	forget := "localStorage.removeItem('mt-ts-selected')"
+	page := html.UnescapeString(getWith(t, h, "/account", session).Body.String())
+	if want := `data-on:submit="` + forget + `; @post('/api/logout')"`; !strings.Contains(page, want) {
+		t.Errorf("signing out lacks %s", want)
+	}
+	// Only a deletion that succeeded, or signing out, leads away from Your data.
+	if want := `data-effect="$redirectUrl && ` + forget + `"`; !strings.Contains(page, want) {
+		t.Errorf("Your data lacks %s", want)
+	}
+	if res := postSignals(t, h, "/api/account/delete", `{"deleteConfirm":"maybe"}`, session).Body.String(); strings.Contains(res, "redirectUrl") {
+		t.Errorf("a deletion that did not happen leads away:\n%s", res)
+	}
+	if res := postSignals(t, h, "/api/account/delete", `{"deleteConfirm":"delete"}`, session).Body.String(); !strings.Contains(res, `"redirectUrl":"/"`) {
+		t.Errorf("deleting the account does not lead home:\n%s", res)
+	}
+}
+
 func TestSignInIsUnavailableUntilItIsSetUp(t *testing.T) {
 	if res := get(t, web.New(web.Config{}), "/auth/google"); res.Code != http.StatusServiceUnavailable {
 		t.Errorf("GET /auth/google without a Google client = %d, want 503", res.Code)
 	}
+}
+
+// failingAccounts is a store that cannot tell whether an account is being
+// deleted (pending) or when it was (deletedAt).
+type failingAccounts struct {
+	*store.Memory
+	pending, deletedAt error
+}
+
+func (s failingAccounts) AccountDeletionPending(ctx context.Context, uid string) (bool, error) {
+	if s.pending != nil {
+		return false, s.pending
+	}
+	return s.Memory.AccountDeletionPending(ctx, uid)
+}
+
+func (s failingAccounts) AccountDeletedAt(ctx context.Context, uid string) (time.Time, error) {
+	if s.deletedAt != nil {
+		return time.Time{}, s.deletedAt
+	}
+	return s.Memory.AccountDeletedAt(ctx, uid)
+}
+
+// Someone who never asked to delete their account is not told that it could
+// not be deleted when the store does not answer.
+func TestASignInTheStoreCannotCheckAsksToTryAgain(t *testing.T) {
+	unavailable := errors.New("firestore unavailable")
+	for name, users := range map[string]failingAccounts{
+		"whether a deletion is pending": {pending: unavailable},
+		"when the account was deleted":  {deletedAt: unavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			users.Memory = store.NewMemory()
+			cfg := newGoogle(t).config()
+			cfg.Store = users
+			back := signIn(t, web.New(cfg))
+			if back.Code != http.StatusServiceUnavailable || sessionCookie(back) != nil {
+				t.Errorf("callback = %d with session %v, want 503 and no session", back.Code, sessionCookie(back) != nil)
+			}
+			if body := back.Body.String(); !strings.Contains(body, "Your data could not be read right now. Please try again in a moment.") {
+				t.Errorf("the visitor is told %q", body)
+			}
+		})
+	}
+}
+
+// Signing in again would not help while the store does not answer, and
+// would look like having been signed out.
+func TestASignedInUserIsNotSentToSignInWhileTheStoreIsDown(t *testing.T) {
+	cfg := newGoogle(t).config()
+	users := store.NewMemory()
+	cfg.Store = users
+	session := signIn(t, web.New(cfg))
+	cfg.Store = failingAccounts{Memory: users, deletedAt: errors.New("firestore unavailable")}
+	down := web.New(cfg)
+
+	list := getWith(t, down, "/lists/want", session)
+	if list.Code != http.StatusSeeOther {
+		t.Fatalf("/lists/want = %d, want a redirect", list.Code)
+	}
+	for _, path := range []string{"/", list.Header().Get("Location")} {
+		page := getWith(t, down, path, session)
+		body := html.UnescapeString(page.Body.String())
+		if page.Code != http.StatusServiceUnavailable || !strings.Contains(body, "Your data could not be read right now. Please try again in a moment.") || !strings.Contains(body, "Try again") {
+			t.Errorf("%s = %d, want 503 and a way to try again:\n%s", path, page.Code, body)
+		}
+		if strings.Contains(body, "/auth/google") || strings.Contains(body, "Ann") {
+			t.Errorf("%s asks a signed-in user to sign in, or shows who they are unchecked", path)
+		}
+		if page.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s may be kept by a cache: %q", path, page.Header().Get("Cache-Control"))
+		}
+	}
+
+	// Everyone else still gets the sign-in page.
+	signedOut := func(who string, h http.Handler, session *httptest.ResponseRecorder) {
+		t.Helper()
+		if page := getWith(t, h, "/", session); page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "/auth/google") {
+			t.Errorf("%s gets %d, want the sign-in page", who, page.Code)
+		}
+	}
+	signedOut("a signed-out visitor", down, httptest.NewRecorder())
+	forged := cfg
+	forged.SessionKey = []byte("another-key-another-key-another-k")
+	signedOut("a visitor with a cookie this app did not sign", web.New(forged), session)
+	late := cfg
+	late.Now = func() time.Time { return now.Add(31 * 24 * time.Hour) }
+	signedOut("a visitor whose session expired", web.New(late), session)
+	if err := users.DeleteAccount(context.Background(), "1098765"); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Store = users
+	signedOut("a visitor whose account was deleted", web.New(cfg), session)
 }
 
 func TestASignedInUsersLanguageFollowsThemToOtherBrowsers(t *testing.T) {

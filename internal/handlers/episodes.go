@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/starfederation/datastar-go/datastar"
 
+	"github.com/lieranderl/moviestracker-app/internal/i18n"
 	"github.com/lieranderl/moviestracker-app/internal/store"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
@@ -139,7 +141,8 @@ func (e *Episodes) Marks(r *http.Request, tvID int) views.EpisodeMarks {
 
 // handleMark marks one episode (/api/episodes, ?episode=) or a season's
 // aired episodes (/api/episodes/season) watched or not (?watched=1|0), then
-// patches the season and the series' next unwatched episode.
+// patches the season and the series' next unwatched episode. A mark that
+// was not saved is told in the page's toast; its button never changed.
 func (e *Episodes) handleMark(w http.ResponseWriter, r *http.Request) {
 	uid, ok := e.user(r)
 	if !ok {
@@ -158,9 +161,13 @@ func (e *Episodes) handleMark(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	details := e.catalog.clients().Details
 	s, err := details.Season(ctx, tvID, season)
+	if errors.Is(err, tmdb.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
 	if err != nil {
 		slog.Warn("tmdb season lookup failed", "tv", tvID, "season", season, "error", err)
-		http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
+		PatchSaveError(w, r, i18n.T(r.Context(), "TMDB is not responding right now. Please try again."))
 		return
 	}
 	var episodes []int
@@ -176,7 +183,7 @@ func (e *Episodes) handleMark(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := e.store.MarkEpisodes(ctx, uid, tvID, season, episodes, watched); err != nil {
 		slog.Warn("marking episodes failed", "error", logError(err))
-		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
 		return
 	}
 	marks := e.Marks(r, tvID)

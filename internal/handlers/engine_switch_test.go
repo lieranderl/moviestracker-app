@@ -84,6 +84,28 @@ func TestASeedpipeThatOnlyItsOwnMachineManagesIsNotBlamedOnTheToken(t *testing.T
 	}
 }
 
+// A seedpipe started without a token refuses every host name but localhost,
+// such as one a proxy passes on, and no token helps until it is started with
+// one.
+func TestASeedpipeWithoutATokenUnderAnotherAddressIsToldToGetOne(t *testing.T) {
+	sp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"type":"urn:seedpipe:problem:host-not-allowed","status":403}`))
+	}))
+	t.Cleanup(sp.Close)
+	for _, token := range []string{seedpipeTestToken, ""} {
+		server := newTestServer(t)
+		body := postSignals(t, server, "/api/settings/sources/seedpipe", `{"seedpipeMode":"external","seedpipeUrl":"`+sp.URL+`","seedpipeToken":"`+token+`"}`).Body.String()
+		if !strings.Contains(body, "To use seedpipe under this address, start it with --token and enter that token here.") || strings.Contains(body, "refused the token") || strings.Contains(body, "asks for a token") {
+			t.Errorf("with token %q the page does not say to start seedpipe with one: %s", token, body)
+		}
+		if st := server.store.State(); st.Seedpipe.URL == sp.URL {
+			t.Error("a seedpipe that refuses this address was saved")
+		}
+	}
+}
+
 func TestTheAddResultNamesTheEngineInUse(t *testing.T) {
 	msg, kind := TorrentAddResult(t.Context(), "seedpipe", 2, nil, []string{"bad.torrent"})
 	if want := "Added to seedpipe: 2 torrents. seedpipe could not add: bad.torrent."; msg != want || kind != "warning" {

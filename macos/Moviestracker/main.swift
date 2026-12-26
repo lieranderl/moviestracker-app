@@ -185,13 +185,12 @@ final class Server {
 
 // MARK: - Log
 
+/// logHandle opens the log for appending: the app and the server write to it
+/// at once, and rotateLog truncates it under them.
 func logHandle() -> FileHandle? {
-    if !FileManager.default.fileExists(atPath: logURL.path) {
-        FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
-    }
-    guard let h = try? FileHandle(forWritingTo: logURL) else { return nil }
-    h.seekToEndOfFile()
-    return h
+    let fd = open(logURL.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+    guard fd >= 0 else { return nil }
+    return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
 }
 
 /// rotateLog keeps one previous log once the current one passes 10 MB. It

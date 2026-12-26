@@ -169,3 +169,11 @@ func LocalControlOnly(err error) bool {
 	var p *problem
 	return errors.As(err, &p) && p.slug() == "local-control-only"
 }
+
+// HostNotAllowed reports whether err is seedpipe refusing the host name it was
+// asked under: started without a token, it answers only to an IP address or
+// localhost.
+func HostNotAllowed(err error) bool {
+	var p *problem
+	return errors.As(err, &p) && p.slug() == "host-not-allowed"
+}

@@ -63,7 +63,7 @@ func (rv *Reviews) handleReview(w http.ResponseWriter, r *http.Request) {
 func patchReview(w http.ResponseWriter, r *http.Request, kind string, id int, rv store.Review, saved bool) *datastar.ServerSentEventGenerator {
 	w.Header().Set("Cache-Control", "no-store")
 	sse := datastar.NewSSE(w, r)
-	if err := sse.PatchElementTempl(views.TitleReview(kind, id, rv.Rating, saved)); err != nil {
+	if err := sse.PatchElementTempl(views.TitleReview(kind, id, rv.Rating, saved, false)); err != nil {
 		slog.Warn("patching a review failed", "error", err)
 	}
 	return sse
@@ -100,7 +100,7 @@ func (rv *Reviews) handleSave(w http.ResponseWriter, r *http.Request) {
 		if patchPlayerActionFailure(w, r, views.TitleReviewSaveFailed(kind, id)) {
 			return
 		}
-		http.Error(w, i18n.T(r.Context(), "TMDB is not responding right now. Please try again."), http.StatusBadGateway)
+		rv.patchUnsaved(w, r, uid, kind, id, i18n.T(r.Context(), "TMDB is not responding right now. Please try again."))
 		return
 	}
 	rec.Title, rec.Poster = item.Title, item.PosterPath
@@ -108,7 +108,7 @@ func (rv *Reviews) handleSave(w http.ResponseWriter, r *http.Request) {
 	err = rv.store.SaveReview(save, uid, rec)
 	cancel()
 	if errors.Is(err, store.ErrReview) {
-		http.Error(w, i18n.T(r.Context(), "A note has at most 2000 characters."), http.StatusBadRequest)
+		rv.patchUnsaved(w, r, uid, kind, id, i18n.T(r.Context(), "A note has at most 2000 characters."))
 		return
 	}
 	if err != nil {
@@ -116,7 +116,7 @@ func (rv *Reviews) handleSave(w http.ResponseWriter, r *http.Request) {
 		if patchPlayerActionFailure(w, r, views.TitleReviewSaveFailed(kind, id)) {
 			return
 		}
-		http.Error(w, i18n.T(r.Context(), "The change could not be saved. Please try again."), http.StatusServiceUnavailable)
+		rv.patchUnsaved(w, r, uid, kind, id, i18n.T(r.Context(), "The change could not be saved. Please try again."))
 		return
 	}
 	watched := rec.Rating > 0 && rv.markWatched(r, uid, rec)
@@ -125,6 +125,32 @@ func (rv *Reviews) handleSave(w http.ResponseWriter, r *http.Request) {
 		if err := sse.PatchElementTempl(views.WatchStateButtons(kind, id, store.Watched)); err != nil {
 			slog.Warn("patching the watch state failed", "error", err)
 		}
+	}
+}
+
+// patchUnsaved says in the page's toast why a review was not saved, and
+// shows the rating that is kept, no longer as just saved. They are new
+// stars: the click alone picked one, which a morph leaves as it is. The note
+// stays as typed. When the kept review cannot be read, the page offers to
+// send the same change again instead.
+func (rv *Reviews) patchUnsaved(w http.ResponseWriter, r *http.Request, uid, kind string, id int, why string) {
+	sse := PatchSaveError(w, r, why)
+	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
+	defer cancel()
+	kept, err := rv.store.Review(ctx, uid, kind, id)
+	if err != nil {
+		slog.Warn("reading a review failed", "error", logError(err))
+		if err := sse.PatchElementTempl(views.TitleReviewSaveFailed(kind, id)); err != nil {
+			slog.Warn("patching a review error failed", "error", err)
+		}
+		return
+	}
+	if err := sse.PatchElementTempl(views.TitleReview(kind, id, kept.Rating, false, true), datastar.WithModeReplace()); err != nil {
+		slog.Warn("patching a review failed", "error", err)
+		return
+	}
+	if err := sse.MarshalAndPatchSignals(map[string]any{"reviewRating": kept.Rating}); err != nil {
+		slog.Warn("patching review signals failed", "error", err)
 	}
 }
 

@@ -96,7 +96,7 @@ templ Navbar(user *auth.User) {
 				if user != nil {
 					@userMenu(user)
 				} else {
-					<a href={ templ.SafeURL(signInHref(ctx)) } class="btn btn-primary btn-sm gap-1.5">
+					<a href={ templ.SafeURL(signInFromHereHref(ctx)) } class="btn btn-primary btn-sm gap-1.5">
 						@Icon("log-in", "size-4")
 						{ tr(ctx, "Sign in") }
 					</a>
@@ -263,7 +263,16 @@ templ userMenu(user *auth.User) {
 		<li></li>
 		<li>
 			<!-- Progressive enhancement: native POST without JS, Datastar @post with JS (submit is auto-prevented) -->
-			<form action="/api/logout" method="POST" class="p-0" data-on:submit="@post('/api/logout')">
+			<form
+				action="/api/logout"
+				method="POST"
+				class="p-0"
+				if siteOf(ctx).Cloud {
+					data-on:submit={ webForgetPick + "; @post('/api/logout')" }
+				} else {
+					data-on:submit="@post('/api/logout')"
+				}
+			>
 				<button type="submit" class="w-full flex items-center gap-2 px-3 py-1.5 text-error font-medium">
 					@Icon("log-out", "size-4")
 					{ tr(ctx, "Sign Out") }

@@ -54,7 +54,7 @@ func (ts *TitleStates) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	uid, ok := ts.user(r)
 	if !ok {
-		http.Redirect(w, r, ts.catalog.signIn, http.StatusSeeOther)
+		ToSignIn(w, r, ts.catalog.signIn)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
@@ -177,7 +177,7 @@ func (ts *TitleStates) handleSet(w http.ResponseWriter, r *http.Request) {
 			if patchPlayerActionFailure(w, r, views.WatchStateSaveFailed(kind, id, rec.State)) {
 				return
 			}
-			http.Error(w, i18n.T(r.Context(), "TMDB is not responding right now. Please try again."), http.StatusBadGateway)
+			PatchSaveError(w, r, i18n.T(r.Context(), "TMDB is not responding right now. Please try again."))
 			return
 		}
 		rec.Title, rec.Poster = item.Title, item.PosterPath
@@ -189,7 +189,7 @@ func (ts *TitleStates) handleSet(w http.ResponseWriter, r *http.Request) {
 		if patchPlayerActionFailure(w, r, views.WatchStateSaveFailed(kind, id, rec.State)) {
 			return
 		}
-		http.Error(w, i18n.T(r.Context(), "The change could not be saved. Please try again."), http.StatusServiceUnavailable)
+		PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
 		return
 	}
 	patchWatchState(w, r, kind, id, rec.State)

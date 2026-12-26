@@ -16,11 +16,17 @@ import (
 // minPasswordLength keeps LAN-reachable accounts out of trivial guessing range.
 const minPasswordLength = 10
 
+// maxPasswordBytes is as much of a password as bcrypt takes.
+const maxPasswordBytes = 72
+
 var (
 	// ErrSetupDone refuses a second "first admin": setup runs once.
 	ErrSetupDone = errors.New("setup is already complete")
 	// ErrInvalidAccount rejects an unusable username or password.
 	ErrInvalidAccount = fmt.Errorf("username must be letters, digits, '.', '-' or '_'; password at least %d characters", minPasswordLength)
+	// ErrPasswordTooLong rejects a password over maxPasswordBytes; a Russian
+	// letter is two bytes.
+	ErrPasswordTooLong = errors.New("password is too long: use at most 72 Latin or 36 Russian letters")
 	// ErrAccountExists refuses a second account with the same username.
 	ErrAccountExists = errors.New("an account with this username already exists")
 	// ErrInvalidRole rejects a role other than administrator or viewer.
@@ -55,8 +61,8 @@ func (a *Accounts) NeedsSetup() bool {
 // are case-insensitive and stored lowercase.
 func (a *Accounts) CreateFirstAdmin(username, name, password string) (*User, error) {
 	username = normalizeUsername(username)
-	if !validUsername(username) || len(password) < minPasswordLength {
-		return nil, ErrInvalidAccount
+	if err := CheckAccount(username, password, config.RoleAdmin); err != nil {
+		return nil, err
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -99,14 +105,26 @@ func (a *Accounts) List() []Account {
 	return out
 }
 
-// Create adds an account with role RoleAdmin or RoleViewer.
-func (a *Accounts) Create(username, name, password, role string) error {
-	username = normalizeUsername(username)
-	if !validUsername(username) || len(password) < minPasswordLength {
+// CheckAccount is why no account can have this username, password and role,
+// if none can. Whether the username is taken is not checked.
+func CheckAccount(username, password, role string) error {
+	if !validUsername(normalizeUsername(username)) || len(password) < minPasswordLength {
 		return ErrInvalidAccount
+	}
+	if len(password) > maxPasswordBytes {
+		return ErrPasswordTooLong
 	}
 	if role != config.RoleAdmin && role != config.RoleViewer {
 		return ErrInvalidRole
+	}
+	return nil
+}
+
+// Create adds an account with role RoleAdmin or RoleViewer.
+func (a *Accounts) Create(username, name, password, role string) error {
+	username = normalizeUsername(username)
+	if err := CheckAccount(username, password, role); err != nil {
+		return err
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -129,6 +147,9 @@ func (a *Accounts) Create(username, name, password, role string) error {
 func (a *Accounts) SetPassword(username, password string) error {
 	if len(password) < minPasswordLength {
 		return ErrInvalidAccount
+	}
+	if len(password) > maxPasswordBytes {
+		return ErrPasswordTooLong
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -74,6 +75,34 @@ func TestContinueWatchingListsUnfinishedFilesNewestFirst(t *testing.T) {
 		}
 		if len(titles) != 2 || titles[0] != "Severance" || titles[1] != "Dune" {
 			t.Errorf("RecentProgress() titles = %q, want [Severance Dune] (Arrival, 96%% watched, is finished)", titles)
+		}
+	})
+}
+
+// Files stopped at the same moment (a coarse clock, as on Windows) keep their
+// places: they do not swap each time they are read.
+func TestFilesStoppedAtTheSameMomentKeepOneOrder(t *testing.T) {
+	eachProgressStore(t, func(t *testing.T, s store.ProgressStore, uid string, _ *time.Time) {
+		ctx := context.Background()
+		for _, index := range []int{3, 1, 6, 2, 5, 4} {
+			p := duneFile
+			p.Index = index
+			if err := s.SaveProgress(ctx, uid, p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 10 {
+			files, err := s.RecentProgress(ctx, uid, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []int
+			for _, p := range files {
+				got = append(got, p.Index)
+			}
+			if want := []int{6, 5, 4, 3, 2, 1}; !slices.Equal(got, want) {
+				t.Fatalf("files stopped at the same moment = %v, want %v every time", got, want)
+			}
 		}
 	})
 }

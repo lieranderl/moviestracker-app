@@ -24,7 +24,12 @@ type CustomListView struct {
 type PickerList struct {
 	ID, Name string
 	In       bool // the title is in it
+	Refocus  bool // its box was just replaced (refocus)
 }
+
+// refocus gives a control put in the place of another the focus that went
+// with the old one. A user who has moved on since keeps theirs.
+const refocus = `document.activeElement === document.body && el.focus()`
 
 func customListHref(id string) string { return "/lists/c/" + id }
 
@@ -62,14 +67,15 @@ templ listPickerSlot(kind string, id int) {
 }
 
 // ListPicker is the user's lists in a title's Add to list menu: ticking
-// one adds the title to it, unticking takes it out.
+// one adds the title to it, unticking takes it out. The list changed last
+// comes first: each row's id keeps its tick and the focus on its list.
 templ ListPicker(kind string, id int, lists []PickerList) {
 	<ul id="list-picker" class="menu menu-sm w-full p-0 max-h-72 overflow-y-auto flex-nowrap">
 		if len(lists) == 0 {
 			<li class="menu-disabled"><span>{ tr(ctx, "No lists yet: name one below.") }</span></li>
 		}
 		for _, l := range lists {
-			<li>
+			<li id={ "list-pick-" + l.ID }>
 				<label class="flex items-center gap-2">
 					<input
 						type="checkbox"
@@ -78,6 +84,9 @@ templ ListPicker(kind string, id int, lists []PickerList) {
 						aria-checked={ boolAttr(l.In) }
 						checked?={ l.In }
 						data-on:change={ fmt.Sprintf("el.checked ? @post('%[1]s') : @delete('%[1]s')", listTitleURL(l.ID, kind, id)) }
+						if l.Refocus {
+							data-init={ refocus }
+						}
 					/>
 					<span class="truncate">{ l.Name }</span>
 				</label>
@@ -165,12 +174,17 @@ templ newListDialog() {
 	}
 }
 
-// NewListError says why the list could not be made.
+// NewListError says why the list could not be made or changed; with no msg
+// it takes back what it said.
 templ NewListError(msg string) {
-	<div id="new-list-error" role="alert" class="alert alert-error alert-soft text-sm">
-		@Icon("circle-alert", "size-4")
-		<span>{ msg }</span>
-	</div>
+	if msg == "" {
+		<div id="new-list-error"></div>
+	} else {
+		<div id="new-list-error" role="alert" class="alert alert-error alert-soft text-sm">
+			@Icon("circle-alert", "size-4")
+			<span>{ msg }</span>
+		</div>
+	}
 }
 
 // CustomListPage is My lists with the user's own list v open.

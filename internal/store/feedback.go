@@ -98,16 +98,17 @@ func (f *FeedbackFile) SetFeedback(_ context.Context, uid string, fb Feedback, r
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.users[uid] == nil {
-		f.users[uid] = map[string]feedbackEntry{}
-	}
+	entries := editable(f.users[uid])
 	if on {
 		ref.At = f.opts.now().UTC()
-		f.users[uid][key] = feedbackEntry{fb, ref}
+		entries[key] = feedbackEntry{fb, ref}
 	} else {
-		delete(f.users[uid], key)
+		delete(entries, key)
 	}
-	return f.save()
+	if err := saveUser(f.path, &f.users, uid, entries); err != nil {
+		return fmt.Errorf("save recommendation feedback: %w", err)
+	}
+	return nil
 }
 
 // FeedbackOn implements FeedbackStore.
@@ -121,13 +122,8 @@ func (f *FeedbackFile) FeedbackOn(_ context.Context, uid string, fb Feedback) ([
 func (f *FeedbackFile) ResetFeedback(_ context.Context, uid string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	delete(f.users, uid)
-	return f.save()
-}
-
-func (f *FeedbackFile) save() error {
-	if err := writeJSONFile(f.path, f.users); err != nil {
-		return fmt.Errorf("save recommendation feedback: %w", err)
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("reset recommendation feedback: %w", err)
 	}
 	return nil
 }

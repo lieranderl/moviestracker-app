@@ -228,10 +228,46 @@ func TestTorrentSearchLivesOutsideStreamedFragment(t *testing.T) {
 	}
 }
 
+// Russian needs more room than English: a hint that cannot wrap and a word
+// longer than the line made these two pages scroll sideways on a phone.
+func TestLongRussianTextFitsAPhone(t *testing.T) {
+	users := render(t, views.UsersSection(views.UsersView{}, views.SourceStatus{}, views.SourceStatus{}))
+	hints := regexp.MustCompile(`<p class="[^"]*\blabel\b[^"]*">`).FindAllString(users, -1)
+	if len(hints) == 0 {
+		t.Error("the form that adds an account has no hints")
+	}
+	for _, hint := range hints {
+		if !strings.Contains(hint, "whitespace-normal") { // DaisyUI's label does not wrap
+			t.Errorf("a hint under the form that adds an account cannot wrap: %s", hint)
+		}
+	}
+	if h1 := regexp.MustCompile(`<h1[^>]*>`).FindString(render(t, views.WebPrivacy())); !strings.Contains(h1, "text-3xl sm:text-4xl") || !strings.Contains(h1, "break-words") {
+		t.Errorf("the privacy policy's heading is too wide for a phone: %s", h1)
+	}
+}
+
 func TestLoginErrorAlertIsSignalDriven(t *testing.T) {
 	out := html.UnescapeString(render(t, views.Login(true, "Invalid username or password")))
 	if !strings.Contains(out, `data-class:hidden="!$errorMessage"`) || !strings.Contains(out, `data-text="$errorMessage"`) {
 		t.Errorf("login error alert should be bound to $errorMessage")
+	}
+}
+
+// The server refuses the 11th attempt in a minute without a page to show, so
+// the forms say it themselves; other failures get words too.
+func TestTheSignInAndSetupFormsSayWhenAnAttemptIsRefused(t *testing.T) {
+	const refused = `data-on:datastar-fetch="if (evt.detail.el === el && ['error', 'retries-failed'].includes(evt.detail.type)) `
+	const tooMany = ` = evt.detail.argsRaw.status === '429' ? 'Too many attempts. Try again in a minute.' : `
+	for name, c := range map[string]struct {
+		page templ.Component
+		want string
+	}{
+		"sign-in": {views.Login(true, ""), refused + "$errorMessage" + tooMany + `'Could not sign in. Please try again.'"`},
+		"setup":   {views.Setup(true), refused + "$setupError" + tooMany + `'The account could not be created. Reload the page and try again.'"`},
+	} {
+		if out := html.UnescapeString(render(t, c.page)); !strings.Contains(out, c.want) {
+			t.Errorf("the %s form lacks %s", name, c.want)
+		}
 	}
 }
 

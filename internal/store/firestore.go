@@ -892,12 +892,11 @@ func readCustomList(snap *firestore.DocumentSnapshot) (CustomList, error) {
 const listCount = "listCount"
 
 // CreateCustomList implements Store.
-func (f *Firestore) CreateCustomList(ctx context.Context, uid, name string) (CustomList, error) {
-	name, err := checkListName(name)
+func (f *Firestore) CreateCustomList(ctx context.Context, uid, name string, titles ...ListTitle) (CustomList, error) {
+	l, err := newList(name, titles, f.opts.now().UTC())
 	if err != nil {
 		return CustomList{}, err
 	}
-	l := CustomList{ID: newID(), Name: name, Titles: []ListTitle{}, UpdatedAt: f.opts.now().UTC()}
 	err = f.accountTransaction(ctx, uid, func(ctx context.Context, tx *firestore.Transaction) error {
 		n, err := f.listCount(tx, uid)
 		if err != nil {
@@ -1601,7 +1600,7 @@ func (f *Firestore) AlertCheckpoints(ctx context.Context, uid string) (AlertChec
 		return AlertCheckpoints{}, fmt.Errorf("read alert checkpoints: %w", err)
 	}
 	raw, _ := snap.Data()["alertCheckpoints"].(map[string]any)
-	c := AlertCheckpoints{Feeds: map[string]time.Time{}}
+	c := AlertCheckpoints{Feeds: map[string]time.Time{}, Known: map[string][]int{}, Begun: map[string]BegunLook{}}
 	c.Library, _ = raw["library"].(string)
 	feeds, _ := raw["feeds"].(map[string]any)
 	for feed, v := range feeds {
@@ -1609,7 +1608,34 @@ func (f *Firestore) AlertCheckpoints(ctx context.Context, uid string) (AlertChec
 			c.Feeds[feed] = at
 		}
 	}
+	known, _ := raw["known"].(map[string]any)
+	for feed, v := range known {
+		if ids := intList(v); len(ids) > 0 {
+			c.Known[feed] = ids
+		}
+	}
+	begun, _ := raw["begun"].(map[string]any)
+	for feed, v := range begun {
+		look, _ := v.(map[string]any)
+		newest, _ := look["newest"].(time.Time)
+		if pages, _ := look["pages"].(int64); pages > 0 {
+			id, _ := look["id"].(string)
+			c.Begun[feed] = BegunLook{ID: id, Newest: newest, Pages: int(pages), Known: intList(look["known"])}
+		}
+	}
 	return c, nil
+}
+
+// intList is a document's list of numbers; nil when v is none.
+func intList(v any) []int {
+	list, _ := v.([]any)
+	var out []int
+	for _, n := range list {
+		if n, ok := n.(int64); ok {
+			out = append(out, int(n))
+		}
+	}
+	return out
 }
 
 // SaveAlertCheckpoints implements Store.
@@ -1618,8 +1644,12 @@ func (f *Firestore) SaveAlertCheckpoints(ctx context.Context, uid string, c Aler
 	for feed, at := range c.Feeds {
 		feeds[feed] = at.UTC()
 	}
+	begun := make(map[string]any, len(c.Begun))
+	for feed, look := range c.Begun {
+		begun[feed] = map[string]any{"id": look.ID, "newest": look.Newest.UTC(), "pages": look.Pages, "known": look.Known}
+	}
 	// Merging on the field replaces it whole, dropping feeds no longer kept.
-	data := map[string]any{"alertCheckpoints": map[string]any{"library": c.Library, "feeds": feeds}}
+	data := map[string]any{"alertCheckpoints": map[string]any{"library": c.Library, "feeds": feeds, "known": c.Known, "begun": begun}}
 	if err := f.accountSet(ctx, uid, f.userDoc(uid), data, firestore.Merge([]string{"alertCheckpoints"})); err != nil {
 		return fmt.Errorf("save alert checkpoints: %w", err)
 	}

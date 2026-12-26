@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -56,6 +57,45 @@ func TestAnAdministratorAddsAViewerWhoCanSignInButNotChangeSettings(t *testing.T
 	}
 }
 
+func TestAUsernameThatCannotBeIsRefusedWithTheRule(t *testing.T) {
+	l := newLocal(t, withAdmin(t))
+	admin := l.admin(t)
+	for _, username := range []string{"a/b", "a b", "anna@example.com", "", " "} {
+		rr := l.action(t, "/api/settings/users", `{"newUsername":"`+username+`","newPassword":"a long password","newRole":"viewer"}`, admin)
+		if !strings.Contains(rr.Body.String(), "Username must be letters, digits") {
+			t.Errorf("adding %q does not say what a username can be:\n%s", username, rr.Body)
+		}
+	}
+	if n := len(l.accounts.List()); n != 1 {
+		t.Errorf("%d accounts, want the administrator's only", n)
+	}
+}
+
+// The form is far below the accounts on a phone: what became of it is said
+// beside its button, and what became of an account above the accounts.
+func TestTheAddAccountFormSaysWhatBecameOfItBesideItsButton(t *testing.T) {
+	l := newLocal(t, withPeople(t, "anna"))
+	admin := l.admin(t)
+	const table, form, button = "<table", `data-on:submit="@post('/api/settings/users'`, `<button type="submit"`
+	add := func(username string) string {
+		return l.action(t, "/api/settings/users", `{"newUsername":"`+username+`","newPassword":"a long password","newRole":"viewer"}`, admin).Body.String()
+	}
+	for _, c := range []struct{ what, body, message, after, before string }{
+		{"a username that is taken", add("anna"), "already exists", form, button},
+		{"a username that cannot be", add("an/na"), "alert-error", form, button},
+		{"an account added", add("bob"), "can sign in now", form, button},
+		{"a role changed", l.action(t, "/api/settings/users/anna/role/admin", `{}`, admin).Body.String(), "is an administrator now", `id="users-section"`, table},
+	} {
+		at := strings.Index(c.body, c.message)
+		if after, before := strings.Index(c.body, c.after), strings.Index(c.body, c.before); after < 0 || at < after || before < at {
+			t.Errorf("%s: %q is at %d, want it between %s (%d) and %s (%d):\n%s", c.what, c.message, at, c.after, after, c.before, before, c.body)
+		}
+		if strings.Count(c.body, c.message) > 1 {
+			t.Errorf("%s: %q is said twice", c.what, c.message)
+		}
+	}
+}
+
 func TestAResetPasswordSignsThatPersonOutEverywhere(t *testing.T) {
 	l := newLocal(t, func(st *config.Store) {
 		addAccount(t, st, "admin", config.RoleAdmin)
@@ -71,6 +111,77 @@ func TestAResetPasswordSignsThatPersonOutEverywhere(t *testing.T) {
 	}
 	if _, err := l.accounts.Authenticate("anna", "a brand new password"); err != nil {
 		t.Errorf("the new password does not work: %v", err)
+	}
+}
+
+// bcrypt takes 72 bytes: 72 Latin letters or 36 Russian ones.
+func TestAPasswordThatIsTooLongIsRefusedWithTheReason(t *testing.T) {
+	longest, tooLong := strings.Repeat("пароль", 6), strings.Repeat("пароль", 6)+"!"
+	const reason = "assword is too long: use at most 72 Latin or 36 Russian letters."
+
+	setup := newLocal(t, nil, withSetupCode("7KQ4-M2XD"))
+	first := `{"setupCode":"7KQ4-M2XD","accepted":true,"username":"evgenii","password":"`
+	if rr := setup.action(t, "/api/setup", first+tooLong+`"}`, nil); !strings.Contains(rr.Body.String(), "The p"+reason) || !setup.accounts.NeedsSetup() {
+		t.Errorf("setup with 73 bytes:\n%s\nwant %q", rr.Body, "The p"+reason)
+	}
+	if setup.action(t, "/api/setup", first+longest+`"}`, nil); setup.accounts.NeedsSetup() {
+		t.Error("setup refused a password of 72 bytes")
+	}
+
+	l := newLocal(t, withPeople(t, "anna"))
+	admin := l.admin(t)
+	for what, rr := range map[string]*httptest.ResponseRecorder{
+		"add an account": l.action(t, "/api/settings/users", `{"newUsername":"bob","newPassword":"`+tooLong+`","newRole":"viewer"}`, admin),
+		"reset":          l.action(t, "/api/settings/users/anna/password", `{"resetPassword":"`+tooLong+`"}`, admin),
+	} {
+		if !strings.Contains(rr.Body.String(), "P"+reason) {
+			t.Errorf("%s with 73 bytes:\n%s\nwant %q", what, rr.Body, "P"+reason)
+		}
+	}
+	if l.accounts.Lookup("bob") != nil {
+		t.Error("bob was added with a password that is too long")
+	}
+	if rr := l.action(t, "/api/settings/users/anna/password", `{"resetPassword":"`+longest+`"}`, admin); !strings.Contains(rr.Body.String(), "New password saved") {
+		t.Errorf("a password of 72 bytes was refused:\n%s", rr.Body)
+	}
+}
+
+// The dialog stays open over the page when a reset is refused, so the reason
+// is said in it, and only there: the page behind it is dimmed.
+func TestARefusedResetSaysWhyInItsDialog(t *testing.T) {
+	l := newLocal(t, withPeople(t, "anna"))
+	admin := l.admin(t)
+	page := html.UnescapeString(l.do(t, httptest.NewRequest(http.MethodGet, "/settings/users", nil), admin).Body.String())
+	_, dialog, _ := strings.Cut(page, `<dialog id="users-reset-modal"`)
+	dialog, _, _ = strings.Cut(dialog, "</dialog>")
+	field, reason, save := strings.Index(dialog, `data-bind="resetPassword"`), strings.Index(dialog, `data-text="$resetError"`), strings.Index(dialog, "Save password")
+	if field < 0 || reason < field || save < reason {
+		t.Errorf("the dialog has its field at %d, the reason at %d and its button at %d, want them in this order:\n%s", field, reason, save, dialog)
+	}
+	for when, want := range map[string]string{
+		"the dialog opens":  `$resetError = ''; $resetOpen = true"`,
+		"the dialog closes": `data-on:close="$resetOpen = false; $resetPassword = ''; $resetError = ''"`,
+		"it is sent again":  `data-on:submit="$resetError = ''; @post('/api/settings/users/'`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the reason stays when %s: the page lacks %s", when, want)
+		}
+	}
+
+	for lang, want := range map[string]string{
+		"en": "Password is too long: use at most 72 Latin or 36 Russian letters.",
+		"ru": "Пароль слишком длинный, можно не более 72 латинских или 36 русских букв.",
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/settings/users/anna/password", strings.NewReader(`{"resetPassword":"`+strings.Repeat("a", 77)+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept-Language", lang)
+		body := l.do(t, req, admin).Body.String()
+		if !strings.Contains(body, `"resetError":"`+want+`"`) || strings.Count(body, want) != 1 {
+			t.Errorf("%s: want %q said once, in the dialog:\n%s", lang, want, body)
+		}
+		if strings.Contains(body, "resetOpen\":") {
+			t.Errorf("%s: a refused reset closes the dialog:\n%s", lang, body)
+		}
 	}
 }
 

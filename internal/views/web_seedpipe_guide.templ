@@ -63,6 +63,7 @@ templ webSeedpipeGuide() {
 			@installStep(2, tr(ctx, "Start seedpipe and allow Moviestracker")) {
 				@shellCommand("seedpipe serve --cors-origin https://moviestracker.net")
 				<p>{ tr(ctx, "If you use Moviestracker at another address, replace https://moviestracker.net with that site's origin. For Docker, pass the same option to the server command.") }</p>
+				<p>{ tr(ctx, "seedpipe's Docker image and its Android TV app cannot convert MKV files for browsers: that needs seedpipe installed on macOS, Windows or Linux.") }</p>
 				<p>{ tr(ctx, "To play MKV files in this browser too, install GStreamer:") }</p>
 				<div class="tabs tabs-box tabs-sm">
 					<input type="radio" name="gstreamer-install-os" class="tab" aria-label="macOS" checked/>
@@ -92,6 +93,8 @@ templ webSeedpipeGuide() {
 			}
 			@installStep(3, tr(ctx, "Connect it to Moviestracker")) {
 				<p>{ tr(ctx, "Choose Add server below and enter http://localhost:7373 for seedpipe on this computer. For another device, use its trusted HTTPS address. Enter the server token if you configured one.") }</p>
+				<p>{ tr(ctx, "Safari does not let this site reach http://localhost: use Chrome, Edge or Firefox, or a trusted HTTPS address of seedpipe.") }</p>
+				<p>{ tr(ctx, "seedpipe on another device needs a token: start it there with --token too, and enter the same token here.") }</p>
 			}
 		</ol>
 		<p class="text-xs text-base-content/70">

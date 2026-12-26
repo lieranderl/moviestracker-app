@@ -74,24 +74,27 @@ type checkedSessionKey struct{}
 type checkedSession struct {
 	session session
 	valid   bool
+	// unread: the cookie is good, but the store did not say whether the
+	// account was deleted since. Nobody is signed in then.
+	unread bool
 }
 
-func (a *app) authenticateSession(r *http.Request) (session, bool) {
+func (a *app) authenticateSession(r *http.Request) checkedSession {
 	s, ok := a.signedSession(r)
 	if !ok {
-		return session{}, false
+		return checkedSession{}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
 	defer cancel()
 	deleted, err := a.cfg.Store.AccountDeletedAt(ctx, s.ID)
 	if err != nil {
 		slog.Warn("checking account revocation failed", "error", handlers.LogError(err))
-		return session{}, false
+		return checkedSession{unread: true}
 	}
 	if !deleted.IsZero() && !s.issuedAt().After(deleted) {
-		return session{}, false
+		return checkedSession{}
 	}
-	return s, true
+	return checkedSession{session: s, valid: true}
 }
 
 // sessionContext checks revocation once per request, never across requests or
@@ -102,21 +105,26 @@ func (a *app) sessionContext(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		s, ok := a.authenticateSession(r)
-		ctx := context.WithValue(r.Context(), checkedSessionKey{}, checkedSession{s, ok})
-		if ok {
-			ctx = store.WithAccountSession(ctx, s.ID, s.issuedAt())
+		checked := a.authenticateSession(r)
+		ctx := context.WithValue(r.Context(), checkedSessionKey{}, checked)
+		if checked.valid {
+			ctx = store.WithAccountSession(ctx, checked.session.ID, checked.session.issuedAt())
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
-func (a *app) currentUser(r *http.Request) (User, bool) {
+// checked is r's session as sessionContext checked it.
+func (a *app) checked(r *http.Request) checkedSession {
 	if checked, ok := r.Context().Value(checkedSessionKey{}).(checkedSession); ok {
-		return checked.session.User, checked.valid
+		return checked
 	}
-	s, ok := a.authenticateSession(r)
-	return s.User, ok
+	return a.authenticateSession(r)
+}
+
+func (a *app) currentUser(r *http.Request) (User, bool) {
+	checked := a.checked(r)
+	return checked.session.User, checked.valid
 }
 
 // handleSignInCallback is where Google sends the visitor back: the code is
@@ -162,7 +170,11 @@ func (a *app) handleSignInCallback(w http.ResponseWriter, r *http.Request) {
 		cancel()
 		if err != nil {
 			slog.Warn("completing account deletion before sign-in failed", "error", handlers.LogError(err))
-			http.Error(w, i18n.T(r.Context(), "Your account could not be deleted completely. Please try again: what is left is deleted then."), http.StatusServiceUnavailable)
+			msg := i18n.T(r.Context(), "Your data could not be read right now. Please try again in a moment.")
+			if pending {
+				msg = i18n.T(r.Context(), "Your account could not be deleted completely. Please try again: what is left is deleted then.")
+			}
+			http.Error(w, msg, http.StatusServiceUnavailable)
 			return
 		}
 	}
@@ -172,7 +184,8 @@ func (a *app) handleSignInCallback(w http.ResponseWriter, r *http.Request) {
 		deleted, err := a.cfg.Store.AccountDeletedAt(ctx, user.ID)
 		cancel()
 		if err != nil {
-			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+			slog.Warn("checking when an account was deleted failed", "error", handlers.LogError(err))
+			http.Error(w, i18n.T(r.Context(), "Your data could not be read right now. Please try again in a moment."), http.StatusServiceUnavailable)
 			return
 		}
 		if !issued.After(deleted) {
@@ -193,7 +206,7 @@ func (a *app) handleSignInCallback(w http.ResponseWriter, r *http.Request) {
 	} else if lang, ok := i18n.Parse(prefs.Language); ok {
 		handlers.RememberLanguage(w, lang, a.secure())
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, handlers.BackTo(at.Next), http.StatusSeeOther) // #nosec G710 -- BackTo keeps only a path on this server
 }
 
 // idClaims are the ID token claims the web app reads.

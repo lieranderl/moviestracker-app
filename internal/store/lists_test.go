@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -42,6 +43,27 @@ func listTitles(l store.CustomList) []string {
 		out = append(out, t.Title)
 	}
 	return out
+}
+
+// A list can be made with a title in it, in one write: never without it.
+func TestAListIsMadeWithTheTitleItIsFor(t *testing.T) {
+	eachListStore(t, func(t *testing.T, s store.CustomListStore, uid string, _ *time.Time) {
+		ctx := context.Background()
+		if _, err := s.CreateCustomList(ctx, uid, "Broken", store.ListTitle{Kind: "book", TMDBID: 1}); err == nil {
+			t.Error("a list was made with a title no list can hold")
+		}
+		made, err := s.CreateCustomList(ctx, uid, "Weekend", duneTitle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lists, err := s.CustomLists(ctx, uid)
+		if err != nil || len(lists) != 1 || lists[0].ID != made.ID {
+			t.Fatalf("CustomLists() = %+v, %v; want only Weekend", lists, err)
+		}
+		if got := lists[0].Titles; len(got) != 1 || got[0].Title != "Dune" || got[0].Poster != "/d.jpg" || !got[0].AddedAt.Equal(now) {
+			t.Errorf("Weekend holds %+v, want Dune with its poster, added now", got)
+		}
+	})
 }
 
 func TestAUserMakesAListAndFillsItNewestFirst(t *testing.T) {
@@ -117,6 +139,37 @@ func TestAUsersListsComeMostRecentlyChangedFirstAndCanBeDeleted(t *testing.T) {
 		}
 		if lists, _ := s.CustomLists(ctx, "someone-else-"+uid); len(lists) != 0 {
 			t.Errorf("another user's lists = %d, want none", len(lists))
+		}
+	})
+}
+
+// Lists changed at the same moment (a coarse clock, as on Windows) keep their
+// places: they do not swap each time they are read.
+func TestListsChangedAtTheSameMomentKeepOneOrder(t *testing.T) {
+	eachListStore(t, func(t *testing.T, s store.CustomListStore, uid string, _ *time.Time) {
+		ctx := context.Background()
+		var want []string
+		for _, name := range []string{"Sci-fi", "Comfort", "Oscars", "Kids", "Weekend", "Noir"} {
+			l, err := s.CreateCustomList(ctx, uid, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want = append(want, l.ID)
+		}
+		slices.Sort(want)
+		slices.Reverse(want)
+		for range 10 {
+			lists, err := s.CustomLists(ctx, uid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, l := range lists {
+				got = append(got, l.ID)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("lists changed at the same moment = %q, want %q every time", got, want)
+			}
 		}
 	})
 }

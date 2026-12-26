@@ -39,7 +39,7 @@ func TestSettingsAndMessagesHaveRussianTranslations(t *testing.T) {
 		seedpipeRestartCost, seedpipeLimitsCost, seedpipeFixed, seedpipeAsleep, seedpipeRefuses, seedpipeNoStore, seedpipeBadStore, seedpipeTooOld,
 		"must be 0 or between %d and %d %s",
 		"must be between %d and %d %s", sharedViewer, "A browser")
-	for _, err := range []error{auth.ErrInvalidCredentials, auth.ErrInvalidAccount, auth.ErrAccountExists,
+	for _, err := range []error{auth.ErrInvalidCredentials, auth.ErrInvalidAccount, auth.ErrPasswordTooLong, auth.ErrAccountExists,
 		auth.ErrInvalidRole, auth.ErrNoAccount, auth.ErrLastAdmin} {
 		texts = append(texts, err.Error())
 	}

@@ -97,12 +97,14 @@ window.tsList = async (el, url, force = false) => {
   tell(el, "ts-torrents", { engine, torrents: list.value });
 };
 
-// tsRemoveTorrent removes a torrent, then lists the server's torrents again,
+// tsRemoveTorrent removes a torrent and returns whether it is gone: one the
+// server did not have counts too. It then lists the server's torrents again,
 // unless another was picked meanwhile (the page keeps the pick in
 // localStorage): that one's list is already being read.
 window.tsRemoveTorrent = async (el, url, hash) => {
-  if (!url) return;
-  await seedpipe.remove(url, hash);
+  if (!url) return false;
+  const res = await seedpipe.remove(url, hash);
+  if (res.problem && res.status !== 404) return false;
   let picked = url;
   try {
     picked = localStorage.getItem(selectedKey) ?? url;
@@ -110,6 +112,7 @@ window.tsRemoveTorrent = async (el, url, hash) => {
     // Storage blocked: assume the pick did not change.
   }
   if (picked === url) await window.tsList(el, url, true);
+  return true;
 };
 
 const webAddress = (value) => {
@@ -376,15 +379,16 @@ window.tsPlayerFiles = async (el, url, hash) => {
 };
 
 // tsDownloadPlaylist saves a torrent's playlist: seedpipe signs its links, so
-// it is saved as seedpipe sends it.
+// it is saved as seedpipe sends it. It is whether that worked.
 window.tsDownloadPlaylist = async (url, hash) => {
-  if (!webAddress(url) || !hashOK(hash)) return;
+  if (!webAddress(url) || !hashOK(hash)) return false;
   const list = await seedpipe.playlist(url, hash);
-  if (typeof list.value !== "string") return;
+  if (typeof list.value !== "string") return false;
   const href = URL.createObjectURL(new Blob([list.value], { type: "audio/x-mpegurl" }));
   const anchor = document.createElement("a");
   anchor.href = href;
   anchor.download = `${hash}.m3u8`;
   anchor.click();
   URL.revokeObjectURL(href);
+  return true;
 };

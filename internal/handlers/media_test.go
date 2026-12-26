@@ -7,6 +7,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -437,6 +438,40 @@ func TestSendingNonMagnetLinkIsRejected(t *testing.T) {
 	}
 }
 
+// A source search answers in the visitor's language: the season it looks
+// in, and why it cannot look.
+func TestASourceSearchSpeaksTheVisitorsLanguage(t *testing.T) {
+	ask := func(s *Server, method, path, signals string) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(signals))
+		req.Header.Set("Datastar-Request", "true")
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(signedIn(t, s))
+		req.AddCookie(&http.Cookie{Name: "mt_lang", Value: "ru", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, req)
+		return html.UnescapeString(rec.Body.String())
+	}
+	series := &fakeTMDBDetails{series: map[int]*tmdb.TVDetails{1396: breakingBad}}
+	noJacRed := validTestConfig(t)
+	noJacRed.Details, noJacRed.Torrents = series, nil
+	for name, tc := range map[string]struct {
+		server                *Server
+		method, path, signals string
+		want                  string
+	}{
+		"the season searched": {newMediaServer(t, series, &fakeJacRed{}, ""), http.MethodGet, "/api/torrents?type=tv&id=1396&season=2", "", "Breaking Bad (2008) · Сезон 2"},
+		"no season":           {newMediaServer(t, series, &fakeJacRed{}, ""), http.MethodGet, "/api/torrents?type=tv&id=1396", "", "Выберите сезон, чтобы искать источники."},
+		"TMDB down":           {newMediaServer(t, &fakeTMDBDetails{err: errors.New("tmdb down")}, &fakeJacRed{}, ""), http.MethodGet, "/api/torrents?type=tv&id=1396&season=2", "", "Не удалось загрузить это название из TMDB, поэтому искать источники нельзя."},
+		"no JacRed":           {newTestServerWithConfig(t, noJacRed), http.MethodGet, "/api/torrents?type=tv&id=1396&season=2", "", "Поиск торрентов на этом сервере не настроен."},
+		"not a magnet link":   {newMediaServer(t, series, &fakeJacRed{}, ""), http.MethodPost, "/api/torrents/add?type=tv&id=1396", `{"torrMagnet":"javascript:alert(1)"}`, "Это не magnet-ссылка."},
+	} {
+		if body := ask(tc.server, tc.method, tc.path, tc.signals); !strings.Contains(body, tc.want) {
+			t.Errorf("%s: the Russian answer lacks %q:\n%s", name, tc.want, body)
+		}
+	}
+}
+
 func TestTheEngineStatusReportsVersionOrOffline(t *testing.T) {
 	online := newMediaServer(t, &fakeTMDBDetails{}, &fakeJacRed{}, NewSeedpipeDouble(t).URL)
 	if body := get(t, online, "/api/torrents/status", true).Body.String(); !strings.Contains(body, "0.2.0") {
@@ -498,6 +533,29 @@ func TestSourcesOfferQualityAndHDRBeforeSearching(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("sources lack %q", want)
 		}
+	}
+}
+
+// A tracker or voice picked among one search's releases may have none in the
+// next: another season, quality or HDR starts with none picked, while
+// sorting the same releases keeps the picks.
+func TestAnotherSearchStartsWithNoTrackerOrVoicePicked(t *testing.T) {
+	jr := &fakeJacRed{results: []jacred.Result{{Tracker: "rutor", Title: "A", Magnet: "magnet:?xt=urn:btih:aaaa"}}}
+	server := newMediaServer(t, tvDetails(), jr, "")
+	const none = "$trackers = $trackers.map(() => ''); $voices = $voices.map(() => '')"
+	page := html.UnescapeString(get(t, server, "/tv/1396", true).Body.String())
+	changes := regexp.MustCompile(`data-on:change="if \(\$sourcesRequested\)[^"]*"`).FindAllString(page, -1)
+	if len(changes) != 2 {
+		t.Fatalf("%d controls search again, want the season and the quality filters", len(changes))
+	}
+	for _, c := range changes {
+		if !strings.Contains(c, none) {
+			t.Errorf("a new search keeps the picked trackers and voices: %s", c)
+		}
+	}
+	results := html.UnescapeString(get(t, server, "/api/torrents?type=tv&id=1396&season=1", true).Body.String())
+	if sort := regexp.MustCompile(`data-on:click="\$sort = 'size'[^"]*"`).FindString(results); sort == "" || strings.Contains(sort, "$trackers") {
+		t.Errorf("sorting drops the picked trackers: %q", sort)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
+	"github.com/lieranderl/moviestracker-app/internal/views"
 
 	"github.com/starfederation/datastar-go/datastar"
 )
@@ -191,6 +192,21 @@ func writeRequestError(w http.ResponseWriter, err error) {
 
 func patchRedirect(sse *datastar.ServerSentEventGenerator, destination string) error {
 	return sse.MarshalAndPatchSignals(map[string]string{"redirectUrl": destination})
+}
+
+// ToSignIn sends a signed-out visitor of a page to signIn. The cloud web app's
+// sign-in page is told the page (?next=), to lead back to it.
+func ToSignIn(w http.ResponseWriter, r *http.Request, signIn string) {
+	if views.IsCloud(r.Context()) {
+		signIn = SignInFrom(r, signIn)
+	}
+	http.Redirect(w, r, signIn, http.StatusSeeOther) // #nosec G710 -- a fixed path on this server; only the query is the visitor's
+}
+
+// SignInFrom is the address of the cloud web app's sign-in page signIn, told
+// r's page (?next=). BackTo checks that page before it is gone back to.
+func SignInFrom(r *http.Request, signIn string) string {
+	return signIn + "?next=" + url.QueryEscape(r.URL.RequestURI())
 }
 
 // Navigate sends the browser to destination: a Datastar request gets the

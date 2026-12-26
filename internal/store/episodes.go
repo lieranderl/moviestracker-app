@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -105,29 +104,27 @@ func (f *EpisodeFile) MarkEpisodes(_ context.Context, uid string, tvID, season i
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	users := maps.Clone(f.users)
-	if users == nil {
-		users = map[string]map[string]seriesEpisodes{}
-	}
-	series := maps.Clone(users[uid])
-	if series == nil {
-		series = map[string]seriesEpisodes{}
-	}
-	key := strconv.Itoa(tvID)
-	seasons := maps.Clone(series[key])
-	if seasons == nil {
-		seasons = seriesEpisodes{}
-	}
+	series, key := editable(f.users[uid]), strconv.Itoa(tvID)
+	seasons := editable(series[key])
 	seasons.mark(season, episodes, watched)
 	if len(seasons) == 0 {
 		delete(series, key)
 	} else {
 		series[key] = seasons
 	}
-	users[uid] = series
-	if err := writeJSONFile(f.path, users); err != nil {
+	if err := saveUser(f.path, &f.users, uid, series); err != nil {
 		return fmt.Errorf("save watched episodes: %w", err)
 	}
-	f.users = users
+	return nil
+}
+
+// DeleteAccountEpisodes removes the watched episodes of a local account, so nobody who
+// gets its username later finds them.
+func (f *EpisodeFile) DeleteAccountEpisodes(_ context.Context, uid string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("delete watched episodes: %w", err)
+	}
 	return nil
 }

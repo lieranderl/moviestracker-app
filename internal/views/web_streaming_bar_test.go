@@ -30,13 +30,14 @@ func tagOf(t *testing.T, out, id string) string {
 
 // Once a server answers, the page opens on its torrents: a one-line bar
 // names the server and its connection, and the servers and their connection
-// details fold behind it.
+// details fold behind it. Once the last server is removed nothing is picked:
+// the bar goes, whatever the server answered before, and the explanation shows.
 func TestAConnectedStreamingPageOpensOnItsTorrents(t *testing.T) {
 	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
 
 	bar := tagOf(t, out, "ts-bar")
-	if !strings.Contains(bar, `data-show="$tsStatus.ok || $tsStatus.checking"`) {
-		t.Errorf("the bar does not show while a server is checked or connected: %s", bar)
+	if !strings.Contains(bar, `data-show="$tsSelected && ($tsStatus.ok || $tsStatus.checking)"`) {
+		t.Errorf("the bar does not show just while a picked server is checked or connected: %s", bar)
 	}
 	barBody := out[strings.Index(out, `id="ts-bar"`):]
 	barBody, _, _ = strings.Cut(barBody, `id="ts-manage"`)
@@ -54,8 +55,8 @@ func TestAConnectedStreamingPageOpensOnItsTorrents(t *testing.T) {
 	}
 
 	manage := tagOf(t, out, "ts-manage")
-	if !strings.Contains(manage, `data-show="!($tsStatus.ok || $tsStatus.checking) || $_tsManageOpen || $tsAddOpen"`) {
-		t.Errorf("the servers do not fold away once connected: %s", manage)
+	if !strings.Contains(manage, `data-show="!$tsSelected || !($tsStatus.ok || $tsStatus.checking) || $_tsManageOpen || $tsAddOpen"`) {
+		t.Errorf("the servers do not fold away just while one is connected: %s", manage)
 	}
 	order := []string{`id="ts-bar"`, `id="ts-manage"`, `id="ts-servers"`, `id="ts-status"`, `id="ts-torrents-box"`}
 	at := -1
@@ -68,6 +69,20 @@ func TestAConnectedStreamingPageOpensOnItsTorrents(t *testing.T) {
 	}
 	if !strings.Contains(out, "tsStatus: {checking: true,") {
 		t.Error("with servers the page does not start by checking, so it opens on the server list")
+	}
+}
+
+// Adding a server patches the bar, which matches its spans by their order. The
+// span with the picked address comes first: after the names it would become
+// the new server's name and write the address over it.
+func TestTheBarNamesAServerAsSoonAsItIsAdded(t *testing.T) {
+	for _, servers := range [][]store.TorrentServer{nil, twoServers[:1], twoServers} {
+		out := html.UnescapeString(render(t, views.WebTorrentServerBar(servers)))
+		_, spans, _ := strings.Cut(out, `<span class="font-semibold`)
+		first := regexp.MustCompile(`<span[^>]*>`).FindString(spans)
+		if !strings.Contains(first, `data-text="$tsSelected"`) {
+			t.Errorf("with %d servers the bar does not start with the address: %s", len(servers), first)
+		}
 	}
 }
 
@@ -149,6 +164,20 @@ func TestBothRemovalsAskWithTheSameDialog(t *testing.T) {
 	}
 }
 
+// A torrent the user's seedpipe did not remove stays in the list, and the
+// page's toast says why, as the self-hosted app's Streaming page does.
+func TestATorrentThatCouldNotBeRemovedIsToldInTheToast(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
+	dialog := regexp.MustCompile(`(?s)<dialog id="torr-confirm-modal".*?</dialog>`).FindString(out)
+	want := "tsRemoveTorrent($_list, $tsSelected, $confirmHash).then(removed => { if (!removed) { $toastError = true; $toast = 'seedpipe could not remove this torrent. Check that it is running.' } }); $confirmOpen = false"
+	if !strings.Contains(dialog, want) {
+		t.Errorf("the dialog does not tell about a torrent that stays; want %s in:\n%s", want, dialog)
+	}
+	if !strings.Contains(out, `data-text="$toast"`) {
+		t.Error("the page has no toast to say so")
+	}
+}
+
 // The page and the navbar link to it are called Streaming.
 func TestTheWebStreamingPageNamesNoEngine(t *testing.T) {
 	ctx := views.WithSite(context.Background(), views.Site{Cloud: true})
@@ -193,5 +222,19 @@ func TestTheNavbarNamesNoEngine(t *testing.T) {
 				t.Errorf("%s: the navbar names %s", name, engine)
 			}
 		}
+	}
+}
+
+// The navbar checks the picked server every minute. When it finds it started
+// or stopped since this page last asked, the page asks again; the answer to
+// that changes nothing it follows, so it cannot go round.
+func TestTheStreamingPageFollowsAServerThatStartsOrStops(t *testing.T) {
+	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
+	want := `data-effect="const nav = $_tsNav; @peek(() => { if (!$tsStatus.checking && (nav === 'online' && !$tsStatus.ok || nav === 'offline' && $tsStatus.ok)) tsCheck($_connectionCheck, $tsSelected) })"`
+	if !strings.Contains(out, want) {
+		t.Errorf("the page keeps an old answer of its server; want %s", want)
+	}
+	if status := tagOf(t, out, "ts-status"); !strings.Contains(status, "data-ref:_connection-check") {
+		t.Errorf("there is no element to check the server again from: %s", status)
 	}
 }

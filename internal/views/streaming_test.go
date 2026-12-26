@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/torrents"
 	"github.com/lieranderl/moviestracker-app/internal/views"
@@ -361,11 +362,18 @@ func TestTorrentsArePlayedFromTheirFiles(t *testing.T) {
 	}
 }
 
-// The web player's playlist comes from the user's own server, by its address.
-func TestTheWebPlayerDownloadsThePlaylistFromTheChosenServer(t *testing.T) {
+// The web app's playlists come from the user's own server, by its address,
+// from the player and from a torrent's card; one that could not be had is told.
+func TestTheWebAppDownloadsPlaylistsFromTheChosenServer(t *testing.T) {
 	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, nil)))
-	if want := `data-on:click__prevent="tsDownloadPlaylist($tsSelected, $activeHash)"`; !strings.Contains(out, want) {
-		t.Errorf("the player lacks %q", want)
+	const failed = `.then(saved => { if (!saved) { $toastError = true; $toast = 'The torrent server could not load playback information. Check the connection or login, then retry.' } })`
+	for _, want := range []string{
+		`data-on:click__prevent="tsDownloadPlaylist($tsSelected, $activeHash)` + failed + `"`,
+		`case 'playlist': evt.preventDefault(); tsDownloadPlaylist($tsSelected, d.hash)` + failed + `; break`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the Streaming page lacks %s", want)
+		}
 	}
 }
 
@@ -688,14 +696,29 @@ func TestALongTrackMenuScrollsInsideThePlayer(t *testing.T) {
 	}
 }
 
-func TestTheWheelScrollsAnOpenMenuInsteadOfTurningTheVolume(t *testing.T) {
+// On a phone the video is lower than an error over it is long, and the player
+// clips it: the error has to scroll for its buttons to be in reach.
+func TestAnErrorOverTheVideoScrollsInsideThePlayer(t *testing.T) {
+	out := torrPage(t, true)
+	for _, shown := range []string{"$_unplayable", "$_hlsProblem && !$_unplayable"} {
+		panel := regexp.MustCompile(`<div class="([^"]*)" data-show="` + regexp.QuoteMeta(shown) + `" role="alert">`).FindStringSubmatch(out)
+		if panel == nil {
+			t.Fatalf("the player has no error shown on %s", shown)
+		}
+		if !strings.Contains(panel[1], "overflow-y-auto") {
+			t.Errorf("the error shown on %s cannot scroll: %s", shown, panel[1])
+		}
+	}
+}
+
+func TestTheWheelScrollsAMenuOrAnErrorInsteadOfTurningTheVolume(t *testing.T) {
 	wheel := regexp.MustCompile(`data-ref:_player[^<]*data-on:wheel="([^"]*)"`).FindStringSubmatch(torrPage(t, true))
 	if wheel == nil {
 		t.Fatal("the player has no wheel handler")
 	}
-	guard := strings.Index(wheel[1], "evt.target.closest('.dropdown-content')")
+	guard := strings.Index(wheel[1], "evt.target.closest('.dropdown-content, [role=alert]')")
 	if guard < 0 || guard > strings.Index(wheel[1], "evt.preventDefault()") {
-		t.Errorf("the wheel is taken from an open menu: %s", wheel[1])
+		t.Errorf("the wheel is taken from an open menu or an error: %s", wheel[1])
 	}
 }
 
@@ -856,5 +879,15 @@ func TestHLSPlaysHereOnlyAndSaysWhyItCouldNotRun(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("page lacks %q", want)
 		}
+	}
+}
+
+// The offer to resume lies over the video's lower left, where an error's
+// buttons are on a phone held sideways. It waits until the error is gone.
+func TestTheResumeOfferLeavesAnErrorsButtonsFree(t *testing.T) {
+	out := html.UnescapeString(render(t, views.TorrResume(strings.Repeat("a", 40), 1, 2*time.Minute)))
+	show := regexp.MustCompile(`role="status"[^>]*? data-show="([^"]*)"`).FindStringSubmatch(out)
+	if show == nil || !strings.Contains(show[1], "!$_unplayable && !$_hlsProblem") {
+		t.Errorf("the offer to resume shows over an error: %q", show)
 	}
 }

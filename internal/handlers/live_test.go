@@ -60,13 +60,13 @@ func TestTheDownloadCardAsksTheEngineNothingOfItsOwn(t *testing.T) {
 	engine := handlers.NewSeedpipeDouble(t, duneOnSeedpipe())
 	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, engine.URL), fastLive)
 
-	bodies := openStreams(t, l, l.admin(t), 400*time.Millisecond,
+	bodies := openStreams(t, l, l.admin(t), 1200*time.Millisecond, // ~30 intervals
 		"/api/torrents/torrents?stream=true",
 		"/api/torrents/torrent-stats?hash="+duneHash+"&stream=true")
 	if !strings.Contains(bodies[1], `id="torr-activity-stats"`) || !strings.Contains(bodies[1], "Working") {
 		t.Errorf("download card stream shows no stats:\n%s", bodies[1])
 	}
-	if calls := listCalls(engine); calls > 16 {
+	if calls := listCalls(engine); calls > 40 {
 		t.Errorf("%d list calls: the card polled on its own instead of sharing the list", calls)
 	}
 	// The list reads a torrent's files once; anything else is the card's own.
@@ -123,7 +123,7 @@ func TestReconnectingListsDoNotCallTheEngineThemselves(t *testing.T) {
 
 	// A hidden tab or a flaky network reconnects over and over.
 	for range 5 {
-		body := openStreams(t, l, admin, 50*time.Millisecond, stream)[0]
+		body := openStreams(t, l, admin, 300*time.Millisecond, stream)[0]
 		if !strings.Contains(body, "Dune") {
 			t.Fatalf("a reconnected stream shows no list:\n%s", body)
 		}

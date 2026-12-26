@@ -22,17 +22,22 @@ import (
 func (a *app) handleTorrentServerPage(w http.ResponseWriter, r *http.Request) {
 	user, ok := a.currentUser(r)
 	if !ok {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		handlers.ToSignIn(w, r, "/")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
 	defer cancel()
 	servers, err := a.cfg.Store.TorrentServers(ctx, user.ID)
-	if err != nil {
-		slog.Warn("reading torrent servers failed", "error", handlers.LogError(err))
-	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err != nil {
+		slog.Warn("reading torrent servers failed", "error", handlers.LogError(err))
+		w.WriteHeader(http.StatusServiceUnavailable)
+		if err := views.WebTorrentServersFailed(a.catalogUser(r)).Render(r.Context(), w); err != nil {
+			slog.Warn("render failed", "page", "streaming", "error", err)
+		}
+		return
+	}
 	page := r.Context()
 	if play, ok := a.progress.PlayRequest(r); ok {
 		page = views.WithPlayRequest(page, play)
@@ -214,7 +219,7 @@ func (a *app) handleRemoveTorrentServer(w http.ResponseWriter, r *http.Request) 
 	}
 	if err != nil {
 		slog.Warn("removing a torrent server failed", "error", handlers.LogError(err))
-		http.Error(w, i18n.T(r.Context(), "The server could not be removed. Please try again."), http.StatusServiceUnavailable)
+		handlers.PatchSaveError(w, r, i18n.T(r.Context(), "The server could not be removed. Please try again."))
 		return
 	}
 	signals := map[string]string{}
@@ -228,6 +233,10 @@ func (a *app) handleRemoveTorrentServer(w http.ResponseWriter, r *http.Request) 
 		} else {
 			left = append(left, s)
 		}
+	}
+	// Another server at the address still uses its token, and the pick.
+	if slices.ContainsFunc(left, func(s store.TorrentServer) bool { return s.Supported() && s.URL == signals["tsForget"] }) {
+		clear(signals)
 	}
 	if _, repick := signals["tsSelected"]; repick {
 		if i := slices.IndexFunc(left, store.TorrentServer.Supported); i >= 0 {

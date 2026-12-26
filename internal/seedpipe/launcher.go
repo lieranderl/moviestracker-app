@@ -121,7 +121,7 @@ type run struct {
 	exited chan struct{}
 	stop   chan struct{}
 	done   chan struct{}
-	check  *workerCheck // a worker check that outlasted Start; nil when none
+	check  *workerCheck // a worker check that seedpipe runs without; nil when none
 }
 
 // NewLauncher returns a stopped launcher for cfg.
@@ -235,7 +235,7 @@ func (l *Launcher) start(ctx context.Context, checked string) error {
 
 	fail := func(err error) error {
 		l.mu.Lock()
-		l.status.State, l.status.LastError = Stopped, err.Error()
+		l.status.State, l.status.PID, l.status.LastError = Stopped, 0, err.Error()
 		l.mu.Unlock()
 		return err
 	}
@@ -373,6 +373,9 @@ func (l *Launcher) launch(ctx context.Context, stop <-chan struct{}) (*run, erro
 		"--config", filepath.Join(l.cfg.Dir, "config.json"),
 		"--state-dir", filepath.Join(l.cfg.Dir, "state"),
 		"--log-file", filepath.Join(l.cfg.Dir, "seedpipe.log"),
+		// Moviestracker looks for seedpipe's releases itself, unless an
+		// administrator turned that off.
+		"--no-update-check",
 	}
 	l.mu.Lock()
 	if l.webHLS != "" {
@@ -606,6 +609,16 @@ func (l *Launcher) watch(r *run) {
 			}
 			backoff = min(backoff*2, l.cfg.MaxBackoff)
 			next, err := l.launch(context.Background(), stop)
+			if err != nil && !errors.Is(err, errStoppedStarting) && l.dropHLS() {
+				// Its GStreamer may have broken, gone away or been replaced
+				// since the last check: seedpipe refuses such a worker, or
+				// answers only once it has loaded every plugin, which a start
+				// cut short begins anew. It runs without at once, and gets HLS
+				// back above if the worker passes.
+				slog.Warn("seedpipe did not start with its HLS worker; starting it without and checking the worker again", "error", err)
+				r.check = l.checkWorker(l.Program().Worker)
+				next, err = l.launch(context.Background(), stop)
+			}
 			if err == nil {
 				r.cmd, r.port, r.exited = next.cmd, next.port, next.exited
 				break
@@ -615,6 +628,16 @@ func (l *Launcher) watch(r *run) {
 			l.mu.Unlock()
 		}
 	}
+}
+
+// dropHLS makes the next launch one without the HLS worker, and reports
+// whether the last one had it.
+func (l *Launcher) dropHLS() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	had := l.webHLS != ""
+	l.webHLS = ""
+	return had
 }
 
 // restartWithHLS restarts the seedpipe of r with flag, now that its worker's

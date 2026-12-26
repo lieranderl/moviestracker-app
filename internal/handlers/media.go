@@ -36,7 +36,7 @@ var errDetailsUnavailable = errors.New("tmdb details provider not configured")
 func (c *Catalog) pageUser(w http.ResponseWriter, r *http.Request) *auth.User {
 	user := c.userFromRequest(r)
 	if user == nil {
-		http.Redirect(w, r, c.signIn, http.StatusSeeOther)
+		ToSignIn(w, r, c.signIn)
 	}
 	return user
 }
@@ -226,7 +226,7 @@ func scopeToSeason(title *titleInfo, r *http.Request) bool {
 			if len(season.AirDate) >= 4 {
 				title.query.SeasonYear, _ = strconv.Atoi(season.AirDate[:4])
 			}
-			title.label += " · Season " + strconv.Itoa(n)
+			title.label += " · " + i18n.Tf(r.Context(), "Season %d", n)
 			return true
 		}
 	}
@@ -247,11 +247,11 @@ func (c *Catalog) handleTorrentSearch(w http.ResponseWriter, r *http.Request) {
 
 	title, mediaType, err := c.lookupTitle(ctx, r)
 	if err != nil {
-		patchTorrentError(r, sse, "This title could not be loaded from TMDB, so sources cannot be searched.")
+		patchTorrentError(r, sse, i18n.T(r.Context(), "This title could not be loaded from TMDB, so sources cannot be searched."))
 		return
 	}
 	if title.tv != nil && !scopeToSeason(&title, r) {
-		patchTorrentError(r, sse, "Choose a season to search for sources.")
+		patchTorrentError(r, sse, i18n.T(r.Context(), "Choose a season to search for sources."))
 		return
 	}
 	if err := sse.PatchElementTempl(views.TorrentSearching(title.label)); err != nil {
@@ -259,7 +259,7 @@ func (c *Catalog) handleTorrentSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.clients().Torrents == nil {
-		patchTorrentError(r, sse, "Torrent search is not configured on this server.")
+		patchTorrentError(r, sse, i18n.T(r.Context(), "Torrent search is not configured on this server."))
 		return
 	}
 	title.query.Qualities, title.query.HDR = qualitiesParam(r), r.URL.Query().Get("hdr") == "1"
@@ -341,7 +341,7 @@ func (s *Server) handleTorrentAdd(w http.ResponseWriter, r *http.Request) {
 	sse := datastar.NewSSE(w, r)
 	hash := magnetInfoHash(signals.Magnet)
 	if hash == "" {
-		patchToast(r, sse, "That is not a magnet link.", true)
+		patchToast(r, sse, i18n.T(r.Context(), "That is not a magnet link."), true)
 		return
 	}
 

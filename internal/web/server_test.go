@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lieranderl/moviestracker-app/internal/web"
+	"github.com/lieranderl/moviestracker-app/static"
 )
 
 func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
@@ -43,6 +44,9 @@ func TestTheAppsStylesAndScriptsAreServed(t *testing.T) {
 		if res := get(t, h, path); res.Code != http.StatusOK {
 			t.Errorf("GET %s = %d, want 200", path, res.Code)
 		}
+	}
+	if got := get(t, h, static.URL("app.css")).Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+		t.Errorf("the pages' stylesheet has Cache-Control %q: browsers fetch it again on each page", got)
 	}
 }
 

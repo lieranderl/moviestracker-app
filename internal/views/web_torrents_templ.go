@@ -28,8 +28,20 @@ func webListActions(ctx context.Context) string {
  case 'more': ` + openFileMenu("''") + `
   ` + webSignFileLink + `
   break
- case 'playlist': evt.preventDefault(); tsDownloadPlaylist($tsSelected, d.hash); break
+ case 'playlist': evt.preventDefault(); ` + webDownloadPlaylist(ctx, "d.hash") + `; break
  }`
+}
+
+// webLoadFailed says in the toast that the torrent server did not give what
+// was asked of it.
+func webLoadFailed(ctx context.Context) string {
+	return `$toastError = true; $toast = ` + trJS(ctx, "The torrent server could not load playback information. Check the connection or login, then retry.")
+}
+
+// webDownloadPlaylist saves the playlist of the torrent whose hash the
+// expression hash is, or says that it could not.
+func webDownloadPlaylist(ctx context.Context, hash string) string {
+	return `tsDownloadPlaylist($tsSelected, ` + hash + `).then(saved => { if (!saved) { ` + webLoadFailed(ctx) + ` } })`
 }
 
 // webSignFileLink asks a seedpipe to sign a link to the file menu's file:
@@ -61,7 +73,7 @@ func webTorrentsBox() templ.Component {
 		var templ_7745c5c3_Var2 string
 		templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(webListActions(ctx)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrents.templ`, Line: 40, Col: 37}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrents.templ`, Line: 52, Col: 37}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
 		if templ_7745c5c3_Err != nil {
@@ -72,9 +84,9 @@ func webTorrentsBox() templ.Component {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var3 string
-		templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(`if (evt.detail.url !== $tsSelected) return; if (evt.detail.torrent) { @post('/api/ts/files', {payload: {engine:evt.detail.engine, hash:evt.detail.hash, index:1, kind:'direct', torrent:evt.detail.torrent}}) } else { $toastError = true; $toast = ` + trJS(ctx, "The torrent server could not load playback information. Check the connection or login, then retry.") + ` }`).Resolve(ctx)
+		templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(`if (evt.detail.url !== $tsSelected) return; if (evt.detail.torrent) { @post('/api/ts/files', {payload: {engine:evt.detail.engine, hash:evt.detail.hash, index:1, kind:'direct', torrent:evt.detail.torrent}}) } else { ` + webLoadFailed(ctx) + ` }`).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrents.templ`, Line: 41, Col: 388}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrents.templ`, Line: 53, Col: 266}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var3)
 		if templ_7745c5c3_Err != nil {
@@ -87,7 +99,7 @@ func webTorrentsBox() templ.Component {
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression(tr(ctx, "Torrents")).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrents.templ`, Line: 43, Col: 34}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrents.templ`, Line: 55, Col: 34}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
 		if templ_7745c5c3_Err != nil {

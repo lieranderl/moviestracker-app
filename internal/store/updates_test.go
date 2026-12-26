@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -99,6 +100,36 @@ func TestUpdatesComeAPageAtATimeNewestFirst(t *testing.T) {
 	})
 }
 
+// A page can end among updates found at the same moment: the next one goes on
+// with the rest of them.
+func TestAPageOfUpdatesCanEndAmongThoseOfOneMoment(t *testing.T) {
+	eachStore(t, func(t *testing.T, s store.Store, uid string, _ *time.Time) {
+		ctx := context.Background()
+		updates := manyUpdates(130)
+		for i := range updates {
+			updates[i].FoundAt = now
+		}
+		if err := s.AddUpdates(ctx, uid, updates); err != nil {
+			t.Fatal(err)
+		}
+		first, next, err := s.Updates(ctx, uid, "")
+		if err != nil || len(first) != 100 || next == "" {
+			t.Fatalf("first page = %d updates, next %q, %v; want 100 and more", len(first), next, err)
+		}
+		rest, last, err := s.Updates(ctx, uid, next)
+		if err != nil || len(rest) != 30 || last != "" {
+			t.Fatalf("second page = %d updates, next %q, %v; want the other 30 and no more", len(rest), last, err)
+		}
+		seen := map[int]bool{}
+		for _, u := range append(first, rest...) {
+			seen[u.TMDBID] = true
+		}
+		if len(seen) != 130 {
+			t.Errorf("listed %d of 130 updates", len(seen))
+		}
+	})
+}
+
 // Only the updates the user was shown become seen; the count of unseen
 // ones covers every update, not just the newest page.
 func TestOnlyTheUpdatesShownBecomeSeen(t *testing.T) {
@@ -166,11 +197,19 @@ func TestAlertsRememberHowFarTheyLookedThroughTheFeeds(t *testing.T) {
 		if c, err := s.AlertCheckpoints(ctx, uid); err != nil || c.Library != "" || len(c.Feeds) != 0 {
 			t.Fatalf("a new user's checkpoints = %+v, %v; want none", c, err)
 		}
-		first := store.AlertCheckpoints{Library: "a", Feeds: map[string]time.Time{"dvmovies": now, "hdr10movies": now.Add(-time.Hour)}}
+		first := store.AlertCheckpoints{
+			Library: "a", Feeds: map[string]time.Time{"dvmovies": now, "hdr10movies": now.Add(-time.Hour)},
+			Known: map[string][]int{"dvmovies": {438631}, "hdr10movies": {329865, 438631}},
+			Begun: map[string]store.BegunLook{"hdr10movies": {ID: "first", Newest: now, Pages: 3, Known: []int{438631}}},
+		}
 		if err := s.SaveAlertCheckpoints(ctx, uid, first); err != nil {
 			t.Fatal(err)
 		}
-		next := store.AlertCheckpoints{Library: "b", Feeds: map[string]time.Time{"dvmovies": now.Add(time.Minute)}}
+		next := store.AlertCheckpoints{
+			Library: "b", Feeds: map[string]time.Time{"dvmovies": now.Add(time.Minute)},
+			Known: map[string][]int{"dvmovies": {329865, 438631}},
+			Begun: map[string]store.BegunLook{"latesttorrentsmovies": {ID: "second", Newest: now.Add(-time.Minute), Pages: 15, Known: []int{95396, 603}}},
+		}
 		if err := s.SaveAlertCheckpoints(ctx, uid, next); err != nil {
 			t.Fatal(err)
 		}
@@ -180,6 +219,16 @@ func TestAlertsRememberHowFarTheyLookedThroughTheFeeds(t *testing.T) {
 		}
 		if got.Library != "b" || len(got.Feeds) != 1 || !got.Feeds["dvmovies"].Equal(now.Add(time.Minute)) {
 			t.Errorf("checkpoints = %+v, want library b with dvmovies at %v only", got, now.Add(time.Minute))
+		}
+		if begun := got.Begun["latesttorrentsmovies"]; len(got.Begun) != 1 || begun.ID != "second" || begun.Pages != 15 || !begun.Newest.Equal(now.Add(-time.Minute)) {
+			t.Errorf("looks cut short = %+v, want only the latest feed's, after 15 pages", got.Begun)
+		}
+		if len(got.Known) != 1 || !slices.Equal(got.Known["dvmovies"], []int{329865, 438631}) || !slices.Equal(got.Begun["latesttorrentsmovies"].Known, []int{95396, 603}) {
+			t.Errorf("releases looked through = %+v and, cut short, %+v; want those saved last", got.Known, got.Begun)
+		}
+		got.Known["dvmovies"][0], got.Begun["latesttorrentsmovies"].Known[0] = 1, 1
+		if again, err := s.AlertCheckpoints(ctx, uid); err != nil || again.Known["dvmovies"][0] != 329865 || again.Begun["latesttorrentsmovies"].Known[0] != 95396 {
+			t.Errorf("changing the checkpoints read changed the kept ones: %+v (%v)", again, err)
 		}
 	})
 }

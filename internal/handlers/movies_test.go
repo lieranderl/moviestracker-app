@@ -3,13 +3,16 @@ package handlers
 import (
 	"context"
 	"errors"
+	"html"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
+	"github.com/lieranderl/moviestracker-app/internal/config"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
 )
 
@@ -211,6 +214,49 @@ func TestTrendingHeroLinksToTitlePages(t *testing.T) {
 	for _, want := range []string{`href="/movie/27205"`, `href="/tv/1396"`, "More info"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("trending hero missing %q", want)
+		}
+	}
+}
+
+// When TMDB does not answer, the home page says so and offers to try again.
+// Only an administrator of an app with no TMDB key is sent to add one.
+func TestHomeOffersToTryAgainWhenTMDBDoesNotAnswer(t *testing.T) {
+	down := validTestConfig(t)
+	down.TMDB, down.Details = &mockTrendingProvider{err: errors.New("tmdb down")}, &fakeTMDBDetails{err: errors.New("tmdb down")}
+	noKey := validTestConfig(t)
+	addTestAccount(t, noKey.Store, "kid", "Kid", config.RoleViewer, testPassword)
+
+	const failed, noKeyText = "TMDB is not responding right now. Please try again.", "TMDB is not configured."
+	for name, tc := range map[string]struct {
+		cfg          Config
+		user         string
+		want, unwant string
+	}{
+		"TMDB down":             {down, testUsername, failed, noKeyText},
+		"no key, administrator": {noKey, testUsername, noKeyText, failed},
+		"no key, viewer":        {noKey, "kid", failed, noKeyText},
+	} {
+		server := newTestServerWithConfig(t, tc.cfg)
+		token, err := server.sessions.CreateSession(server.accounts.Lookup(tc.user))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodGet, "/movies", nil)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+		rec := httptest.NewRecorder()
+		server.ServeHTTP(rec, req)
+		page := html.UnescapeString(rec.Body.String())
+		for _, list := range []string{"trending-movies", "trending-series"} {
+			row := regexp.MustCompile(`(?s)<div id="` + list + `">.*?</div>`).FindString(page)
+			if !strings.Contains(row, tc.want) || strings.Contains(row, tc.unwant) {
+				t.Errorf("%s: %s should say %q: %s", name, list, tc.want, row)
+			}
+			if retry := strings.Contains(row, "Try again"); retry != (tc.want == failed) {
+				t.Errorf("%s: %s offers to try again = %t: %s", name, list, retry, row)
+			}
+		}
+		if strings.Contains(page, "TMDB_API_KEY") {
+			t.Errorf("%s: the page names an environment variable", name)
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -63,13 +64,35 @@ func TestASignedInUserSearchesTheCatalog(t *testing.T) {
 	}
 }
 
+// tmdbDown is cfg with a TMDB that answers no request.
+func tmdbDown(t *testing.T, cfg web.Config) web.Config {
+	t.Helper()
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(fake.Close)
+	cfg.Sources = sources.Connector{TMDBBaseURL: fake.URL}.Connect(config.Sources{TMDBKey: "tmdb-key"})
+	return cfg
+}
+
+func TestHomeOffersToTryAgainWhenTMDBDoesNotAnswer(t *testing.T) {
+	h := web.New(tmdbDown(t, newGoogle(t).config()))
+	page := html.UnescapeString(getWith(t, h, "/", signIn(t, h)).Body.String())
+	if !strings.Contains(page, "TMDB is not responding right now. Please try again.") || !strings.Contains(page, "Try again") {
+		t.Error("the home page does not say TMDB is down with a way to try again")
+	}
+	if strings.Contains(page, "TMDB_API_KEY") || strings.Contains(page, "/settings/sources") {
+		t.Error("a visitor of the cloud site is told to set TMDB up")
+	}
+}
+
 func TestSignedOutVisitorsAreSentToSignIn(t *testing.T) {
 	g := newGoogle(t)
 	h := web.New(withTMDB(t, g.config()))
 	for _, path := range []string{"/search?q=dune", "/movie/438631", "/tv/95396", "/browse/trending-movies"} {
 		res := get(t, h, path)
-		if res.Code != http.StatusSeeOther || res.Header().Get("Location") != "/" {
-			t.Errorf("GET %s signed out = %d to %q, want 303 to /", path, res.Code, res.Header().Get("Location"))
+		if want := "/?next=" + url.QueryEscape(path); res.Code != http.StatusSeeOther || res.Header().Get("Location") != want {
+			t.Errorf("GET %s signed out = %d to %q, want 303 to %s", path, res.Code, res.Header().Get("Location"), want)
 		}
 	}
 }

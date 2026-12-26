@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -34,9 +35,10 @@ type CustomList struct {
 type CustomListStore interface {
 	// CustomLists are the user's lists, most recently changed first.
 	CustomLists(ctx context.Context, uid string) ([]CustomList, error)
-	// CreateCustomList makes an empty list named name, trimmed; a user
-	// has at most maxLists.
-	CreateCustomList(ctx context.Context, uid, name string) (CustomList, error)
+	// CreateCustomList makes a list named name, trimmed, with titles in it,
+	// if any: all in one write, so never without them. A user has at most
+	// maxLists.
+	CreateCustomList(ctx context.Context, uid, name string, titles ...ListTitle) (CustomList, error)
 	// RemoveCustomList deletes the user's list id.
 	RemoveCustomList(ctx context.Context, uid, id string) error
 	// CustomList is the user's list id; ok is false when they have none.
@@ -94,6 +96,24 @@ func checkListName(name string) (string, error) {
 	return name, nil
 }
 
+// newList is a new list named name, trimmed, with titles added at at.
+func newList(name string, titles []ListTitle, at time.Time) (CustomList, error) {
+	name, err := checkListName(name)
+	if err != nil {
+		return CustomList{}, err
+	}
+	l := CustomList{ID: newID(), Name: name, Titles: []ListTitle{}, UpdatedAt: at}
+	for _, t := range titles {
+		if _, err := titleID(t.Kind, t.TMDBID); err != nil {
+			return CustomList{}, err
+		}
+		if l, _, err = withTitle(l, t, at); err != nil {
+			return CustomList{}, err
+		}
+	}
+	return l, nil
+}
+
 // withTitle is l with t first, added at, and whether t was not in l yet.
 func withTitle(l CustomList, t ListTitle, at time.Time) (CustomList, bool, error) {
 	if slices.ContainsFunc(l.Titles, sameTitle(t.Kind, t.TMDBID)) {
@@ -119,8 +139,11 @@ func withoutTitle(l CustomList, kind string, tmdbID int, at time.Time) (CustomLi
 	return l, true
 }
 
-// recentlyChanged orders lists most recently changed first.
-func recentlyChanged(a, b CustomList) int { return b.UpdatedAt.Compare(a.UpdatedAt) }
+// recentlyChanged orders lists most recently changed first. Lists changed at
+// the same moment (a coarse clock) have one order every time.
+func recentlyChanged(a, b CustomList) int {
+	return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), strings.Compare(b.ID, a.ID))
+}
 
 func sameTitle(kind string, tmdbID int) func(ListTitle) bool {
 	return func(t ListTitle) bool { return t.Kind == kind && t.TMDBID == tmdbID }
@@ -129,15 +152,14 @@ func sameTitle(kind string, tmdbID int) func(ListTitle) bool {
 // shelf is one user's lists by ID, as Memory and ListFile keep them.
 type shelf map[string]CustomList
 
-func (s shelf) create(name string, at time.Time) (CustomList, error) {
-	name, err := checkListName(name)
+func (s shelf) create(name string, titles []ListTitle, at time.Time) (CustomList, error) {
+	l, err := newList(name, titles, at)
 	if err != nil {
 		return CustomList{}, err
 	}
 	if len(s) >= maxLists {
 		return CustomList{}, ErrTooManyLists
 	}
-	l := CustomList{ID: newID(), Name: name, Titles: []ListTitle{}, UpdatedAt: at}
 	s[l.ID] = l
 	return l, nil
 }

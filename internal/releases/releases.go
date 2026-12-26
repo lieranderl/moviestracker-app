@@ -40,7 +40,10 @@ type Release struct {
 	ReleaseDate   string
 	VoteAverage   float64
 	VoteCount     int
-	FoundAt       time.Time // when the backend last found it on a tracker
+	// FoundAt is the day its newest torrent is dated on the tracker, at
+	// midnight UTC, not when the backend found it: all of a day's releases
+	// share it, whichever run found them, and an evening's may be tomorrow's.
+	FoundAt time.Time
 }
 
 // Source reads the feeds.

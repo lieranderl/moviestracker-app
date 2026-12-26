@@ -122,10 +122,16 @@ test("where a file was left is kept in seedpipe, in milliseconds", async () => {
   expect(await seedpipe.resumeAt(server, hash, 2)).toBe(61);
 });
 
-test("a torrent's playlist is seedpipe's signed one", async () => {
-  routes["POST /api/v1/play"] = () => json({ url: "/s", playlist: "/api/v1/playlist/x?sig=1" });
-  routes["GET /api/v1/playlist/x?sig=1"] = () => new Response("#EXTM3U\n");
+test("a torrent's playlist is seedpipe's signed one, asked for without playing a file", async () => {
+  routes[`POST /api/v1/torrents/${hash}/playback`] = () => json({ path: `/playlist/${hash}.m3u?exp=1&sig=abc` });
+  routes[`GET /playlist/${hash}.m3u?exp=1&sig=abc`] = () => new Response("#EXTM3U\n");
   expect(await seedpipe.playlist(server, hash)).toMatchObject({ value: "#EXTM3U\n" });
+  expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ ttl_seconds: 43200 });
+});
+
+test("a playlist link that is not seedpipe's own is refused", async () => {
+  routes[`POST /api/v1/torrents/${hash}/playback`] = () => json({ path: "http://elsewhere.example/x.m3u" });
+  expect(await seedpipe.playlist(server, hash)).toEqual({ problem: "status", status: 200 });
 });
 
 const problem = (status, slug) =>
@@ -133,6 +139,15 @@ const problem = (status, slug) =>
 const session = "a".repeat(64);
 const signedStream = `/hls/${session}/1700000000/sig/index.m3u8`;
 const signedSubs = `/hls/${session}/1700000000/sig/subs/`;
+
+test("a seedpipe without a token, reached by a host name, is not reported as refusing one", async () => {
+  routes["GET /api/v1/status"] = () => problem(403, "host-not-allowed");
+  expect(await seedpipe.check(server)).toEqual({ problem: "host", status: 403 });
+  routes["GET /api/v1/status"] = () => problem(403, "cross-site-request");
+  expect(await seedpipe.check(server)).toEqual({ problem: "login", status: 403 });
+  routes["GET /api/v1/status"] = () => new Response("Forbidden", { status: 403 });
+  expect(await seedpipe.check(server)).toEqual({ problem: "login", status: 403 });
+});
 
 test("a seedpipe that converts Matroska for desktop browsers says so", async () => {
   routes["GET /api/v1/status"] = () => json({ version: "0.7.0", hls: true });

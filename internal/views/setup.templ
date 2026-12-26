@@ -16,7 +16,7 @@ templ Setup(askCode bool) {
 				@Icon("circle-alert", "size-4")
 				<span data-text="$setupError"></span>
 			</div>
-			<form data-indicator:submitting data-on:submit="$setupError = ''; @post('/api/setup')">
+			<form data-indicator:submitting data-on:submit="$setupError = ''; @post('/api/setup')" data-on:datastar-fetch={ attemptRefused(ctx, "$setupError", trJS(ctx, "The account could not be created. Reload the page and try again.")) }>
 				<fieldset class="fieldset gap-3" data-attr:disabled="$submitting">
 					if askCode {
 						<legend class="fieldset-legend">{ tr(ctx, "Setup code") }</legend>

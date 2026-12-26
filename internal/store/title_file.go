@@ -33,18 +33,14 @@ func (f *TitleFile) SetTitleState(_ context.Context, uid string, ts TitleState) 
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	titles := f.users[uid]
-	if titles == nil {
-		titles = map[string]TitleState{}
-		f.users[uid] = titles
-	}
+	titles := editable(f.users[uid])
 	if ts.State == "" {
 		delete(titles, id)
 	} else {
 		ts.UpdatedAt = markTime(f.opts.now())
 		titles[id] = ts
 	}
-	if err := writeJSONFile(f.path, f.users); err != nil {
+	if err := saveUser(f.path, &f.users, uid, titles); err != nil {
 		return fmt.Errorf("save watch states: %w", err)
 	}
 	return nil
@@ -58,21 +54,17 @@ func (f *TitleFile) ChangeTitleState(_ context.Context, uid string, ts, from Tit
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	titles := f.users[uid]
-	if !sameMark(titles[id], from) {
+	if !sameMark(f.users[uid][id], from) {
 		return TitleState{}, ErrTitleStateChanged
 	}
-	if titles == nil {
-		titles = map[string]TitleState{}
-		f.users[uid] = titles
-	}
+	titles := editable(f.users[uid])
 	if ts.State == "" {
 		delete(titles, id)
 	} else {
 		ts = stampTitleState(ts, f.opts.now())
 		titles[id] = ts
 	}
-	if err := writeJSONFile(f.path, f.users); err != nil {
+	if err := saveUser(f.path, &f.users, uid, titles); err != nil {
 		return TitleState{}, fmt.Errorf("save watch states: %w", err)
 	}
 	return ts, nil
@@ -107,4 +99,15 @@ func (f *TitleFile) TitleStates(_ context.Context, uid, state string) ([]TitleSt
 	}
 	slices.SortFunc(out, newestFirst)
 	return out, nil
+}
+
+// DeleteAccountTitles removes the watch states of a local account, so nobody who
+// gets its username later finds them.
+func (f *TitleFile) DeleteAccountTitles(_ context.Context, uid string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := forgetUser(f.path, &f.users, uid); err != nil {
+		return fmt.Errorf("delete watch states: %w", err)
+	}
+	return nil
 }

@@ -111,7 +111,7 @@ func New(cfg Config) http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "ready\n")
 	})
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(webstatic.Files))))
+	mux.Handle("GET /static/", webstatic.Handler())
 	mux.HandleFunc("GET /{$}", a.handleHome)
 	mux.HandleFunc("GET "+views.PrivacyPath, a.handlePrivacy)
 	mux.HandleFunc("GET /robots.txt", a.handleRobots)
@@ -175,7 +175,9 @@ func New(cfg Config) http.Handler {
 }
 
 // handleHome is the catalog's home page for a signed-in visitor, and the
-// sign-in page for the others.
+// sign-in page for the others, leading back to the page that sent them
+// (?next=). While the store cannot tell which of the two someone is, it says
+// so: signing in again would not help.
 func (a *app) handleHome(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -183,7 +185,14 @@ func (a *app) handleHome(w http.ResponseWriter, r *http.Request) {
 		a.catalog.Home(w, r)
 		return
 	}
-	if err := views.WebSignIn(a.signInPosters(r.Context())).Render(r.Context(), w); err != nil {
+	if a.checked(r).unread {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		if err := views.WebAccountUnread().Render(r.Context(), w); err != nil {
+			slog.Warn("render failed", "page", "home", "error", err)
+		}
+		return
+	}
+	if err := views.WebSignIn(a.signInPosters(r.Context()), r.URL.Query().Get("next")).Render(r.Context(), w); err != nil {
 		slog.Warn("render failed", "page", "home", "error", err)
 	}
 }
@@ -294,10 +303,13 @@ var recentTorrents = templ.OrderedAttributes{
 }
 
 // webSite marks every page as the web app's, served at baseURL, so shared
-// views show its navigation and canonical addresses.
+// views show its navigation and canonical addresses, and lead back to the
+// page after signing in.
 func webSite(next http.Handler, baseURL string) http.Handler {
 	site := views.Site{Cloud: true, BaseURL: baseURL, TorrentServerCheck: torrentServerCheck, RecentTorrents: recentTorrents}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		site := site
+		site.SignIn = handlers.SignInFrom(r, "/")
 		next.ServeHTTP(w, r.WithContext(views.WithSite(r.Context(), site)))
 	})
 }

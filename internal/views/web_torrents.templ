@@ -19,8 +19,20 @@ func webListActions(ctx context.Context) string {
  case 'more': ` + openFileMenu("''") + `
   ` + webSignFileLink + `
   break
- case 'playlist': evt.preventDefault(); tsDownloadPlaylist($tsSelected, d.hash); break
+ case 'playlist': evt.preventDefault(); ` + webDownloadPlaylist(ctx, "d.hash") + `; break
  }`
+}
+
+// webLoadFailed says in the toast that the torrent server did not give what
+// was asked of it.
+func webLoadFailed(ctx context.Context) string {
+	return `$toastError = true; $toast = ` + trJS(ctx, "The torrent server could not load playback information. Check the connection or login, then retry.")
+}
+
+// webDownloadPlaylist saves the playlist of the torrent whose hash the
+// expression hash is, or says that it could not.
+func webDownloadPlaylist(ctx context.Context, hash string) string {
+	return `tsDownloadPlaylist($tsSelected, ` + hash + `).then(saved => { if (!saved) { ` + webLoadFailed(ctx) + ` } })`
 }
 
 // webSignFileLink asks a seedpipe to sign a link to the file menu's file:
@@ -38,7 +50,7 @@ templ webTorrentsBox() {
 		data-effect="$gst = $tsStatus.hls; $gstKnown = $tsStatus.hlsKnown; $tsSelected && $tsStatus.ok && tsList(el, $tsSelected)"
 		data-on-interval__duration.5s="$tsSelected && $tsStatus.ok && tsList(el, $tsSelected, $_tsListMatching)"
 		data-on:click={ webListActions(ctx) }
-		data-on:ts-files={ `if (evt.detail.url !== $tsSelected) return; if (evt.detail.torrent) { @post('/api/ts/files', {payload: {engine:evt.detail.engine, hash:evt.detail.hash, index:1, kind:'direct', torrent:evt.detail.torrent}}) } else { $toastError = true; $toast = ` + trJS(ctx, "The torrent server could not load playback information. Check the connection or login, then retry.") + ` }` }
+		data-on:ts-files={ `if (evt.detail.url !== $tsSelected) return; if (evt.detail.torrent) { @post('/api/ts/files', {payload: {engine:evt.detail.engine, hash:evt.detail.hash, index:1, kind:'direct', torrent:evt.detail.torrent}}) } else { ` + webLoadFailed(ctx) + ` }` }
 		data-on:ts-torrents="@post('/api/ts/torrents', {payload: evt.detail})"
 		aria-label={ tr(ctx, "Torrents") }
 	>
