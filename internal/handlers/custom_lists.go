@@ -55,13 +55,8 @@ func (cl *CustomLists) handleShare(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
 	defer cancel()
 	l, err := cl.sharing.ShareList(ctx, uid, r.PathValue("id"), r.Method == http.MethodPost)
-	if errors.Is(err, store.ErrNoList) {
-		http.NotFound(w, r)
-		return
-	}
 	if err != nil {
-		slog.Warn("sharing a list failed", "error", logError(err))
-		PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
+		PatchSaveError(w, r, listError(r.Context(), err))
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -214,7 +209,8 @@ func (cl *CustomLists) handleCreate(w http.ResponseWriter, r *http.Request) {
 	cl.patchPicker(w, r, uid, kind, id, map[string]any{"listName": ""})
 }
 
-// handleDelete deletes one of the user's lists and goes back to My lists.
+// handleDelete deletes one of the user's lists and goes back to My lists;
+// one already deleted elsewhere is as good as deleted here.
 func (cl *CustomLists) handleDelete(w http.ResponseWriter, r *http.Request) {
 	uid, ok := cl.user(r)
 	if !ok {
@@ -224,11 +220,7 @@ func (cl *CustomLists) handleDelete(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
 	defer cancel()
 	err := cl.store.RemoveCustomList(ctx, uid, r.PathValue("id"))
-	if errors.Is(err, store.ErrNoList) {
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, store.ErrNoList) {
 		slog.Warn("deleting a list failed", "error", logError(err))
 		PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
 		return
@@ -308,10 +300,6 @@ func (cl *CustomLists) handleAdd(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
 	defer cancel()
 	err := cl.store.AddToList(ctx, uid, r.PathValue("id"), title)
-	if errors.Is(err, store.ErrNoList) {
-		http.NotFound(w, r)
-		return
-	}
 	if err != nil {
 		cl.resetPicker(patchListError(w, r, err), r, uid, kind, id)
 		return
@@ -345,13 +333,8 @@ func (cl *CustomLists) handleTakeOut(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
 	defer cancel()
 	err := cl.store.RemoveFromList(ctx, uid, r.PathValue("id"), kind, id)
-	if errors.Is(err, store.ErrNoList) {
-		http.NotFound(w, r)
-		return
-	}
 	if err != nil {
-		slog.Warn("taking a title out of a list failed", "error", logError(err))
-		sse := PatchSaveError(w, r, i18n.T(r.Context(), "The change could not be saved. Please try again."))
+		sse := PatchSaveError(w, r, listError(r.Context(), err))
 		if r.URL.Query().Get("from") != "list" {
 			cl.resetPicker(sse, r, uid, kind, id)
 		}

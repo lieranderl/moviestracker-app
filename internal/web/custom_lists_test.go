@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -141,14 +142,68 @@ func TestAUserCannotSeeOrChangeAnotherUsersList(t *testing.T) {
 	if res := getWith(t, h, "/lists/c/"+theirs.ID, session); res.Code != http.StatusNotFound {
 		t.Errorf("another user's list page = %d, want 404", res.Code)
 	}
-	if res := send(t, h, http.MethodPost, "/api/lists/"+theirs.ID+"/titles?type=movie&id=438631", session); res.Code != http.StatusNotFound {
-		t.Errorf("adding to another user's list = %d, want 404", res.Code)
-	}
-	if res := send(t, h, http.MethodDelete, "/api/lists/"+theirs.ID, session); res.Code != http.StatusNotFound {
-		t.Errorf("deleting another user's list = %d, want 404", res.Code)
+	// Answered as for a list that does not exist, which tells nothing of theirs.
+	stamp := regexp.MustCompile(`"_quickID":\d+`) // the time of the answer
+	for _, change := range []struct{ method, path string }{
+		{http.MethodPost, "/titles?type=movie&id=438631"},
+		{http.MethodDelete, "/titles?type=movie&id=438631&from=list"},
+		{http.MethodPost, "/share"},
+		{http.MethodDelete, ""},
+	} {
+		answer := func(list string) string {
+			res := send(t, h, change.method, "/api/lists/"+list+change.path, session)
+			return fmt.Sprint(res.Code, stamp.ReplaceAllString(res.Body.String(), ""))
+		}
+		if got, want := answer(theirs.ID), answer("no-such-list"); got != want || strings.Contains(got, "Private") {
+			t.Errorf("%s %s of another user's list answers\n%s\nwant, as for no list,\n%s", change.method, change.path, got, want)
+		}
 	}
 	if kept, _, _ := users.CustomList(context.Background(), "someone-else", theirs.ID); kept.Name != "Private" || len(kept.Titles) != 0 {
 		t.Errorf("their list is now %+v", kept)
+	}
+}
+
+// A page that was open before its list was deleted, in another tab or on
+// another device, still offers it: what is done there is refused in words,
+// since Datastar drops the body of a 404.
+func TestAUserIsToldThatAListIsGone(t *testing.T) {
+	h, session, users := favorites(t)
+	gone, err := users.CreateCustomList(context.Background(), "1098765", "Weekend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := users.CreateCustomList(context.Background(), "1098765", "Kids")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.RemoveCustomList(context.Background(), "1098765", gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	const why = "This list is gone."
+	list := "/api/lists/" + gone.ID
+
+	add := send(t, h, http.MethodPost, list+"/titles?type=movie&id=438631", session)
+	if body := add.Body.String(); add.Code != http.StatusOK || !strings.Contains(body, `<div id="new-list-error" role="alert"`) || !strings.Contains(body, why) {
+		t.Errorf("ticking it = %d, want the dialog to say %q:\n%s", add.Code, why, body)
+	}
+	takeOut := send(t, h, http.MethodDelete, list+"/titles?type=movie&id=438631", session)
+	wantUnsaved(t, "unticking it", takeOut, why)
+	for what, res := range map[string]*httptest.ResponseRecorder{"ticking": add, "unticking": takeOut} {
+		if body := res.Body.String(); !strings.Contains(body, "data: mode replace\ndata: elements <ul id=\"list-picker\"") || !strings.Contains(body, kept.ID) || strings.Contains(body, gone.ID) {
+			t.Errorf("%s it should leave the lists that are kept:\n%s", what, body)
+		}
+	}
+
+	fromPage := send(t, h, http.MethodDelete, list+"/titles?type=movie&id=438631&from=list", session)
+	wantUnsaved(t, "taking a title out on its page", fromPage, why)
+	if strings.Contains(fromPage.Body.String(), "list-picker") {
+		t.Errorf("the list's page was sent a title's menu:\n%s", fromPage.Body)
+	}
+	wantUnsaved(t, "sharing it", send(t, h, http.MethodPost, list+"/share", session), why)
+	wantUnsaved(t, "no longer sharing it", send(t, h, http.MethodDelete, list+"/share", session), why)
+
+	if res := send(t, h, http.MethodDelete, list, session); !strings.Contains(res.Body.String(), `"redirectUrl":"/lists/want"`) {
+		t.Errorf("deleting it again = %d, want My lists as after deleting it:\n%s", res.Code, res.Body)
 	}
 }
 
