@@ -209,6 +209,18 @@ func TestAStoppedTrailerStaysStoppedUnderTheRestingPointer(t *testing.T) {
 	}
 }
 
+// A slide without a trailer has nothing to play, so nothing to stop either.
+func TestOnlyASlideWithATrailerOffersItsPreview(t *testing.T) {
+	_, out := billboard(t)
+	dune, arrival, ok := strings.Cut(out, `id="hero-slide-1"`)
+	if !ok || !strings.Contains(dune, "Play Preview") {
+		t.Fatal("Dune, which has a trailer, does not offer to play it")
+	}
+	if strings.Contains(arrival, "Preview") || !strings.Contains(arrival, "More info") {
+		t.Error("Arrival, which has no trailer, offers a preview, or not its page")
+	}
+}
+
 // A slide a keyboard user is on stays until they leave the billboard; a
 // mouse click on one of its buttons does not hold it.
 func TestTheBillboardWaitsForAKeyboardUser(t *testing.T) {

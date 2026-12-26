@@ -250,20 +250,22 @@ templ heroSlide(idx, total int, item tmdb.MediaItem) {
 						@Icon("info", "size-4")
 						{ tr(ctx, "More info") }
 					</a>
-					<button
-						type="button"
-						data-on:click={ heroPreview }
-						data-attr:aria-pressed="$heroPlayTrailer"
-						class="btn btn-ghost text-white border-white/30 hover:bg-white/10 gap-2"
-					>
-						<span data-class:hidden="$heroPlayTrailer">
-							@Icon("play", "size-4 fill-current")
-						</span>
-						<span class="hidden" data-class:hidden="!$heroPlayTrailer">
-							@Icon("square", "size-4 fill-current")
-						</span>
-						<span data-text={ "$heroPlayTrailer ? " + trJS(ctx, "Stop Preview") + " : " + trJS(ctx, "Play Preview") }>{ tr(ctx, "Play Preview") }</span>
-					</button>
+					if item.TrailerKey != "" {
+						<button
+							type="button"
+							data-on:click={ heroPreview }
+							data-attr:aria-pressed="$heroPlayTrailer"
+							class="btn btn-ghost text-white border-white/30 hover:bg-white/10 gap-2"
+						>
+							<span data-class:hidden="$heroPlayTrailer">
+								@Icon("play", "size-4 fill-current")
+							</span>
+							<span class="hidden" data-class:hidden="!$heroPlayTrailer">
+								@Icon("square", "size-4 fill-current")
+							</span>
+							<span data-text={ "$heroPlayTrailer ? " + trJS(ctx, "Stop Preview") + " : " + trJS(ctx, "Play Preview") }>{ tr(ctx, "Play Preview") }</span>
+						</button>
+					}
 				</div>
 			</div>
 		</div>
