@@ -609,11 +609,13 @@ func (l *Launcher) watch(r *run) {
 			}
 			backoff = min(backoff*2, l.cfg.MaxBackoff)
 			next, err := l.launch(context.Background(), stop)
-			if errors.Is(err, errExited) && l.dropHLS() {
-				// Its GStreamer may have broken or gone away since the last
-				// check, and seedpipe refuses such a worker. It runs without
-				// at once, and gets HLS back above if the worker passes.
-				slog.Warn("seedpipe exited while starting with its HLS worker; starting it without and checking the worker again", "error", err)
+			if err != nil && !errors.Is(err, errStoppedStarting) && l.dropHLS() {
+				// Its GStreamer may have broken, gone away or been replaced
+				// since the last check: seedpipe refuses such a worker, or
+				// answers only once it has loaded every plugin, which a start
+				// cut short begins anew. It runs without at once, and gets HLS
+				// back above if the worker passes.
+				slog.Warn("seedpipe did not start with its HLS worker; starting it without and checking the worker again", "error", err)
 				r.check = l.checkWorker(l.Program().Worker)
 				next, err = l.launch(context.Background(), stop)
 			}

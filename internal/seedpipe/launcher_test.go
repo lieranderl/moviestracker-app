@@ -68,8 +68,14 @@ func runFake() {
 	_ = os.WriteFile("args", []byte(strings.Join(os.Args[1:], "\n")), 0o600) // #nosec G703 -- the stand-in's own working directory
 	listen := ""
 	for i, a := range os.Args {
-		if strings.HasPrefix(a, "--web-hls") && os.Getenv("GST_TEST") == "broken" {
-			os.Exit(2) // a seedpipe whose own check of the worker fails
+		if strings.HasPrefix(a, "--web-hls") {
+			switch os.Getenv("GST_TEST") {
+			case "broken":
+				os.Exit(2) // a seedpipe whose own check of the worker fails
+			case "scanning":
+				time.Sleep(time.Minute) // one whose own check of the worker outlasts any start
+				os.Exit(2)
+			}
 		}
 		if a == "--listen" && i+1 < len(os.Args) {
 			listen = os.Args[i+1]
@@ -632,12 +638,14 @@ func TestStoppingSeedpipeEndsASlowWorkerCheck(t *testing.T) {
 	}
 }
 
-// loseGStreamer runs a seedpipe with HLS, then takes its GStreamer away and
-// crashes it: seedpipe refuses its worker from then on, and the worker's next
-// check does not end. It returns once seedpipe is back. restore gives the
-// GStreamer back and lets the check end; args are the flags seedpipe last ran
-// with.
-func loseGStreamer(t *testing.T) (l *seedpipe.Launcher, worker string, args func() string, restore func()) {
+// loseGStreamer runs a seedpipe with HLS, then changes its GStreamer and
+// crashes it: from then on seedpipe refuses its worker (gstreamer returns
+// "broken") or does not answer with it ("scanning"), and the worker's next
+// check does not end. gstreamer is asked at each start of either program, and
+// a start may take ready. restore gives the GStreamer back and lets the check
+// end; args are the flags seedpipe last ran with, "" while it has not run
+// since the crash.
+func loseGStreamer(t *testing.T, gstreamer func() string, ready time.Duration) (l *seedpipe.Launcher, worker string, args func() string, restore func()) {
 	t.Helper()
 	worker, release := slowWorker(t, "0")
 	release()
@@ -647,12 +655,12 @@ func loseGStreamer(t *testing.T) (l *seedpipe.Launcher, worker string, args func
 		Binary: os.Args[0], Dir: dir, Port: freePort(t), Env: []string{fakeEnv + "=1"},
 		StartEnv: func() []string {
 			if broken.Load() {
-				return []string{"GST_TEST=broken"}
+				return []string{"GST_TEST=" + gstreamer()}
 			}
 			return nil
 		},
 		HLSWorker:    worker,
-		ReadyTimeout: 10 * time.Second, MinBackoff: 20 * time.Millisecond, MaxBackoff: 200 * time.Millisecond,
+		ReadyTimeout: ready, MinBackoff: 20 * time.Millisecond, MaxBackoff: 200 * time.Millisecond,
 	})
 	t.Cleanup(func() { _ = l.Stop() })
 	if err := l.Start(t.Context()); err != nil {
@@ -668,38 +676,57 @@ func loseGStreamer(t *testing.T) (l *seedpipe.Launcher, worker string, args func
 	if err := os.Remove(filepath.Join(filepath.Dir(worker), "scanned")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(dir, "args")); err != nil {
+		t.Fatal(err)
+	}
 	broken.Store(true)
-	pid := l.Status().PID
 	url, _ := l.Endpoint()
 	if resp, err := http.Post(url+"/crash", "", nil); err == nil {
 		_ = resp.Body.Close()
 	}
-	for deadline := time.Now().Add(10 * time.Second); l.Status().State != seedpipe.Running || l.Status().PID == pid; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("seedpipe did not come back: %+v", l.Status())
-		}
-	}
 	return l, worker, args, func() { broken.Store(false); release() }
 }
 
-// GStreamer can break or go away while Moviestracker runs: seedpipe then
-// comes back without HLS, without waiting for the worker's check, and gets
-// HLS back once the check passes.
-func TestSeedpipeComesBackWithoutHLSWhenItRefusesItsWorkerAfterACrash(t *testing.T) {
-	l, worker, args, restore := loseGStreamer(t)
-	if strings.Contains(args(), "--web-hls") {
-		t.Errorf("seedpipe came back with the worker it refuses: %q", args())
-	}
-	restore()
-	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(args(), "--web-hls="+worker) || l.Status().State != seedpipe.Running; time.Sleep(10 * time.Millisecond) {
+// comesBack waits until seedpipe runs again after the crash of loseGStreamer.
+func comesBack(t *testing.T, l *seedpipe.Launcher, args func() string) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); args() == "" || l.Status().State != seedpipe.Running; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("the worker passes its check again, yet seedpipe is %+v with %q", l.Status(), args())
+			t.Fatalf("seedpipe did not come back: %+v with %q", l.Status(), args())
 		}
+	}
+}
+
+// GStreamer can break, go away or be replaced while Moviestracker runs:
+// seedpipe then comes back without HLS, without waiting for the worker's
+// check, and gets HLS back once the check passes.
+func TestSeedpipeComesBackWithoutHLSWhenItsWorkerKeepsItFromStartingAfterACrash(t *testing.T) {
+	for name, c := range map[string]struct {
+		gstreamer string
+		ready     time.Duration
+	}{
+		"seedpipe refuses the worker":      {"broken", 10 * time.Second},
+		"seedpipe does not answer in time": {"scanning", 5 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l, worker, args, restore := loseGStreamer(t, func() string { return c.gstreamer }, c.ready)
+			comesBack(t, l, args)
+			if strings.Contains(args(), "--web-hls") {
+				t.Errorf("seedpipe came back with the worker that kept it from starting: %q", args())
+			}
+			restore()
+			for deadline := time.Now().Add(30 * time.Second); !strings.Contains(args(), "--web-hls="+worker) || l.Status().State != seedpipe.Running; time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("the worker passes its check again, yet seedpipe is %+v with %q", l.Status(), args())
+				}
+			}
+		})
 	}
 }
 
 func TestStoppingSeedpipeEndsTheWorkerCheckAfterACrash(t *testing.T) {
-	l, _, _, _ := loseGStreamer(t)
+	l, _, args, _ := loseGStreamer(t, func() string { return "broken" }, 10*time.Second)
+	comesBack(t, l, args)
 	began := time.Now()
 	if err := l.Stop(); err != nil {
 		t.Fatal(err)
@@ -709,6 +736,28 @@ func TestStoppingSeedpipeEndsTheWorkerCheckAfterACrash(t *testing.T) {
 	}
 	if st := l.Status(); st.State != seedpipe.Stopped {
 		t.Errorf("state = %s, want stopped", st.State)
+	}
+}
+
+// A stop is no failure of the worker: it does not have seedpipe started
+// without it, nor the worker checked.
+func TestStoppingSeedpipeWhileItComesBackAfterACrashStartsNothingMore(t *testing.T) {
+	var starts atomic.Int32
+	l, _, args, _ := loseGStreamer(t, func() string { starts.Add(1); return "scanning" }, time.Minute)
+	for deadline := time.Now().Add(30 * time.Second); args() == ""; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("seedpipe was not started again: %+v", l.Status())
+		}
+	}
+	before := starts.Load()
+	if err := l.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if more := starts.Load() - before; more != 0 {
+		t.Errorf("the stop started %d more programs", more)
+	}
+	if st := l.Status(); st.State != seedpipe.Stopped || st.PID != 0 {
+		t.Errorf("status = %+v, want stopped", st)
 	}
 }
 
