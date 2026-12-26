@@ -1217,9 +1217,9 @@ func webTorrentServerStatus() templ.Component {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var60 string
-		templ_7745c5c3_Var60, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "HLS conversion is off, so videos play only in formats this browser supports. seedpipe's HLS package, started with --web-hls, converts MKV files."))
+		templ_7745c5c3_Var60, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "HLS conversion is off, so videos play only in formats this browser supports. To play MKV files too, install GStreamer and start seedpipe 1.6 or newer with --web-hls."))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_streaming.templ`, Line: 300, Col: 256}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_streaming.templ`, Line: 300, Col: 277}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var60))
 		if templ_7745c5c3_Err != nil {

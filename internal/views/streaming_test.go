@@ -13,7 +13,7 @@ import (
 
 // engineInfo is an engine that answered; hls says it converts.
 func engineInfo(hls bool) torrents.Info {
-	return torrents.Info{Name: "seedpipe", Version: "1.5.1", HLS: torrents.Capability{Known: true, Available: hls}}
+	return torrents.Info{Name: "seedpipe", Version: "1.6.0", HLS: torrents.Capability{Known: true, Available: hls}}
 }
 
 // testLinks stands in for the signed share links the server makes.
@@ -82,9 +82,29 @@ func TestPlayerOffersAudioPickerSeededFromRememberedLanguage(t *testing.T) {
 	if !strings.Contains(out, `audioLang: localStorage.getItem('torrAudioLang') || ''`) {
 		t.Errorf("audio language preference should be seeded from localStorage")
 	}
-	if !strings.Contains(out, `if ($playKind === 'hls') {
-		@get('/api/torrents/tracks?hash=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex`) {
-		t.Errorf("playing a file through GStreamer should fetch its audio tracks")
+	if !strings.Contains(out, `@get('/api/torrents/tracks?hash=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex`) {
+		t.Errorf("playing a file as HLS should fetch its audio tracks")
+	}
+}
+
+// The tracks of a slow file can take 20 seconds: by then another file may be
+// playing, and the answer names none.
+func TestTheTracksRequestEndsWithItsFile(t *testing.T) {
+	out := html.UnescapeString(torrPage(t, true))
+	i := strings.Index(out, `data-effect="$playNonce; $playerOpen`)
+	if i < 0 {
+		t.Fatal("no effect asks for the tracks each time a file is played, and ends when the player closes")
+	}
+	effect := out[i : i+strings.Index(out[i:], "</div>")]
+	stop := strings.Index(effect, "$_tracks && $_tracks.abort()")
+	leave := strings.Index(effect, "if (!$playerOpen")
+	ask := strings.Index(effect, "requestCancellation: $_tracks = new AbortController()")
+	if stop < 0 || leave < stop || ask < leave {
+		t.Errorf("the request before does not end first: %s", effect)
+	}
+	// A refusal (the sign-in expired) is told, not waited for.
+	if want := `data-on:datastar-fetch="evt.detail.el === el && ['error', 'retries-failed'].includes(evt.detail.type) && ($_hlsProblem = 'failed')"`; !strings.Contains(effect, want) {
+		t.Errorf("a refused tracks request leaves the player waiting: %s", effect)
 	}
 }
 
@@ -175,6 +195,28 @@ func TestTorrentCardsInARowLineUp(t *testing.T) {
 	}
 }
 
+// A torrent is shown by its title, with the release's own name below: that
+// is what tells two releases of one film apart, and it can be searched for.
+func TestATorrentCardKeepsTheReleaseNameBelowItsTitle(t *testing.T) {
+	out := render(t, views.TorrentServerListFragment(testLinks, []torrents.Torrent{
+		{Hash: "a", CleanName: "Sintel (2010)", Name: "Sintel.2010.1080p.BluRay"},
+		{Hash: "b", Name: "Cosmos.Laundromat"},
+	}))
+	for _, want := range []string{
+		`title="Sintel (2010)"`, `data-name="sintel (2010) sintel.2010.1080p.bluray"`, `>Sintel.2010.1080p.BluRay</p>`,
+		`data-name="cosmos.laundromat"`,
+		// Removing one of two releases of a film says which.
+		`data-title="Sintel (2010) · Sintel.2010.1080p.BluRay"`, `data-title="Cosmos.Laundromat"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the list lacks %s", want)
+		}
+	}
+	if strings.Contains(out, ">Cosmos.Laundromat</p>") {
+		t.Error("a torrent shown by its release name repeats it")
+	}
+}
+
 func TestThePlayerNoLongerPollsFromTheBrowser(t *testing.T) {
 	out := torrPage(t, true)
 	// Timers may tidy the page (the double-tap hint), never ask the server.
@@ -232,7 +274,7 @@ func TestOnlyTheCentreOfTheVideoPlaysAndPausesAndHoveringShowsWhatEachPartDoes(t
 			t.Errorf("video lacks %s", want)
 		}
 	}
-	for _, want := range []string{`aria-hidden="true" data-show="$_paused || ($_zone === 'center' && !$_idle)"`, "$_zone === 'back'", "$_zone === 'fwd'"} {
+	for _, want := range []string{`aria-hidden="true" data-show="!($_waiting || $_opening || ($playKind === 'hls' && $audioTrack < 0)) && ($_paused || ($_zone === 'center' && !$_idle))"`, "$_zone === 'back'", "$_zone === 'fwd'"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("player lacks the hover hint %q", want)
 		}
@@ -387,6 +429,75 @@ func TestArrowKeysTurnTheVolume(t *testing.T) {
 	for _, want := range []string{"case 'ArrowUp': turn(0.05)", "case 'ArrowDown': turn(-0.05)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("player keys lack %q", want)
+		}
+	}
+}
+
+// Escape closes the menu that is open over the video; only without one does
+// it reach the dialog, which closes the player.
+func TestEscapeClosesAPlayerMenuBeforeThePlayer(t *testing.T) {
+	out := html.UnescapeString(torrPage(t, true))
+	for _, want := range []string{
+		"case 'Escape': if (!($_audioMenu || $_subMenu || $_listMenu)) return",
+		"$_audioMenu = $_subMenu = $_listMenu = false; break",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("player keys lack %q", want)
+		}
+	}
+}
+
+// Releasing the seek handle where it was pressed changes nothing, so no
+// change event tells: the clock must go on all the same.
+func TestTheClockGoesOnAfterTheSeekHandleIsOnlyPressed(t *testing.T) {
+	out := html.UnescapeString(torrPage(t, true))
+	for _, want := range []string{`data-on:pointerup__window="$_seeking = false"`, `data-on:pointercancel__window="$_seeking = false"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the seek bar lacks %s", want)
+		}
+	}
+}
+
+// Reading a file's tracks and preparing its conversion can take most of a
+// minute: the player shows it is at work, not a Play icon over a black
+// picture.
+func TestThePlayerShowsThatAConversionIsBeingPrepared(t *testing.T) {
+	out := html.UnescapeString(torrPage(t, true))
+	const busy = "($_waiting || $_opening || ($playKind === 'hls' && $audioTrack < 0))"
+	for _, want := range []string{
+		`data-on:torr-hls-opening="$_opening = evt.detail"`,
+		`aria-hidden="true" data-show="` + busy + ` && !$_unplayable && !$_hlsProblem"`,
+		`data-show="!` + busy + ` && ($_paused || ($_zone === 'center' && !$_idle))"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the player lacks %s", want)
+		}
+	}
+}
+
+// Direct plays the file as it is: seedpipe's converted subtitles are HLS's.
+func TestTheSubtitleMenuBelongsToHLS(t *testing.T) {
+	out := html.UnescapeString(torrPage(t, true))
+	if !regexp.MustCompile(`data-show="\$playKind === 'hls'">\s*<div id="torr-subtitle-menu"`).MatchString(out) {
+		t.Error("the subtitle menu shows on a Direct stream")
+	}
+}
+
+// On a Russian keyboard the keys marked K, F and M type other letters.
+func TestLetterShortcutsWorkOnANonLatinKeyboard(t *testing.T) {
+	out := html.UnescapeString(torrPage(t, true))
+	if want := "/^[^ -~]$/.test(evt.key) && /^Key/.test(evt.code) ? evt.code.slice(3).toLowerCase() : evt.key"; !strings.Contains(out, want) {
+		t.Errorf("player keys lack %q", want)
+	}
+}
+
+// Beside its buttons a phone's player has no room for the time: it stands at
+// the seek bar there, and never wraps.
+func TestThePlayersTimeStaysOnOneLineOnAPhone(t *testing.T) {
+	out := torrPage(t, true)
+	for _, class := range []string{"sm:hidden", "hidden sm:inline ml-2"} {
+		if !regexp.MustCompile(`class="` + class + ` [^"]*whitespace-nowrap[^"]*" data-text="new Date`).MatchString(out) {
+			t.Errorf("no one-line time with %q", class)
 		}
 	}
 }
@@ -550,7 +661,7 @@ func TestAnUnplayableFileOffersTheAlternativeThatApplies(t *testing.T) {
 		t.Errorf("with HLS the notice should switch to it:\n%s", notice)
 	}
 	for _, want := range []string{
-		`data-show="$gstKnown && !$gst"`, "started with --web-hls, and GStreamer installed",
+		`data-show="$gstKnown && !$gst"`, "needs seedpipe started with --web-hls, and GStreamer installed",
 		`data-show="$gst && !$_mkv"`, "converts only MKV files",
 		`data-show="!$gstKnown"`, "Couldn't check whether this server can convert it to HLS",
 		"for VLC, another player or your TV",
@@ -611,6 +722,15 @@ func TestPickingThePlayingAudioTrackKeepsTheRememberedLanguage(t *testing.T) {
 	guard := strings.Index(pick[1], "+b.dataset.track !== $audioTrack")
 	if guard < 0 || guard > strings.Index(pick[1], "localStorage.setItem") {
 		t.Errorf("picking the playing track overwrites the remembered language: %s", pick[1])
+	}
+}
+
+// The card a release's page shows of its download says when it failed,
+// without empty peers and speed.
+func TestADownloadThatFailedSaysWhy(t *testing.T) {
+	out := html.UnescapeString(render(t, views.TorrActivityStats(&torrents.Torrent{Hash: "hash1", State: torrents.StateFailed})))
+	if !strings.Contains(out, ">Failed<") || !strings.Contains(out, "No peer sent its info") || strings.Contains(out, "0 B/s") {
+		t.Errorf("a failed download reads:\n%s", out)
 	}
 }
 
@@ -694,7 +814,7 @@ func TestTheStreamingPageSaysHowSeedpipeIs(t *testing.T) {
 		return html.UnescapeString(render(t, views.TorrentServer(testUser, "Your seedpipe", "", testLinks, info, nil, views.GStreamerSetup{})))
 	}
 	online := page(engineInfo(false))
-	if !strings.Contains(online, ">1.5.1<") || strings.Contains(online, "does not answer yet") {
+	if !strings.Contains(online, ">1.6.0<") || strings.Contains(online, "does not answer yet") {
 		t.Error("the status line lacks seedpipe's version, or says it does not answer")
 	}
 	offline := page(torrents.Info{Name: "seedpipe"})
@@ -711,8 +831,17 @@ func TestTheStreamingPageSaysHowSeedpipeIs(t *testing.T) {
 // seedpipe converts MKV for this player only, as a session the player
 // drives, and the page says why a conversion could not run.
 func TestHLSPlaysHereOnlyAndSaysWhyItCouldNotRun(t *testing.T) {
-	out := torrPageWith(t, torrents.File{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}, torrents.File{Number: 2, Path: "dir/movie.mp4", Size: 1 << 30})
-	if n := len(regexp.MustCompile(`<button[^>]*data-action="play"[^>]*data-index="2"[^>]*data-kind="hls"`).FindAllString(out, -1)); n != 0 {
+	out := torrPageWith(t, torrents.File{Number: 1, Path: "dir/movie.mkv", Size: 1 << 30}, torrents.File{Number: 2, Path: "dir/movie.mp4", Size: 1 << 30}, torrents.File{Number: 3, Path: "dir/movie.3D.mk3d", Size: 1 << 30})
+	hls := map[string]bool{}
+	for _, button := range regexp.MustCompile(`<button[^>]*data-action="play"[^>]*>`).FindAllString(out, -1) {
+		if strings.Contains(button, `data-kind="hls"`) {
+			hls[regexp.MustCompile(`data-index="(\d)"`).FindStringSubmatch(button)[1]] = true
+		}
+	}
+	if !hls["1"] || !hls["3"] {
+		t.Errorf("an MKV and an MK3D, an MKV in 3D, should offer HLS: %v", hls)
+	}
+	if hls["2"] {
 		t.Error("an MP4 offers HLS, which only MKV files have")
 	}
 	for _, want := range []string{

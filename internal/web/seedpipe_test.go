@@ -41,6 +41,20 @@ func TestASeedpipesTorrentListIsShownAsCards(t *testing.T) {
 	}
 }
 
+func TestAMagnetTheVisitorsSeedpipeGaveUpOnIsShownAsFailed(t *testing.T) {
+	h, session, _ := torrentServers(t)
+	list := `{"engine":"seedpipe","torrents":[{"info_hash":"dddddddddddddddddddddddddddddddddddddddd","file_count":0,"state":"failed"}]}`
+	body := html.UnescapeString(postTorrents(t, h, list, session).Body.String())
+	for _, want := range []string{">Failed<", "No peer sent its info", `data-action="remove"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the card of a failed magnet lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "Getting Info") || strings.Contains(body, `data-action="files"`) {
+		t.Errorf("a failed magnet still seems on its way:\n%s", body)
+	}
+}
+
 func TestASeedpipeListIsBounded(t *testing.T) {
 	h, session, _ := torrentServers(t)
 	files := strings.Repeat(`{"index":0,"path":["a"],"bytes":1},`, 5001)

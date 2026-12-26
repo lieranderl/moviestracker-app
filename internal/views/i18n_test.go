@@ -125,7 +125,7 @@ var upstreamTexts = []string{
 	"Trailer", "Teaser", "Clip", "Featurette", "Behind the Scenes", "Bloopers", "Opening Credits",
 	"Acting", "Directing", "Writing", "Production", "Sound", "Camera", "Editing", "Art", "Crew",
 	"Costume & Make-Up", "Visual Effects", "Lighting", "Creator",
-	"Added", "Getting Info", "Preload", "Working", "Closed", "Idle · saved", "Dropped",
+	"Added", "Getting Info", "Preload", "Working", "Closed", "Idle · saved", "Failed", "Dropped",
 	"Download", "Install", "Start the torrent server", "Ready",
 	"Torrent added", "Torrent getting info", "Torrent preload", "Torrent working", "Torrent closed", "Torrent in db",
 }

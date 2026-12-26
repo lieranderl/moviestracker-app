@@ -6,6 +6,7 @@
 package torrents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -121,14 +122,19 @@ const (
 	StateClosed
 	// StateIdle is a torrent kept by the engine but not connected.
 	StateIdle
+	// StateFailed is a magnet the engine gave up on: no peer sent its info,
+	// so it holds no torrent, only that it failed.
+	StateFailed
 )
 
 // Torrent is a torrent the engine holds, with its live stats.
 type Torrent struct {
-	Hash   string
-	Title  string
-	Name   string
-	Poster string
+	Hash  string
+	Title string // given by a user or a title's page
+	// CleanName is a title the engine made from Name, or empty.
+	CleanName string
+	Name      string // the release's own name
+	Poster    string
 	// Category is "movie" or "tv" for a TMDB title, the engine's own
 	// category otherwise, or empty.
 	Category string
@@ -166,15 +172,10 @@ type File struct {
 // FormattedSize returns formatted human-readable file size.
 func (f File) FormattedSize() string { return FormatBytes(f.Size) }
 
-// DisplayName returns Title if available, otherwise Name, otherwise Hash.
+// DisplayName is what a torrent is called on screen: its title, else its
+// clean name, else its own name, else its hash.
 func (t Torrent) DisplayName() string {
-	if t.Title != "" {
-		return t.Title
-	}
-	if t.Name != "" {
-		return t.Name
-	}
-	return t.Hash
+	return cmp.Or(t.Title, t.CleanName, t.Name, t.Hash)
 }
 
 // FormattedSize returns a human-readable size for the torrent.
@@ -237,6 +238,8 @@ func (t Torrent) StatusLabel() string {
 		return "Closed"
 	case StateIdle:
 		return "Idle · saved"
+	case StateFailed:
+		return "Failed"
 	default:
 		return "Dropped"
 	}
@@ -251,6 +254,8 @@ func (t Torrent) StatusBadgeClass() string {
 		return "badge-warning badge-soft text-warning"
 	case StateIdle:
 		return "badge-neutral badge-soft text-base-content/70"
+	case StateFailed:
+		return "badge-error badge-soft text-error"
 	default:
 		return "badge-ghost text-base-content/60"
 	}
@@ -261,8 +266,7 @@ func (t Torrent) MagnetLink() string {
 	if t.Hash == "" {
 		return ""
 	}
-	dn := t.DisplayName()
-	if dn != "" && dn != t.Hash {
+	if dn := cmp.Or(t.Title, t.Name); dn != "" {
 		return fmt.Sprintf("magnet:?xt=urn:btih:%s&dn=%s", t.Hash, url.QueryEscape(dn))
 	}
 	return fmt.Sprintf("magnet:?xt=urn:btih:%s", t.Hash)
@@ -323,23 +327,27 @@ func (t Torrent) Locate(first bool) func(number int, file string) (int, string, 
 	}
 }
 
-// Video file extensions commonly streamed.
+// videoExtensions are the files seedpipe streams as video.
 var videoExtensions = map[string]bool{
-	".mp4":  true,
-	".mkv":  true,
-	".avi":  true,
-	".webm": true,
-	".mov":  true,
-	".wmv":  true,
-	".flv":  true,
-	".m4v":  true,
-	".ts":   true,
-	".m2ts": true,
+	".mp4": true, ".m4v": true, ".mkv": true, ".mk3d": true, ".webm": true, ".avi": true, ".divx": true, ".mov": true,
+	".ts": true, ".m2ts": true, ".mts": true, ".m2t": true, ".tp": true, ".trp": true,
+	".mpg": true, ".mpeg": true, ".m2v": true, ".vob": true, ".wmv": true, ".asf": true, ".flv": true,
+	".ogv": true, ".3gp": true, ".3g2": true, ".rm": true, ".rmvb": true,
 }
 
 // IsVideoFile returns true if the filename has a known video extension.
 func IsVideoFile(filename string) bool {
 	return videoExtensions[strings.ToLower(filepath.Ext(filename))]
+}
+
+// IsMatroska reports whether the filename is a Matroska video's, the kind of
+// file seedpipe converts to HLS: MKV, or MK3D, which is an MKV in 3D.
+func IsMatroska(filename string) bool {
+	switch strings.ToLower(filepath.Ext(filename)) {
+	case ".mkv", ".mk3d":
+		return true
+	}
+	return false
 }
 
 // FormatBytes formats byte sizes in human-readable units (B, KB, MB, GB, TB).

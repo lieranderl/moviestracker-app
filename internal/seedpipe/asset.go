@@ -1,8 +1,9 @@
 package seedpipe
 
-// AssetName is the name of seedpipe's HLS archive for a platform in a
-// release, as scripts/fetch-seedpipe.sh downloads it. It reports false when
-// seedpipe publishes no build for the platform.
+// AssetName is the name of seedpipe's archive for a platform in a release, as
+// scripts/fetch-seedpipe.sh downloads it. It reports false for a platform
+// Moviestracker does not run seedpipe on: seedpipe has builds for others, but
+// only these archives hold its HLS worker.
 func AssetName(version, goos, goarch string) (string, bool) {
 	var platform, ext string
 	switch {
@@ -19,5 +20,5 @@ func AssetName(version, goos, goarch string) (string, bool) {
 	default:
 		return "", false
 	}
-	return "seedpipe-" + version + "-" + platform + "-hls." + ext, true
+	return "seedpipe-" + version + "-" + platform + "." + ext, true
 }

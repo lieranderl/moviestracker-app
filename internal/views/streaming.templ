@@ -27,7 +27,7 @@ func torrPageSignals(connected, gst, gstKnown, canRemove bool, linkOrigin string
 	playerOpen: false, streamUrl: '', streamCleanUrl: '', streamTitle: '', activeHash: '', activeFileIndex: 1,
 	streamBase: '', playKind: 'direct', playNonce: 0, audioTrack: -1, mediaInfoOpen: false, subTrack: -1,
 	_resume: '', _resumeAt: 0, _seekHint: '', _seekSum: 0, _seekAt: 0, _zone: '',
-	_paused: true, _time: 0, _dur: 0, _vol: 1, _muted: false, _fs: false, _idle: false, _waiting: false, _seeking: false, _unplayable: '',
+	_paused: true, _time: 0, _dur: 0, _vol: 1, _muted: false, _fs: false, _idle: false, _waiting: false, _opening: false, _tracks: '', _seeking: false, _unplayable: '',
 	_queue: [], _queueHash: '', _listMenu: false, _localPlayingFile: '',
 	_audioMenu: false, _subMenu: false, audioLang: localStorage.getItem('torrAudioLang') || '',
 	addModalOpen: false,
@@ -70,19 +70,29 @@ switch (d.action) {
 }
 
 // torrStartPlay (re)starts the player on $activeHash's file as $playKind:
-// Direct streams the original file; HLS is converted as it plays and first
-// asks which audio tracks the file has.
+// Direct streams the original file; HLS is converted as it plays, once
+// torrTracks knows which audio tracks the file has.
 const torrStartPlay = `{
 	$audioTrack = -1; $subTrack = -1; $_audioMenu = false; $_subMenu = false; $_subs = []; $_hlsProblem = ''
 	$streamBase = $playKind === 'hls' ? '' : ` + torrDirectBase + `
 	$playNonce++
 	$playerOpen = true
-	if ($playKind === 'hls') {
-		@get('/api/torrents/tracks?hash=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex, {filterSignals: {include: /^audioLang$/}})
-	} else {
-		$audioTrack = 0
-	}
+	if ($playKind !== 'hls') { $audioTrack = 0 }
 }`
+
+// torrTracks asks for the file's tracks each time one is played as HLS
+// ($playNonce). The answer names no file and can take 20 seconds: the request
+// ends when another file is played or the player closes.
+const torrTracks = `$playNonce; $playerOpen
+@peek(() => {
+	$_tracks && $_tracks.abort()
+	if (!$playerOpen || !$playNonce || $playKind !== 'hls' || $audioTrack >= 0) return
+	@get('/api/torrents/tracks?hash=' + encodeURIComponent($activeHash) + '&index=' + $activeFileIndex, {filterSignals: {include: /^audioLang$/}, requestCancellation: $_tracks = new AbortController()})
+})`
+
+// torrTracksRefused tells when the tracks cannot be had at all, as after the
+// sign-in expired: nothing else would end the wait.
+const torrTracksRefused = `evt.detail.el === el && ['error', 'retries-failed'].includes(evt.detail.type) && ($_hlsProblem = 'failed')`
 
 // torrQueueAt is where the playing file is in the torrent's playlist
 // ($_queue, sent by /api/torrents/queue), or -1.
@@ -96,7 +106,7 @@ const torrHasNext = `(` + torrQueueAt + ` >= 0 && ` + torrQueueAt + ` < $_queue.
 func torrPlayQueued(at string) string {
 	return `{
 	const f = $_queue[` + at + `]
-	$streamCleanUrl = f.clean; $streamTitle = f.title; $activeFileIndex = f.index
+	$streamCleanUrl = f.clean; $streamTitle = f.title; $activeFileIndex = f.index; $_mkv = f.mkv
 	` + torrStartPlay + `
 }`
 }
@@ -178,6 +188,11 @@ const torrPlayback = `if ($playNonce && $playerOpen && $audioTrack >= 0) {
 			$_localPlayingFile = file
 		})
 	}
+} else if ($playNonce && $playerOpen) {
+	// The file's tracks are being read. The one before does not play on under
+	// its title, nor take the answer to this one's resume offer.
+	const file = $activeHash.toLowerCase() + ':' + $activeFileIndex
+	@peek(() => $_localPlayingFile === file ? $_video?.pause() : window.stopHlsVideo())
 }`
 
 // hlsProblemText says, in the viewer's language, why the torrent server
@@ -243,7 +258,9 @@ const torrTimeText = `new Date(($_time || 0) * 1000).toISOString().slice($_dur >
 	new Date(($_dur || 0) * 1000).toISOString().slice($_dur >= 3600 ? 12 : 14, 19)`
 
 // torrPlayerKeys: space/k play-pause, f fullscreen, m mute, ←/→ seek 10s,
-// ↑/↓ volume 5%.
+// ↑/↓ volume 5%, Escape closes an open menu (else the dialog closes the
+// player).
+// A letter is taken from its key when the keyboard types no Latin one.
 // They work wherever focus is while the player is open (it opens with focus
 // on a header button), except while typing; handled keys do nothing else, so
 // space does not also press the focused button.
@@ -253,7 +270,8 @@ if (evt.target.closest('input:not([type=range]), textarea, select, [contentedita
 const v = $_video
 const seek = (s) => window.playerSeek(v, window.playerTime(v) + s)
 const turn = (d) => { v.muted = false; v.volume = Math.round(Math.min(1, Math.max(0, v.volume + d)) * 100) / 100 }
-switch (evt.key) {
+const key = /^[^ -~]$/.test(evt.key) && /^Key/.test(evt.code) ? evt.code.slice(3).toLowerCase() : evt.key
+switch (key) {
 	case ' ': case 'k': v.paused ? v.play() : v.pause(); break
 	case 'f': ` + torrFullscreenToggle + `; break
 	case 'm': v.muted = !v.muted; break
@@ -261,11 +279,22 @@ switch (evt.key) {
 	case 'ArrowLeft': seek(-10); break
 	case 'ArrowUp': turn(0.05); break
 	case 'ArrowDown': turn(-0.05); break
+	case 'Escape': if (!($_audioMenu || $_subMenu || $_listMenu)) return
+		$_audioMenu = $_subMenu = $_listMenu = false; break
 	default: return
 }
 evt.preventDefault()
 $_idle = false
 `
+
+// playerBusy is whether the player has nothing to show yet: the video waits
+// for data, a conversion is being prepared, or the file's tracks are read.
+func playerBusy(browser bool) string {
+	if browser {
+		return "($_waiting || $_opening || ($audioTrack < 0 && !$_tsPlayerProblem))"
+	}
+	return "($_waiting || $_opening || ($playKind === 'hls' && $audioTrack < 0))"
+}
 
 // toastAutoHide clears the toast (and its error tone) 3s after the last
 // change to $toast.
@@ -320,13 +349,14 @@ type QueuedFile struct {
 	Index int    `json:"index"`
 	Title string `json:"title"`
 	Clean string `json:"clean"`
+	MKV   bool   `json:"mkv"` // can be converted to HLS
 }
 
 // PlayQueue is the player's playlist of a torrent: files, in order, never nil.
 func PlayQueue(links StreamLinks, hash string, files []torrents.File) []QueuedFile {
 	q := make([]QueuedFile, len(files))
 	for i, f := range files {
-		q[i] = QueuedFile{Index: f.Number, Title: fileLabel(f), Clean: links.Direct(hash, f)}
+		q[i] = QueuedFile{Index: f.Number, Title: fileLabel(f), Clean: links.Direct(hash, f), MKV: torrents.IsMatroska(f.Path)}
 	}
 	return q
 }
@@ -378,7 +408,7 @@ templ TorrentServer(user *auth.User, engine, linkOrigin string, links StreamLink
 				<div class="card-body gap-5 p-6 sm:p-8">
 					<div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
 						<div class="flex items-center gap-3">
-							<span class="size-12 rounded-box bg-linear-to-tr from-primary to-accent grid place-items-center text-primary-content shadow-md shadow-primary/20">
+							<span class="size-12 shrink-0 rounded-box bg-linear-to-tr from-primary to-accent grid place-items-center text-primary-content shadow-md shadow-primary/20">
 								@Icon("server", "size-6")
 							</span>
 							<div>
@@ -498,6 +528,11 @@ templ TorrentServerListFragment(links StreamLinks, list []torrents.Torrent) {
 templ torrentCard(links StreamLinks, t torrents.Torrent) {
 	{{
 		name := t.DisplayName()
+		// The release's own name, when it is not what the card is called.
+		release := t.Name
+		if release == name {
+			release = ""
+		}
 		videos := t.VideoFiles()
 		videoCount := len(videos)
 		page, pageLabel, pageIcon := titlePage(links, t.Hash)
@@ -505,7 +540,7 @@ templ torrentCard(links StreamLinks, t torrents.Torrent) {
 	<article
 		id={ "torr-card-" + t.Hash }
 		class="@container card bg-base-200/80 border border-base-content/10 shadow-sm hover:shadow-md transition-shadow"
-		data-name={ strings.ToLower(name) }
+		data-name={ strings.ToLower(strings.TrimSpace(name + " " + release)) }
 		data-show="!$filterQuery || el.dataset.name.includes($filterQuery.trim().toLowerCase())"
 	>
 		<div class="card-body p-4 sm:p-5 gap-3">
@@ -534,6 +569,9 @@ templ torrentCard(links StreamLinks, t torrents.Torrent) {
 								{ name }
 							}
 						</h3>
+						if release != "" {
+							<p class="text-xs text-base-content/60 truncate" title={ release }>{ release }</p>
+						}
 						<div class="flex flex-wrap items-center gap-2 text-xs">
 							<span class="badge badge-sm badge-soft badge-primary font-mono">{ t.FormattedSize() }</span>
 							<span class={ "badge badge-sm font-medium", t.StatusBadgeClass() }>{ tr(ctx, t.StatusLabel()) }</span>
@@ -571,7 +609,7 @@ templ torrentCard(links StreamLinks, t torrents.Torrent) {
 						type="button"
 						data-action="remove"
 						data-hash={ t.Hash }
-						data-title={ name }
+						data-title={ strings.TrimSuffix(name+" · "+release, " · ") }
 						data-show="$canRemove"
 						class="btn btn-ghost btn-sm btn-circle text-error"
 						title={ trf(ctx, "Remove from %s", engineName) }
@@ -635,6 +673,11 @@ templ torrentCard(links StreamLinks, t torrents.Torrent) {
 						</div>
 					</div>
 				</details>
+			} else if t.State == torrents.StateFailed {
+				<p class="flex items-center gap-2 text-xs text-base-content/70 bg-base-100/50 p-2.5 rounded-field border border-base-content/10 mt-auto">
+					@Icon("triangle-alert", "size-3.5 text-error")
+					{ tr(ctx, "No peer sent its info") }
+				</p>
 			} else {
 				<div class="flex items-center justify-between text-xs text-base-content/70 bg-base-100/50 p-2.5 rounded-field border border-base-content/10 mt-auto">
 					<span class="flex items-center gap-2 font-mono">
@@ -803,6 +846,7 @@ templ torrPlayerModalFor(browser bool) {
 		} else {
 			<div class="hidden" data-effect={ torrPlayerStatsStream }></div>
 			<div class="hidden" data-effect={ torrPlayback }></div>
+			<div class="hidden" data-effect={ torrTracks } data-on:datastar-fetch={ torrTracksRefused }></div>
 			<div class="hidden" data-effect={ torrQueueFetch }></div>
 			<div class="hidden" data-effect={ progressResumeFetch }></div>
 		}
@@ -857,11 +901,12 @@ templ torrPlayerModalFor(browser bool) {
 				data-on:torr-subtitle="$subTrack = +evt.detail"
 				data-on:torr-unplayable="$_unplayable = evt.detail"
 				data-on:torr-hls-problem="$_hlsProblem = evt.detail"
+				data-on:torr-hls-opening="$_opening = evt.detail"
 				data-class:controls-shown={ torrControlsShown }
 			></video>
 			@TorrResume("", 0, 0)
-			<span class="loading loading-spinner loading-lg text-primary absolute inset-0 m-auto pointer-events-none" aria-hidden="true" data-show="$_waiting && !$_unplayable"></span>
-			<p id="player-buffering-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-text={ "$_waiting && !$_unplayable ? " + trJS(ctx, "Buffering") + " : ''" }></p>
+			<span class="loading loading-spinner loading-lg text-primary absolute inset-0 m-auto pointer-events-none" aria-hidden="true" data-show={ playerBusy(browser) + " && !$_unplayable && !$_hlsProblem" }></span>
+			<p id="player-buffering-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-text={ playerBusy(browser) + " && !$_unplayable && !$_hlsProblem ? " + trJS(ctx, "Buffering") + " : ''" }></p>
 			<!-- The browser refused the stream (player.js names the format it cannot decode). -->
 			<div class="absolute inset-0 z-20 grid place-items-center p-6 bg-base-content/90" data-show="$_unplayable" role="alert">
 				<div class="max-w-md text-center space-y-2 text-base-100">
@@ -878,7 +923,7 @@ templ torrPlayerModalFor(browser bool) {
 						</button>
 						<p class="text-sm opacity-80 mt-2">{ tr(ctx, "HLS converts it as it plays, in any browser.") }</p>
 					</div>
-					<p class="text-sm opacity-80" data-show="$gstKnown && !$gst">{ tr(ctx, "This torrent server cannot convert it to HLS: that needs seedpipe's HLS build, started with --web-hls, and GStreamer installed.") }</p>
+					<p class="text-sm opacity-80" data-show="$gstKnown && !$gst">{ tr(ctx, "This torrent server cannot convert it to HLS: that needs seedpipe started with --web-hls, and GStreamer installed.") }</p>
 					<p class="text-sm opacity-80" data-show="$gst && !$_mkv">{ tr(ctx, "The torrent server converts only MKV files to HLS.") }</p>
 					<p class="text-sm opacity-80" data-show="!$gstKnown">{ tr(ctx, "Couldn't check whether this server can convert it to HLS.") }</p>
 					<p class="text-sm opacity-80">{ tr(ctx, "Copy its Direct link below for VLC, another player or your TV, which play it as it is.") }</p>
@@ -910,7 +955,7 @@ templ torrPlayerModalFor(browser bool) {
 				<span
 					class="size-16 rounded-full bg-base-content/50 text-base-100 grid place-items-center transition-opacity"
 					aria-hidden="true"
-					data-show="$_paused || ($_zone === 'center' && !$_idle)"
+					data-show={ "!" + playerBusy(browser) + " && ($_paused || ($_zone === 'center' && !$_idle))" }
 				>
 					<span class="contents" data-show="$_paused">
 						@Icon("play", "size-8 translate-x-0.5")
@@ -938,18 +983,24 @@ templ torrPlayerModalFor(browser bool) {
 				data-class:opacity-0={ "!(" + torrControlsShown + ")" }
 				data-class:pointer-events-none={ "!(" + torrControlsShown + ")" }
 			>
-				<input
-					type="range"
-					class="range range-xs w-full"
-					aria-label={ tr(ctx, "Seek") }
-					min="0"
-					step="0.1"
-					data-attr:max="$_dur || 0"
-					data-bind:_time
-					data-on:pointerdown="$_seeking = true"
-					data-on:change="window.playerSeek($_video, +el.value); $_seeking = false"
-				/>
-				<div class="mt-1 flex items-center gap-1">
+				<div class="flex items-center gap-3">
+					<input
+						type="range"
+						class="range range-xs grow min-w-0"
+						aria-label={ tr(ctx, "Seek") }
+						min="0"
+						step="0.1"
+						data-attr:max="$_dur || 0"
+						data-bind:_time
+						data-on:pointerdown="$_seeking = true"
+						data-on:pointerup__window="$_seeking = false"
+						data-on:pointercancel__window="$_seeking = false"
+						data-on:change="window.playerSeek($_video, +el.value); $_seeking = false"
+					/>
+					<!-- On a phone the buttons below leave no room for it -->
+					<span class="sm:hidden font-mono text-xs tabular-nums whitespace-nowrap" data-text={ torrTimeText }>0:00 / 0:00</span>
+				</div>
+				<div class="mt-1 flex items-center sm:gap-1">
 					<button type="button" class="btn btn-ghost btn-sm btn-square text-neutral-content" aria-label={ tr(ctx, "Play or pause") } data-on:click="$_video.paused ? $_video.play() : $_video.pause()">
 						<span data-show="$_paused">
 							@Icon("play", "size-5")
@@ -986,16 +1037,18 @@ templ torrPlayerModalFor(browser bool) {
 						data-bind:_vol
 						data-on:input="$_video.volume = +el.value; $_video.muted = false"
 					/>
-					<span class="ml-2 font-mono text-xs tabular-nums" data-text={ torrTimeText }>0:00 / 0:00</span>
+					<span class="hidden sm:inline ml-2 font-mono text-xs tabular-nums whitespace-nowrap" data-text={ torrTimeText }>0:00 / 0:00</span>
 					<div class="grow"></div>
 					<span class="contents" data-show="$playKind === 'hls' && $audioTrack >= 0">
 						@playerSlot("ts-player-audio", browser) {
 							@TorrAudioPicker(nil, 0)
 						}
 					</span>
-					@playerSlot("ts-player-subtitles", browser) {
-						@TorrSubtitleMenu(nil)
-					}
+					<span class="contents" data-show="$playKind === 'hls'">
+						@playerSlot("ts-player-subtitles", browser) {
+							@TorrSubtitleMenu(nil)
+						}
+					</span>
 					@playerSlot("ts-player-playlist", browser) {
 						@TorrPlaylist(nil, browser)
 					}
@@ -1116,7 +1169,7 @@ templ TorrAddForm(browser ...bool) {
 					class="textarea w-full font-mono text-xs"
 					placeholder="magnet:?xt=urn:btih:…&#10;https://tracker.example/file.torrent"
 				></textarea>
-				<span class="text-xs text-base-content/70">{ tr(ctx, "Magnet links, http(s) links to .torrent files, torrs:// links or info-hashes") }</span>
+				<span class="text-xs text-base-content/70">{ tr(ctx, "Magnet links, http(s) links to .torrent files or info-hashes") }</span>
 			</label>
 			<label class="flex flex-col gap-1.5">
 				<span class="label justify-between font-semibold text-sm text-base-content">

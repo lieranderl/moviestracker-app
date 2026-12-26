@@ -64,7 +64,7 @@ test("a user adds a magnet straight to their seedpipe with title and poster", as
   });
   expect(requests).toHaveBeenCalledTimes(1);
   const [target, init] = requests.mock.calls[0];
-  expect(target.href).toBe(`${server}/api/v1/torrents`);
+  expect(target.href).toBe(`${server}/api/v1/torrents?wait_seconds=3`);
   expect(init.method).toBe("POST");
   expect(JSON.parse(init.body)).toEqual({ link: `magnet:?xt=urn:btih:${hash}`, title: "Sintel", poster_url: "https://image.tmdb.org/t/p/w500/sintel.jpg" });
   expect(events).toEqual([
@@ -90,6 +90,7 @@ test("invalid links and files are refused before contacting the server", async (
     {},
     { link: "javascript:alert(1)" },
     { link: "ftp://example.com/movie.torrent" },
+    { link: "torrs://CBTorrentPayload" },
     { link: "magnet:?dn=Sintel" },
     { link: "https://user:password@example.com/movie.torrent" },
     { link: "https://example.com/movie.torrent", file: new File(["de"], "movie.torrent") },
@@ -104,6 +105,16 @@ test("invalid links and files are refused before contacting the server", async (
     expect(events.at(-1)).toMatchObject({ adding: false, ok: false, problem: "input" });
   }
   expect(requests).not.toHaveBeenCalled();
+});
+
+test("a base32 info-hash is sent as the magnet seedpipe takes", async () => {
+  const { el, events } = form();
+  await client.tsAddTorrent(el, server, { links: "3i42h3s6nnfq2msvx7xzkyayscx5qbyj" });
+  expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ link: "magnet:?xt=urn:btih:3I42H3S6NNFQ2MSVX7XZKYAYSCX5QBYJ" });
+  requests.mockClear();
+  await client.tsAddTorrent(el, server, { links: "magnet:?xt=urn:btih:3i42h3s6nnfq2msvx7xzkyayscx5qbyj&dn=My+film" });
+  expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ link: "magnet:?xt=urn:btih:3I42H3S6NNFQ2MSVX7XZKYAYSCX5QBYJ&dn=My+film" });
+  expect(events.at(-1).ok).toBe(true);
 });
 
 test("switching servers aborts an add and suppresses its late success", async () => {
@@ -163,7 +174,7 @@ test("an HTTPS page can add to localhost with its saved token", async () => {
   client.tsSaveToken("http://localhost:7373", "s3cret");
   const { el, events } = form();
   await client.tsAddTorrent(el, "http://localhost:7373", { link: "https://example.com/movie.torrent" });
-  expect(requests.mock.calls[0][0].href).toBe("http://localhost:7373/api/v1/torrents");
+  expect(requests.mock.calls[0][0].href).toBe("http://localhost:7373/api/v1/torrents?wait_seconds=3");
   expect(requests.mock.calls[0][1].headers.Authorization).toBe("Bearer s3cret");
   expect(events.at(-1).ok).toBe(true);
 });
@@ -184,6 +195,43 @@ test("the shared add form sends multiple links and files directly to the server"
   expect(events.at(-1)).toMatchObject({ ok: true, added: 3 });
 });
 
+// seedpipe downloads two links at a time, and holds a slow magnet 3 seconds.
+test("a long list goes a few at a time, links two at a time", async () => {
+  let links = 0, magnets = 0, mostLinks = 0, mostMagnets = 0;
+  requests.mockImplementation(async (_, init) => {
+    const magnet = JSON.parse(init.body).link.startsWith("magnet:");
+    if (magnet) mostMagnets = Math.max(mostMagnets, ++magnets);
+    else mostLinks = Math.max(mostLinks, ++links);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    if (magnet) magnets--;
+    else links--;
+    return JSON.parse(init.body).link.includes("dead") ? Response.json({ title: "no" }, { status: 502 }) : Response.json({ info_hash: hash });
+  });
+  const { el, events } = form();
+  const list = [...Array(12)].map((_, i) => `magnet:?xt=urn:btih:${String(i).padStart(40, "0")}`);
+  const web = [...Array(5)].map((_, i) => `https://tracker.example/${i % 2 ? "dead" : "good"}${i}.torrent`);
+  await client.tsAddTorrent(el, server, { links: [...web, ...list].join("\n") });
+  expect(requests).toHaveBeenCalledTimes(17);
+  expect(mostLinks).toBe(2);
+  expect(mostMagnets).toBe(4);
+  expect(events.at(-1)).toMatchObject({ added: 15, failed: [web[1], web[3]], problem: "status", status: 502 });
+});
+
+test("a server that answers nothing is not asked for every torrent of a list", async () => {
+  const wait = globalThis.setTimeout;
+  globalThis.setTimeout = (done, ms) => wait(done, ms === 30000 ? 5 : ms);
+  try {
+    requests.mockImplementation((_, init) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new DOMException("", "AbortError")))));
+    const { el, events } = form();
+    const list = [...Array(20)].map((_, i) => `magnet:?xt=urn:btih:${String(i).padStart(40, "0")}`);
+    await client.tsAddTorrent(el, server, { links: list.join("\n") });
+    expect(requests.mock.calls.length).toBeLessThan(9);
+    expect(events.at(-1)).toMatchObject({ added: 0, failed: list, problem: "timeout" });
+  } finally {
+    globalThis.setTimeout = wait;
+  }
+});
+
 test("a batch adds valid entries and continues after a failure", async () => {
   const { el, events } = form();
   serve((_, init) => new Response(added, { status: init.body.includes("two.torrent") ? 500 : 200 }));
@@ -194,20 +242,20 @@ test("a batch adds valid entries and continues after a failure", async () => {
 
 test("a server is checked with its token for its version and HLS", async () => {
   client.tsSaveToken(server, "s3cret");
-  serve(() => Response.json({ version: "1.5.1", hls: true }));
+  serve(() => Response.json({ version: "1.6.0", hls: true }));
   const { el, events } = heard("ts-status");
   await client.tsCheck(el, server);
   const [target, init] = requests.mock.calls[0];
   expect(target.href).toBe(`${server}/api/v1/status`);
   expect(init.headers.Authorization).toBe("Bearer s3cret");
-  expect(events.at(-1)).toEqual({ checking: false, ok: true, version: "seedpipe 1.5.1", hls: true, hlsKnown: true, problem: "", status: 0 });
+  expect(events.at(-1)).toEqual({ checking: false, ok: true, version: "seedpipe 1.6.0", hls: true, hlsKnown: true, problem: "", status: 0 });
   serve(() => new Response("", { status: 401 }));
   await client.tsCheck(el, server);
   expect(events.at(-1)).toMatchObject({ ok: false, hlsKnown: false, problem: "login", status: 401 });
 });
 
 test("a file-menu check reports readiness apart from the list's connection", async () => {
-  serve(() => Response.json({ version: "1.5.1", hls: true }));
+  serve(() => Response.json({ version: "1.6.0", hls: true }));
   const { el, events } = heard("ts-status");
   const readiness = [];
   el.addEventListener("ts-readiness", (evt) => readiness.push(evt.detail));
@@ -294,8 +342,9 @@ test("a player closed while its link is signed does not start", async () => {
 test("a file played as HLS offers seedpipe's tracks, once it has read them", async () => {
   let reads = 0;
   const tracks = [{ id: "2", kind: "audio", codec: "A_AC3", language: "rus", name: "Dub", default: true, enabled: true, supported: true }];
-  serveTorrent([{ index: 0, path: ["Sintel", "Sintel.mkv"], bytes: 10 }, { index: 1, path: ["Sintel", "Trailer.mp4"], bytes: 1 }], {
-    "/files/0/tracks": () => Response.json(reads++ === 0 ? { state: "pending", tracks: [] } : { state: "ready", tracks }),
+  serveTorrent([{ index: 0, path: ["Sintel", "Sintel.mkv"], bytes: 10 }, { index: 1, path: ["Sintel", "Trailer.mp4"], bytes: 1 }, { index: 2, path: ["Sintel", "Sintel 3D.mk3d"], bytes: 9 }], {
+    "/files/2/tracks": () => Response.json({ state: "ready", tracks }),
+    "/files/0/tracks": () => Response.json(reads++ === 0 ? { state: "pending" } : { state: "ready", tracks }),
   });
   const { el, events } = heard("ts-player");
   await client.tsPlayerLoad(el, "https://tracks.example", hash, 1, "hls", 7);
@@ -305,6 +354,24 @@ test("a file played as HLS offers seedpipe's tracks, once it has read them", asy
   await client.tsPlayerLoad(el, "https://tracks.example", hash, 2, "hls", 8);
   expect(events.at(-1)).toMatchObject({ nonce: 8, mkv: false, tracks: null });
   expect(reads).toBe(2);
+  // An MK3D is an MKV in 3D.
+  await client.tsPlayerLoad(el, "https://tracks.example", hash, 3, "hls", 9);
+  expect(events.at(-1)).toMatchObject({ nonce: 9, mkv: true, tracks: { state: "ready", tracks } });
+});
+
+test("a film seedpipe has only stored is loaded, so its tracks can be offered", async () => {
+  let loaded = false;
+  const tracks = [{ id: "2", kind: "audio", codec: "A_AC3", language: "rus", name: "Dub", default: true, enabled: true, supported: true }];
+  serveTorrent([{ index: 0, path: ["Sintel.mkv"], bytes: 10 }], {
+    "/files/0/tracks": () => Response.json(loaded ? { state: "ready", tracks } : { state: "pending" }),
+    "/files/0/prebuffer": () => {
+      loaded = true;
+      return Response.json({ session_id: 1, ready: false });
+    },
+  });
+  const { el, events } = heard("ts-player");
+  await client.tsPlayerLoad(el, "https://stored.example", hash, 1, "hls", 7);
+  expect(events.at(-1)).toMatchObject({ nonce: 7, tracks: { state: "ready", tracks } });
 });
 
 test("a file whose name could not be read is still offered for conversion", async () => {

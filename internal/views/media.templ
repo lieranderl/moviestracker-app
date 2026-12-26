@@ -1029,6 +1029,12 @@ func TorrentStatsURL(hash string) string {
 	return "/api/torrents/torrent-stats?hash=" + hash + "&stream=true"
 }
 
+// TorrActivityGone takes the stats' place once the torrent server no longer
+// has the torrent.
+templ TorrActivityGone() {
+	<div id="torr-activity-stats" class="text-xs text-base-content/70">{ tr(ctx, "This torrent is no longer on your torrent server.") }</div>
+}
+
 templ TorrActivityStats(t *torrents.Torrent) {
 	<div id="torr-activity-stats" class="text-xs text-base-content/70 flex flex-wrap items-center gap-x-4 gap-y-1">
 		if t == nil {
@@ -1036,6 +1042,9 @@ templ TorrActivityStats(t *torrents.Torrent) {
 				<span class="loading loading-spinner loading-xs"></span>
 				{ tr(ctx, "Waiting for the torrent server…") }
 			</span>
+		} else if t.State == torrents.StateFailed {
+			<span class={ "badge badge-sm", t.StatusBadgeClass() }>{ tr(ctx, t.StatusLabel()) }</span>
+			<span>{ tr(ctx, "No peer sent its info") }</span>
 		} else {
 			<span class={ "badge badge-sm", t.StatusBadgeClass() }>{ tr(ctx, t.StatusLabel()) }</span>
 			<span class="inline-flex items-center gap-1">

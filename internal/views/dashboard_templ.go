@@ -100,7 +100,7 @@ type DashSystem struct {
 
 // DashProc is one program's row: Moviestracker, its torrent engine, GStreamer.
 type DashProc struct {
-	Name, Detail   string // "seedpipe", "1.5.1 · run by Moviestracker"
+	Name, Detail   string // "seedpipe", "1.6.0 · run by Moviestracker"
 	Memory, CPU    string // empty when not measured here
 	Note           string // why not, or what it shares
 	Nested, Online bool   // part of the row above; answering

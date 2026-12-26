@@ -40,7 +40,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
       -o /out/bin/moviestracker ./cmd/server
 # Moviestracker's licence and notice, and where the image's GStreamer comes from.
 RUN install -d /out/doc && install -m 0644 LICENSE NOTICE packaging/docker/GSTREAMER.txt /out/doc/
-# seedpipe's HLS build for the target CPU, pinned and checked against
+# seedpipe for the target CPU, pinned and checked against
 # internal/seedpipe/seedpipe.lock, with its licence, NOTICE and third-party
 # licences:
 # seedpipe (statically linked) and, beside it in /usr/local/bin,

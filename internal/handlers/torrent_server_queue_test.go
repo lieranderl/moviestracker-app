@@ -21,7 +21,7 @@ func TestThePlayerGetsTheTorrentsVideosAsItsPlaylist(t *testing.T) {
 	rr := httptest.NewRecorder()
 	srv.ServeHTTP(rr, signedIn(t, sessions, httptest.NewRequest(http.MethodGet, "/api/torrents/queue?hash="+showHash, nil)))
 	body := rr.Body.String()
-	for _, want := range []string{`"_queueHash":"` + showHash + `"`, `"index":1`, `"index":3`, `"title":"E02 · e02.mkv"`, `id="torr-playlist"`, `data-at="1"`} {
+	for _, want := range []string{`"_queueHash":"` + showHash + `"`, `"index":1`, `"index":3`, `"mkv":true`, `"title":"E02 · e02.mkv"`, `id="torr-playlist"`, `data-at="1"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("playlist lacks %s:\n%s", want, body)
 		}

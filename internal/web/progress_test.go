@@ -57,7 +57,7 @@ func TestProgressIsSavedOnlyForSignedInUsersAndPlausibleTimes(t *testing.T) {
 func TestTheWebPlayerReportsProgressWithTheRelayedTorrentAndOffersToResume(t *testing.T) {
 	h, session, _ := torrentServers(t)
 	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
-	for _, want := range []string{"@post('/api/progress'", "torrent: $_progressTorrent", "@post('/api/progress/resume'", `id="torr-resume"`} {
+	for _, want := range []string{"@post('/api/progress'", "$_tsPlayingFile === $activeHash + ':' + $activeFileIndex && (tsViewedSet(", "torrent: $_progressTorrent", "@post('/api/progress/resume'", `id="torr-resume"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("player lacks %q", want)
 		}

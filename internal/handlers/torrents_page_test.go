@@ -101,6 +101,30 @@ func TestAViewerRemovesNothingAndAnAdministratorRemovesATorrent(t *testing.T) {
 	}
 }
 
+// seedpipe gives up on a magnet no peer sends the info of: the page says so,
+// with nothing to play or load, until it is removed.
+func TestAMagnetNoPeerAnswersIsShownAsFailedUntilItIsRemoved(t *testing.T) {
+	sp := handlers.NewSeedpipeDouble(t, handlers.SeedpipeTorrent{Hash: duneHash, Failed: true})
+	l := newLocal(t, withAdmin(t), withSeedpipeAt(t, sp.URL))
+	page := l.do(t, httptest.NewRequest(http.MethodGet, "/torrents", nil), l.admin(t)).Body.String()
+	_, card, _ := strings.Cut(page, `id="torr-card-`+duneHash+`"`)
+	card, _, _ = strings.Cut(card, "</article>")
+	for _, want := range []string{">Failed<", "No peer sent its info", `data-action="remove"`} {
+		if !strings.Contains(card, want) {
+			t.Errorf("the card of a failed magnet lacks %q:\n%s", want, card)
+		}
+	}
+	for _, not := range []string{`data-action="files"`, `data-action="play"`, "not loaded"} {
+		if strings.Contains(card, not) {
+			t.Errorf("the card of a failed magnet has %q", not)
+		}
+	}
+	body := l.action(t, "/api/torrents/action?op=rem&hash="+duneHash, "{}", l.admin(t)).Body.String()
+	if removed := sp.Removed(); len(removed) != 1 || strings.Contains(body, "torr-card-") || !strings.Contains(body, "No torrents added yet") {
+		t.Errorf("removing a failed magnet: seedpipe removed %q and the page shows\n%s", removed, body)
+	}
+}
+
 func TestATorrentsFilesAreLoadedOnRequest(t *testing.T) {
 	sp := handlers.NewSeedpipeDouble(t, movieOnSeedpipe(duneHash))
 	srv, sessions := setupTestServerWithSeedpipe(t, sp.URL)
