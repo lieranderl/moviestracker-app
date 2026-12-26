@@ -50,6 +50,7 @@ func (readOnlyStore) RemoveCustomList(context.Context, string, string) error { r
 func (readOnlyStore) ShareList(context.Context, string, string, bool) (store.CustomList, error) {
 	return store.CustomList{}, errReadOnly
 }
+func (readOnlyStore) RemoveTorrentServer(context.Context, string, string) error { return errReadOnly }
 
 // wantUnsaved fails unless res tells the user why their change was not
 // saved: in the page's toast, and with a status whose body Datastar reads.
@@ -94,11 +95,12 @@ func TestAUserIsToldWhenTheirChangeWasNotSaved(t *testing.T) {
 		{http.MethodPost, "/api/recommendations/feedback?type=movie&id=438631&feedback=notInterested&on=1", notSaved},
 		{http.MethodPost, "/api/recommendations/feedback?type=movie&id=438631&feedback=moreLikeThis&on=1", notSaved},
 		{http.MethodPost, "/api/recommendations/feedback/reset", notSaved},
+		{http.MethodDelete, "/api/torrservers/abc", "The server could not be removed. Please try again."},
 	} {
 		wantUnsaved(t, tc.method+" "+tc.path, send(t, h, tc.method, tc.path, session), tc.why)
 	}
 	wantUnsaved(t, "saving a note", sendSignals(t, h, http.MethodPost, "/api/titles/review?type=movie&id=438631", `{"reviewRating":0,"reviewNote":"Anna recommends it"}`, session), notSaved)
-	for _, page := range []string{"/", "/movie/438631", "/tv/95396", "/alerts", "/lists/c/" + l.ID} {
+	for _, page := range []string{"/", "/movie/438631", "/tv/95396", "/alerts", "/lists/c/" + l.ID, "/torrents"} {
 		if !strings.Contains(getWith(t, h, page, session).Body.String(), `data-text="$_quickToast"`) {
 			t.Errorf("%s has no toast to say so", page)
 		}

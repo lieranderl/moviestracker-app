@@ -219,7 +219,7 @@ func (a *app) handleRemoveTorrentServer(w http.ResponseWriter, r *http.Request) 
 	}
 	if err != nil {
 		slog.Warn("removing a torrent server failed", "error", handlers.LogError(err))
-		http.Error(w, i18n.T(r.Context(), "The server could not be removed. Please try again."), http.StatusServiceUnavailable)
+		handlers.PatchSaveError(w, r, i18n.T(r.Context(), "The server could not be removed. Please try again."))
 		return
 	}
 	signals := map[string]string{}
