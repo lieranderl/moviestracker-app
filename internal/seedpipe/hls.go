@@ -36,7 +36,9 @@ func filePath(hash string, n int) (string, error) {
 }
 
 // MediaTracks lists the tracks of file n (1-based), read from its Matroska
-// header.
+// header. While seedpipe has not read it they are pending, and seedpipe is
+// told to: it reads nothing of a torrent it has only stored, as after a
+// restart, until something loads it.
 func (e *Engine) MediaTracks(ctx context.Context, hash string, n int) (torrents.MediaTracks, error) {
 	c, err := e.client()
 	if err != nil {
@@ -50,6 +52,14 @@ func (e *Engine) MediaTracks(ctx context.Context, hash string, n int) (torrents.
 	if _, err := c.get(ctx, path+"/tracks", &raw); err != nil {
 		return torrents.MediaTracks{}, err
 	}
+	if raw.State == torrents.TracksPending {
+		// A failure changes nothing: the tracks stay pending.
+		_, _ = c.sendJSON(ctx, http.MethodPost, path+"/prebuffer", map[string]int{"seconds": 1})
+	}
+	return raw.toMediaTracks(), nil
+}
+
+func (raw mediaTracks) toMediaTracks() torrents.MediaTracks {
 	out := torrents.MediaTracks{State: raw.State}
 	for _, t := range raw.Tracks {
 		id, err := strconv.Atoi(t.ID)
@@ -65,7 +75,7 @@ func (e *Engine) MediaTracks(ctx context.Context, hash string, n int) (torrents.
 		}
 		out.Tracks = append(out.Tracks, track)
 	}
-	return out, nil
+	return out
 }
 
 // hlsStarted is seedpipe's HlsStarted.

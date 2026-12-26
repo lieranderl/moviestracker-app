@@ -161,3 +161,11 @@ func IsProblem(err error) bool {
 	var p *problem
 	return errors.As(err, &p)
 }
+
+// LocalControlOnly reports whether err is seedpipe refusing management from
+// another device: it was started without --lan-control. It says so before it
+// looks at the token.
+func LocalControlOnly(err error) bool {
+	var p *problem
+	return errors.As(err, &p) && p.slug() == "local-control-only"
+}

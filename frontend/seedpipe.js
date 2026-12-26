@@ -1,9 +1,9 @@
 // The cloud web app's seedpipe client: the visitor's own seedpipe is reached
-// from their browser, never from Moviestracker's server, like TorrServer in
-// torrserver.js, which hands calls here for a server that is a seedpipe.
+// from their browser, never from Moviestracker's server. torrent-server.js gives
+// the page what these calls return.
 // It returns seedpipe's own JSON (docs/openapi.yaml in
 // github.com/lieranderl/seedpipe); internal/seedpipe maps what the page
-// relays. It knows nothing of TorrServer.
+// relays.
 //
 // seedpipe must allow the page's origin (serve --cors-origin
 // https://moviestracker.net) and run with a token, which stays in this
@@ -50,7 +50,7 @@ const reason = async (res) => {
 };
 
 // call is a request to the seedpipe at url, answered with { value, headers }
-// or a problem in torrserver.js's terms: "mixed" (an http address on an https
+// or a problem the page explains: "mixed" (an http address on an https
 // page, not this computer), "unreachable" (not running, the page's origin not
 // allowed with --cors-origin, or its certificate not trusted), "login" (no
 // token, a wrong one, or too many wrong ones: 401, 403, 429), "timeout",
@@ -130,8 +130,8 @@ const withFiles = async (url, summary, signal) => {
 const maxListed = 500;
 
 // list is the torrents seedpipe holds, page by page, each with its files,
-// then the magnets it is still resolving, up to maxListed: { value } or a
-// problem.
+// then the magnets it is still resolving and those it gave up on (state
+// "failed"), up to maxListed: { value } or a problem.
 export const list = async (url, signal) => {
   const out = [];
   const seen = new Set();
@@ -151,7 +151,9 @@ export const list = async (url, signal) => {
   }
   const adds = await call(url, "api/v1/adds", { signal });
   for (const job of Array.isArray(adds.value) ? adds.value : []) {
-    if (job?.state === "resolving" && !seen.has(job.info_hash)) out.push({ info_hash: job.info_hash, file_count: 0 });
+    if (seen.has(job?.info_hash)) continue;
+    if (job?.state === "resolving") out.push({ info_hash: job.info_hash, file_count: 0 });
+    if (job?.state === "failed") out.push({ info_hash: job.info_hash, file_count: 0, state: "failed" });
   }
   return { value: out.slice(0, maxListed) };
 };
@@ -165,11 +167,39 @@ export const torrent = async (url, hash, signal) => {
   return { value: await withFiles(url, res.value, signal) };
 };
 
+// live is torrent with its live stats (seedpipe's …/status) as status; a
+// seedpipe that cannot give them leaves it out.
+export const live = async (url, hash, signal) => {
+  const [res, stats] = await Promise.all([torrent(url, hash, signal), call(url, `${hashPath(hash)}/status`, { signal })]);
+  return res.value && stats.value ? { value: { ...res.value, status: stats.value } } : res;
+};
+
+// mediaCache keeps each file's media info once seedpipe has read its header:
+// a file never changes, and its header leaves seedpipe's memory later.
+const mediaCache = new Map();
+
+// media is what a file (numbered from 1) is, seedpipe's MediaInfo, or null.
+export const media = async (url, hash, index, signal) => {
+  const key = `${url} ${hash} ${index}`;
+  if (mediaCache.has(key)) return mediaCache.get(key);
+  const { value = null } = await call(url, `${hashPath(hash)}/files/${index - 1}/info`, { signal });
+  if (value?.header_resident === true) mediaCache.set(key, value);
+  return value;
+};
+
+// linkFor is link as seedpipe takes it: an info-hash alone only in hex, a
+// base32 one in a magnet, in upper case.
+const linkFor = (link) =>
+  /^[a-z2-7]{32}$/i.test(link)
+    ? `magnet:?xt=urn:btih:${link.toUpperCase()}`
+    : link.replace(/^(magnet:\?(?:.*&)?xt=urn:btih:)([a-z2-7]{32})(?=&|$)/i, (_, start, hash) => start + hash.toUpperCase());
+
 const tmdbPage = (type, id) => `https://www.themoviedb.org/${type}/${id}`;
 
 // add sends a link or a .torrent file, with the title it was added for:
-// { hash } or a problem. A magnet seedpipe keeps resolving after its wait
-// answers 503 with its add job: that is added, and the list shows it.
+// { hash } or a problem. seedpipe holds a magnet's add for wait_seconds (20
+// when not told), then answers 503 with its add job and keeps resolving it:
+// that is added, and the list shows it.
 export const add = async (url, { link, file, title, poster, mediaId, mediaType }, signal) => {
   const meta = {};
   if (title) meta.title = title;
@@ -185,9 +215,9 @@ export const add = async (url, { link, file, title, poster, mediaId, mediaType }
     for (const [k, v] of Object.entries(meta)) body.append(k, v);
     init = { method: "POST", body };
   } else {
-    init = { method: "POST", json: { link, ...meta } };
+    init = { method: "POST", json: { link: linkFor(link), ...meta } };
   }
-  const res = await call(url, "api/v1/torrents", { ...init, signal, timeout: 30000, ok: [503] });
+  const res = await call(url, `api/v1/torrents${file ? "" : "?wait_seconds=3"}`, { ...init, signal, timeout: 30000, ok: [503] });
   if (res.problem) return res;
   if (res.status === 503) {
     const job = /\/api\/v1\/adds\/([a-f0-9]{40})$/i.exec(res.headers?.get("Location") || "");
@@ -238,7 +268,7 @@ export const resumeAt = async (url, hash, index) => {
 // file to HLS for a browser that cannot play it. Unlike the calls above,
 // these reject with an Error whose problem is call's kind or one of their
 // own: "busy" (both of seedpipe's sessions in use), "unconvertible" (no such
-// torrent, or a file that is not .mkv), "unavailable" (HLS is off) and, for a
+// torrent, or a file that is not .mkv or .mk3d), "unavailable" (HLS is off) and, for a
 // session, "expired". The player consumes them as rejections.
 
 // slugProblems are seedpipe's problem types the player tells apart.
@@ -267,12 +297,15 @@ const absolute = (url, value) => {
 
 // tracks is a file's (numbered from 1) Matroska tracks: { state: "pending" |
 // "unavailable" | "ready", tracks: [{ id, kind, codec, language, name,
-// default, forced, enabled, supported }] } as seedpipe lists them.
+// default, forced, enabled, supported }] } as seedpipe lists them. While they
+// are pending seedpipe is told to read the file: it reads nothing of a torrent
+// it has only stored, as after a restart, until something loads it.
 export const tracks = async (url, hash, index, signal) => {
   const res = await call(url, `${fileHls(hash, index)}/tracks`, { signal });
-  const value = must(res);
-  if (typeof value?.state !== "string" || !Array.isArray(value.tracks)) throw malformed(res.status);
-  return { state: value.state, tracks: value.tracks };
+  const { state, tracks: list = [] } = must(res) ?? {};
+  if (typeof state !== "string" || !Array.isArray(list)) throw malformed(res.status);
+  if (state === "pending") await call(url, `${fileHls(hash, index)}/prebuffer`, { method: "POST", json: { seconds: 1 }, signal });
+  return { state, tracks: list };
 };
 
 // hlsStart starts converting a file (numbered from 1) at startMs, with the

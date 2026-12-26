@@ -9,7 +9,7 @@ import (
 )
 
 func webStartPlay() string {
-	return `$audioTrack = -1; $subTrack = -1; $_subs = []; $_hlsProblem = ''; $_audioMenu = false; $_subMenu = false; $streamCleanUrl = ''; $streamHlsUrl = ''; $_unplayable = ''; $_tsPlayerProblem = ''; $_tsProbeProblem = ''; $playNonce++; $playerOpen = true`
+	return `$audioTrack = -1; $subTrack = -1; $_subs = []; $_hlsProblem = ''; $_audioMenu = false; $_subMenu = false; $streamCleanUrl = ''; $_unplayable = ''; $_tsPlayerProblem = ''; $playNonce++; $playerOpen = true`
 }
 
 func webNext() string {
@@ -17,7 +17,7 @@ func webNext() string {
 }
 
 func webPlayerSignals() string {
-	return strings.TrimSuffix(torrPageSignals(false, false, false, false, true, ""), "}") + `, _tsPlayerProblem: '', _tsProbeProblem: '', _resumeHref: '/search', _tsPlayerOrigin: '', _tsPlayingFile: '', _progressTorrent: null, _progressEngine: '' }`
+	return strings.TrimSuffix(torrPageSignals(false, false, false, true, ""), "}") + `, _tsPlayerProblem: '', _resumeHref: '/search', _tsPlayerOrigin: '', _tsPlayingFile: '', _progressTorrent: null, _progressEngine: '', _resumeFor: '' }`
 }
 
 func playerStart(browser bool) string {
@@ -40,7 +40,7 @@ func webPlaylistPick() string {
 
 func confirmRemove(browser bool) string {
 	if browser {
-		return `tsTorrentAction($_list, $tsSelected, 'rem', $confirmHash); $confirmOpen = false`
+		return `tsRemoveTorrent($_list, $tsSelected, $confirmHash); $confirmOpen = false`
 	}
 	return `@post('/api/torrents/action?op=rem&hash=' + encodeURIComponent($confirmHash), {filterSignals: {include: /^$/}}); $confirmOpen = false`
 }
@@ -48,7 +48,6 @@ func confirmRemove(browser bool) string {
 templ webPlayer() {
 	@torrPlayerModalFor(true)
 	@torrConfirmModalFor(true)
-	@torrProbeModalFor(true)
 	@torrFileMenuFor(true)
 	@torrToast()
 }
@@ -57,9 +56,9 @@ templ webPlayerTransport() {
 	<div
 		id="ts-player-session"
 		data-ref:_session
-		data-effect="$playerOpen ? tsPlayerLoad(el, $tsSelected, $activeHash, +$activeFileIndex, $playKind, $playNonce) : tsPlayerCancel(el)"
+		data-effect="$playerOpen ? tsPlayerLoad(el, $tsSelected, $activeHash, +$activeFileIndex, $playKind, $playNonce) : ($_resumeFor = '', tsPlayerCancel(el))"
 		data-on:ts-player={ webPlayerLoaded() }
-		data-on:ts-player-stats="$_tsPlayerProblem = evt.detail.problem || evt.detail.heartbeatProblem; if (evt.detail.torrent) { @post('/api/ts/player-stats', {payload: evt.detail}) }"
+		data-on:ts-player-stats="$_tsPlayerProblem = evt.detail.problem; if (evt.detail.torrent) { @post('/api/ts/player-stats', {payload: evt.detail}) }"
 		data-on-interval__duration.2s="$playerOpen && tsPlayerTick(el)"
 		data-on:pagehide__window="tsPlayerCancel(el)"
 	></div>
@@ -72,29 +71,31 @@ templ webPlayerProblems() {
 	<div class="mt-3" data-show="$_tsPlayerProblem === 'missing'">
 		@missingFileAlert("", "/search", nil, templ.Attributes{"data-attr:href": "$_resumeHref"})
 	</div>
-	<div class="alert alert-warning alert-soft mt-3" role="alert" data-show="($_tsPlayerProblem && $_tsPlayerProblem !== 'missing') || $_tsProbeProblem">
+	<div class="alert alert-warning alert-soft mt-3" role="alert" data-show="$_tsPlayerProblem && $_tsPlayerProblem !== 'missing'">
 		<span>{ tr(ctx,"The torrent server could not load playback information. Check the connection or login, then retry.") }</span>
 		<button class="btn btn-sm" type="button" data-on:click={ webStartPlay() }>{ tr(ctx,"Retry") }</button>
 	</div>
-	<span class="loading loading-spinner loading-sm mt-3" data-show="$audioTrack < 0 && !$_tsPlayerProblem"></span>
 }
 
 func webPlayerLoaded() string {
 	return `const d = evt.detail; if (d.nonce !== $playNonce || d.hash !== $activeHash || d.index !== +$activeFileIndex || !$playerOpen) return
-$_tsPlayerProblem = d.problem; $_tsProbeProblem = d.probeProblem
+$_tsPlayerProblem = d.problem
 if (!d.torrent || d.problem) return
-$_progressTorrent = d.torrent; $_progressEngine = d.engine || ''
-if (d.engine === 'seedpipe') { $_mkv = !!d.mkv; if (!d.mkv && $playKind === 'hls') $playKind = 'direct' }
-const audio = d.probe?.Tracks?.filter(t => t.Type === 'audio') || []
-$audioTrack = audio.find(t => t.Language?.toLowerCase() === $audioLang.toLowerCase())?.Index ?? audio[0]?.Index ?? 0
-$_subs = (d.probe?.Tracks || []).filter(t => t.Type === 'sub').map(t => ({id: t.Index, lang: t.Language, name: t.Title}))
-@post('/api/ts/player', {payload:d})`
+$_progressTorrent = d.torrent; $_progressEngine = d.engine
+$_mkv = !!d.mkv; if (!d.mkv && $playKind === 'hls') $playKind = 'direct'
+const tracks = (d.tracks?.tracks || []).filter(t => t.enabled && t.supported)
+const audio = tracks.filter(t => t.kind === 'audio')
+const picked = audio.find(t => $audioLang && t.language?.toLowerCase() === $audioLang.toLowerCase()) || audio.find(t => t.default) || audio[0]
+$_subs = tracks.filter(t => t.kind === 'subtitle').map(t => ({id: +t.id, lang: t.language, name: t.name || ''}))
+$audioTrack = +(picked?.id || 0)
+@post('/api/ts/player', {payload:d})
+` + webResumeFetch
 }
 
 func webPlayback() string {
 	return `$playerOpen && $audioTrack >= 0
- ? tsPlayerLease($_session, $tsSelected, $activeHash, +$activeFileIndex, $playKind, $audioTrack).then(links => { if (links) { $streamCleanUrl = links.direct; $streamHlsUrl = links.hls; if (links.session) { $streamUrl = ''; playHlsSession(links.file + ':' + $audioTrack, links.session, $_tsPlayingFile === links.file, true, $_subs) } else { playHlsVideo($streamUrl = links.stream, $_tsPlayingFile === links.file, true) }; $_tsPlayingFile = links.file } })
- : ($playerOpen ? $_video?.pause() : (window.stopHlsVideo?.(), $_tsPlayingFile = ''), tsPlayerRelease($_session))`
+ ? tsPlayerLease($_session, $tsSelected, $activeHash, +$activeFileIndex, $playKind, $audioTrack).then(links => { if (links) { $streamCleanUrl = links.direct; if (links.session) { $streamUrl = ''; playHlsSession(links.file + ':' + $audioTrack, links.session, $_tsPlayingFile === links.file, true, $_subs) } else { playHlsVideo($streamUrl = links.stream, $_tsPlayingFile === links.file, true) }; $_tsPlayingFile = links.file } })
+ : ($playerOpen ? ($_tsPlayingFile === $activeHash + ':' + $activeFileIndex ? $_video?.pause() : window.stopHlsVideo?.()) : (window.stopHlsVideo?.(), $_tsPlayingFile = ''), tsPlayerRelease($_session))`
 }
 
 // WebPlayerControls guards late relay responses against a newer file or server.
@@ -102,7 +103,7 @@ templ WebPlayerControls(hash string, index, nonce int, files []torrents.File) {
 	{{
 		queue := make([]QueuedFile, len(files))
 		for i, f := range files {
-			queue[i] = QueuedFile{Index: f.Number, Title: fileLabel(f)}
+			queue[i] = QueuedFile{Index: f.Number, Title: fileLabel(f), MKV: torrents.IsMatroska(f.Path)}
 		}
 		data, _ := json.Marshal(queue)
 	}}
@@ -140,19 +141,4 @@ templ playerSlot(id string, browser bool) {
 	} else {
 		{ children... }
 	}
-}
-
-func probeOpenAction(browser bool) string {
-	if browser {
-		return ""
-	}
-	return `@get('/api/torrserver/probe?hash=' + encodeURIComponent($probeHash) + '&index=' + $probeIndex)`
-}
-
-templ webProbeTransport() {
-	<div
-		data-effect="$probeOpen ? tsProbe(el, $tsSelected, $probeHash, +$probeIndex) : tsProbeCancel(el)"
-		data-on:ts-probe-loading="$probeLoading = true"
-		data-on:ts-probe="const d = evt.detail; if (!$probeOpen || d.url !== $tsSelected || d.hash !== $probeHash || d.index !== +$probeIndex) return; $probeLoading = false; @post('/api/ts/probe', {payload:d})"
-	></div>
 }

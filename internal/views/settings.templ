@@ -104,10 +104,7 @@ func settingsSignals(s SettingsSection) string {
 }
 
 func playingWarning(ctx context.Context, n int) string {
-	if !torrServerInUse(ctx) {
-		return trn(ctx, n, "%d stream is playing and will stop if seedpipe restarts.", "%d streams are playing and will stop if seedpipe restarts.")
-	}
-	return trn(ctx, n, "%d stream is playing and will pause while TorrServer reconnects.", "%d streams are playing and will pause while TorrServer reconnects.")
+	return trn(ctx, n, "%d stream is playing and will stop if seedpipe restarts.", "%d streams are playing and will stop if seedpipe restarts.")
 }
 
 // SettingsForm is the patchable form of a section.

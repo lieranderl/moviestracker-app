@@ -337,7 +337,7 @@ func seedpipeForm(v SourcesView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			if v.Seedpipe.Engine.Available && v.Seedpipe.Engine.managed() {
-				templ_7745c5c3_Err = engineStatus(v.Seedpipe.Engine, "/api/settings/seedpipe/restart").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = EngineStatus(v.Seedpipe.Engine).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -348,9 +348,9 @@ func seedpipeForm(v SourcesView) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var20 string
-		templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "With seedpipe, HTTPS and the door for other apps are not offered: apps such as Lampa connect to seedpipe itself with its own plugin. seedpipe's HLS build converts MKV files for the player here; its HLS has no links for other players."))
+		templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.JoinStringErrs(tr(ctx, "With seedpipe, HTTPS and the door for other apps are not offered: apps such as Lampa connect to seedpipe itself with its own plugin. With GStreamer, seedpipe converts MKV files for the player here; its HLS has no links for other players."))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/seedpipe_source.templ`, Line: 87, Col: 249}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/seedpipe_source.templ`, Line: 87, Col: 253}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var20))
 		if templ_7745c5c3_Err != nil {

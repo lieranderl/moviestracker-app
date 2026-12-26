@@ -34,6 +34,11 @@ func TestMain(m *testing.M) {
 		runFake()
 		return
 	}
+	// A stand-in started without fakeEnv would run these tests again, and
+	// each run would start more of them.
+	if strings.HasPrefix(filepath.Base(os.Args[0]), "seedpipe") && !strings.Contains(filepath.Base(os.Args[0]), ".test") {
+		os.Exit(97)
+	}
 	os.Exit(m.Run())
 }
 

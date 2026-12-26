@@ -14,6 +14,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/jacred"
 	"github.com/lieranderl/moviestracker-app/internal/seedpipe"
 	"github.com/lieranderl/moviestracker-app/internal/sources"
+	"github.com/lieranderl/moviestracker-app/internal/spupdate"
 	"github.com/lieranderl/moviestracker-app/internal/tmdb"
 	"github.com/lieranderl/moviestracker-app/internal/update"
 )
@@ -44,10 +45,13 @@ type Config struct {
 	Torrents jacred.Searcher
 	IMDb     imdb.RatingProvider
 	// Seedpipe is the torrent engine; nil builds one from the saved
-	// Sources. SeedpipeLauncher runs seedpipe for managed mode; nil when no
-	// seedpipe program is available.
+	// Sources. SeedpipeLauncher runs seedpipe for managed mode; nil when
+	// Moviestracker runs none.
 	Seedpipe         *seedpipe.Engine
 	SeedpipeLauncher *seedpipe.Launcher
+	// SeedpipeUpdates installs seedpipe releases for SeedpipeLauncher; nil
+	// where Moviestracker cannot.
+	SeedpipeUpdates *spupdate.Updater
 	// GStreamer downloads GStreamer for the managed seedpipe's HLS worker
 	// (the macOS and Windows apps); nil where Moviestracker cannot.
 	GStreamer *gstinstall.Installer

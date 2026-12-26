@@ -27,6 +27,7 @@ import (
 const (
 	torrentSearchTimeout = 20 * time.Second
 	torrStatsTimeout     = 3 * time.Second
+	torrGoneAfter        = 10 * time.Second // a list may be from before an add
 )
 
 var errDetailsUnavailable = errors.New("tmdb details provider not configured")
@@ -121,7 +122,7 @@ func (c *Catalog) handlePersonPage(w http.ResponseWriter, r *http.Request) {
 	templ.Handler(views.PersonPage(user, person)).ServeHTTP(w, r)
 }
 
-// titleInfo is what torrent search and TorrServer need to know about a title.
+// titleInfo is what torrent search and the torrent server need to know about a title.
 type titleInfo struct {
 	id     int
 	query  jacred.Query
@@ -400,8 +401,8 @@ func isHexHash(hash string) bool {
 	return true
 }
 
-// handleTorrServerStatus reports whether the active TorrServer answers.
-func (s *Server) handleTorrServerStatus(w http.ResponseWriter, r *http.Request) {
+// handleTorrentServerStatus reports whether the active torrent server answers.
+func (s *Server) handleTorrentServerStatus(w http.ResponseWriter, r *http.Request) {
 	if s.apiUser(w, r) == nil {
 		return
 	}
@@ -411,14 +412,14 @@ func (s *Server) handleTorrServerStatus(w http.ResponseWriter, r *http.Request) 
 	info, err := s.torrentEngine().Info(ctx)
 	online := err == nil && info.Online()
 	sse := datastar.NewSSE(w, r)
-	if err := sse.PatchElementTempl(views.TorrServerStatus(online, info.Version, cmp.Or(endpoint, "not configured"))); err != nil {
-		logSSEError(r, "patch torrserver status", err)
+	if err := sse.PatchElementTempl(views.TorrentServerStatus(online, info.Version, cmp.Or(endpoint, "not configured"))); err != nil {
+		logSSEError(r, "patch torrent server status", err)
 	}
 }
 
-// handleTorrServerState sets the navbar's $_tsNav: whether the active
-// TorrServer answers.
-func (s *Server) handleTorrServerState(w http.ResponseWriter, r *http.Request) {
+// handleTorrentServerState sets the navbar's $_tsNav: whether the active
+// torrent server answers.
+func (s *Server) handleTorrentServerState(w http.ResponseWriter, r *http.Request) {
 	if s.apiUser(w, r) == nil {
 		return
 	}
@@ -429,12 +430,12 @@ func (s *Server) handleTorrServerState(w http.ResponseWriter, r *http.Request) {
 		state = "online"
 	}
 	if err := datastar.NewSSE(w, r).MarshalAndPatchSignals(map[string]string{"_tsNav": state}); err != nil {
-		logSSEError(r, "patch torrserver state", err)
+		logSSEError(r, "patch torrent server state", err)
 	}
 }
 
 // handleRecentTorrents fills home's row of the torrents last added to the
-// active TorrServer; a TorrServer that does not answer leaves it empty.
+// active torrent server; a torrent server that does not answer leaves it empty.
 func (s *Server) handleRecentTorrents(w http.ResponseWriter, r *http.Request) {
 	if s.apiUser(w, r) == nil {
 		return
@@ -452,7 +453,7 @@ func (s *Server) handleRecentTorrents(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleTorrentStats shows one torrent's download stats. With stream=true it
-// follows the shared torrent list until the page closes, making no TorrServer
+// follows the shared torrent list until the page closes, making no torrent server
 // requests of its own.
 func (s *Server) handleTorrentStats(w http.ResponseWriter, r *http.Request) {
 	if s.apiUser(w, r) == nil {
@@ -487,21 +488,42 @@ func (s *Server) handleTorrentStats(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	sub := s.live.Subscribe(topicTorrents)
 	defer sub.Close()
+	// An idle list wakes nobody.
+	tick := time.NewTicker(torrGoneAfter / 2)
+	defer tick.Stop()
 	var last string
+	var kept *torrents.Torrent // as last listed
+	var missing time.Time      // since when the list lacks it
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-sub.C:
+		case <-tick.C:
 		}
+		state, listed := sub.Snapshot(topicTorrents).Value.(torrentsState)
 		var found *torrents.Torrent
-		for _, t := range liveValue[torrentsState](sub, topicTorrents).List {
+		for _, t := range state.List {
 			if strings.EqualFold(t.Hash, hash) {
 				found = &t
 				break
 			}
 		}
-		if err := patchIfChanged(ctx, sse, views.TorrActivityStats(found), &last); err != nil {
+		card := views.TorrActivityStats(found)
+		switch {
+		case found != nil:
+			kept, missing = found, time.Time{}
+		case kept != nil && kept.State == torrents.StateFailed:
+			// The engine forgets a failed torrent after a while.
+			card = views.TorrActivityStats(kept)
+		case !listed:
+			missing = time.Time{}
+		case missing.IsZero():
+			missing = time.Now()
+		case time.Since(missing) >= torrGoneAfter:
+			card = views.TorrActivityGone()
+		}
+		if err := patchIfChanged(ctx, sse, card, &last); err != nil {
 			logSSEError(r, "patch torrent stats stream", err)
 			return
 		}

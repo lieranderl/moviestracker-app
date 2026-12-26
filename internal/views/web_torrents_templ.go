@@ -23,21 +23,19 @@ func webListActions(ctx context.Context) string {
  case 'play':
   $activeHash = d.hash; $activeFileIndex = +d.index; $streamTitle = d.title; $_resumeHref = '/search'; $_mkv = d.format === 'MKV'; $playKind = d.kind === 'hls' && ` + hlsPlayable + ` ? 'hls' : 'direct'; ` + webStartPlay() + `; break
  case 'files': tsPlayerFiles(el, $tsSelected, d.hash); break
- case 'drop': tsTorrentAction(el, $tsSelected, 'drop', d.hash); break
  case 'remove': $confirmHash = d.hash; $confirmName = d.title; $confirmOpen = true; break
- case 'copy': copyLink(new URL(d.copyLink, $tsSelected + '/').href, '').then(ok => { $toastError = !ok; $toast = ok ? d.msg : ` + trJS(ctx, "Copy failed") + ` }); break
- case 'probe': $probeHash = d.hash; $probeIndex = +d.index; $probeOpen = true; break
- case 'more': ` + openFileMenu("new URL(d.clean, $tsSelected + '/').href", "new URL(d.hls, $tsSelected + '/').href") + `
-  if ($_tsEngine === 'seedpipe') { ` + webSignFileLink + ` }
+ case 'copy': copyLink(d.copyLink, '').then(ok => { $toastError = !ok; $toast = ok ? d.msg : ` + trJS(ctx, "Copy failed") + ` }); break
+ case 'more': ` + openFileMenu("''") + `
+  ` + webSignFileLink + `
   break
- case 'playlist': evt.preventDefault(); tsDownloadPlaylist(el, $tsSelected, new URL(d.url, location.href).searchParams.get('hash'), d.kind); break
+ case 'playlist': evt.preventDefault(); tsDownloadPlaylist($tsSelected, d.hash); break
  }`
 }
 
 // webSignFileLink asks a seedpipe to sign a link to the file menu's file:
 // its link buttons wait for it ($_file.signing), and a failure offers a
 // retry ($_file.signFailed).
-const webSignFileLink = `$_file.clean = ''; $_file.hls = ''; $_file.signFailed = false; $_file.signing = true; const f = {hash: $_file.hash, index: $_file.index}; tsFileLink($tsSelected, f.hash, f.index).then(link => { if ($_file.hash !== f.hash || $_file.index !== f.index) return; $_file.signing = false; $_file.clean = link; $_file.signFailed = !link })`
+const webSignFileLink = `$_file.clean = ''; $_file.signFailed = false; $_file.signing = true; const f = {hash: $_file.hash, index: $_file.index}; tsFileLink($tsSelected, f.hash, f.index).then(link => { if ($_file.hash !== f.hash || $_file.index !== f.index) return; $_file.signing = false; $_file.clean = link; $_file.signFailed = !link })`
 
 func webTorrentsBox() templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
@@ -56,14 +54,14 @@ func webTorrentsBox() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section id=\"ts-torrents-box\" class=\"space-y-4\" data-ref:_list data-signals:_ts-list-matching=\"false\" data-show=\"$tsSelected && $tsStatus.ok\" data-effect=\"$gst = $tsStatus.hls; $gstKnown = $tsStatus.hlsKnown; $hlsSession = !!$tsStatus.hlsSession; $tsSelected && $tsStatus.ok && tsList(el, $tsSelected)\" data-on-interval__duration.5s=\"$tsSelected && $tsStatus.ok && tsList(el, $tsSelected, $_tsListMatching)\" data-on:click=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section id=\"ts-torrents-box\" class=\"space-y-4\" data-ref:_list data-signals:_ts-list-matching=\"false\" data-show=\"$tsSelected && $tsStatus.ok\" data-effect=\"$gst = $tsStatus.hls; $gstKnown = $tsStatus.hlsKnown; $tsSelected && $tsStatus.ok && tsList(el, $tsSelected)\" data-on-interval__duration.5s=\"$tsSelected && $tsStatus.ok && tsList(el, $tsSelected, $_tsListMatching)\" data-on:click=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var2 string
 		templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(webListActions(ctx)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrents.templ`, Line: 42, Col: 37}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrents.templ`, Line: 40, Col: 37}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
 		if templ_7745c5c3_Err != nil {
@@ -76,7 +74,7 @@ func webTorrentsBox() templ.Component {
 		var templ_7745c5c3_Var3 string
 		templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(`if (evt.detail.url !== $tsSelected) return; if (evt.detail.torrent) { @post('/api/ts/files', {payload: {engine:evt.detail.engine, hash:evt.detail.hash, index:1, kind:'direct', torrent:evt.detail.torrent}}) } else { $toastError = true; $toast = ` + trJS(ctx, "The torrent server could not load playback information. Check the connection or login, then retry.") + ` }`).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrents.templ`, Line: 43, Col: 388}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrents.templ`, Line: 41, Col: 388}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var3)
 		if templ_7745c5c3_Err != nil {
@@ -89,7 +87,7 @@ func webTorrentsBox() templ.Component {
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression(tr(ctx, "Torrents")).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrents.templ`, Line: 45, Col: 34}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/web_torrents.templ`, Line: 43, Col: 34}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
 		if templ_7745c5c3_Err != nil {
@@ -132,7 +130,8 @@ func torrentAddTransport(browser bool) templ.Attributes {
 	}
 }
 
-// webStreamLinks describes relative TorrServer paths, resolved by the browser.
+// webStreamLinks leave the files' links to the browser, which asks the
+// visitor's seedpipe to sign one when it is needed.
 // A torrent opens its title's page from its data, else from page (the
 // app's own match of a hash to a title, nil if none).
 func webStreamLinks(list []torrents.Torrent, page func(hash string) string) StreamLinks {
@@ -145,17 +144,12 @@ func webStreamLinks(list []torrents.Torrent, page func(hash string) string) Stre
 		}
 	}
 	return StreamLinks{Browser: true,
-		Direct: func(hash string, f torrents.File) string {
-			return fmt.Sprintf("stream?link=%s&index=%d&play", hash, f.Number)
-		},
-		HLS: func(hash string, f torrents.File) string {
-			return fmt.Sprintf("gst/%s/master.m3u8?index=%d", hash, f.Number)
-		},
-		Page: func(hash string) string { return pages[hash] },
+		Direct: func(string, torrents.File) string { return "" },
+		Page:   func(hash string) string { return pages[hash] },
 	}
 }
 
-// WebTorrents is the TorrServer page's list of the browser's torrents; page
+// WebTorrents is the Streaming page's list of the browser's torrents; page
 // is as for webStreamLinks.
 func WebTorrents(list []torrents.Torrent, page func(hash string) string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
@@ -174,7 +168,7 @@ func WebTorrents(list []torrents.Torrent, page func(hash string) string) templ.C
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = TorrServerListFragment(webStreamLinks(list, page), list).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = TorrentServerListFragment(webStreamLinks(list, page), list).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -12,10 +12,10 @@
 set -euo pipefail
 
 # The GStreamer this Moviestracker is tested with. Update all lines together.
-gst_version="1.28.9"
+gst_version="1.28.10"
 gst_url="https://gstreamer.freedesktop.org/data/pkg/osx/$gst_version/gstreamer-1.0-$gst_version-universal.pkg"
-gst_sha256="05d27c8e9b4374bbcf1788cf1604bb4b1a4bdcbdc13bc37b67d3a225c8aa86a6"
-gst_size=157001006
+gst_sha256="aefcfc170d13fdefc88823bfd0705da5e6cf7d9e99fd4c6f97145777aa3a67b9"
+gst_size=157284868
 
 # The parts seedpipe's HLS worker uses: demuxers, parsers, x264, libav
 # (AAC, AC3, DTS), Apple's hardware codecs, the HTTP source from "net", and

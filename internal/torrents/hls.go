@@ -74,6 +74,10 @@ type MediaTrack struct {
 	Enabled  bool
 	// Supported says whether HLS conversion plays the track.
 	Supported bool
+	// Width, Height and HDR ("PQ", "HLG", or empty for none) describe a
+	// video track in MediaInfo.
+	Width, Height int
+	HDR           string
 }
 
 // HLS session states and errors.

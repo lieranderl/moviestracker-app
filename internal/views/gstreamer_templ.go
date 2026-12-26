@@ -12,8 +12,8 @@ import templruntime "github.com/a-h/templ/runtime"
 import "fmt"
 
 // GStreamerSetup is what the GStreamer card shows. Moviestracker can
-// download GStreamer only when it runs the torrent server itself: TorrServer
-// or seedpipe in the macOS app, seedpipe in the Windows app.
+// download GStreamer only when it runs the torrent server itself, in the
+// macOS and Windows apps.
 type GStreamerSetup struct {
 	Can      bool   // this server can download GStreamer for the engine in use
 	Follow   bool   // it can for another engine: the open page watches for a change
@@ -56,7 +56,7 @@ func (v GStreamerSetup) update() bool {
 }
 
 // shown reports whether the card has something to say: compact cards (the
-// TorrServer page, the dashboard) stay empty when all is well.
+// Streaming page, the dashboard) stay empty when all is well.
 func (v GStreamerSetup) shown(compact bool) bool {
 	if !v.Can {
 		return false

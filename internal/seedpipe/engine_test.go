@@ -28,6 +28,7 @@ type fake struct {
 	torrent  map[string]string // /api/v1/torrents/{ih}
 	status   map[string]string // /api/v1/torrents/{ih}/status
 	files    map[string]string // /api/v1/torrents/{ih}/files
+	info     map[string]string // /api/v1/torrents/{ih}/files/{file}/info, by "{ih}/{file}"
 	addReply int
 	busy     bool // a 503 for a busy engine: no add job, no Location
 	hls      bool // status says desktop HLS is on
@@ -99,6 +100,8 @@ func (f *fake) start() *httptest.Server {
 			_, _ = w.Write([]byte(f.status[ih]))
 		case rest == "files" && f.files[ih] != "":
 			_, _ = w.Write([]byte(f.files[ih]))
+		case strings.HasSuffix(rest, "/info") && f.info[ih+"/"+strings.TrimSuffix(strings.TrimPrefix(rest, "files/"), "/info")] != "":
+			_, _ = w.Write([]byte(f.info[ih+"/"+strings.TrimSuffix(strings.TrimPrefix(rest, "files/"), "/info")]))
 		default:
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusNotFound)
@@ -114,7 +117,7 @@ const (
 		"category":"movie","title":"Big Buck Bunny (2008)","poster_url":"https://example.org/p.jpg","description_url":"https://www.themoviedb.org/movie/10378",
 		"asleep":false,"loaded":true,"persisted":true,"peers":12,"pieces_resident":250,"pieces_total":1000,"streams":1,"added_at":1796478981,
 		"download_bytes_per_sec":2048,"upload_bytes_per_sec":512,"file_count":2,"health":"good","magnet_uri":"magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"}`
-	severance = `{"info_hash":"bbbb","name":"Severance.S01","size_bytes":5000,"connected_seeders":0,"category":"series","title":"",
+	severance = `{"info_hash":"bbbb","name":"Severance.S01","display_title":"Severance S01","size_bytes":5000,"connected_seeders":0,"category":"series","title":"",
 		"description_url":"https://www.themoviedb.org/tv/95396","asleep":true,"loaded":false,"persisted":true,"peers":0,
 		"pieces_resident":0,"pieces_total":10,"streams":0,"added_at":1700000000,"download_bytes_per_sec":0,"upload_bytes_per_sec":0,"file_count":1}`
 	bunnyFiles = `[{"index":0,"path":["Big Buck Bunny.en.srt"],"bytes":140,"stream":"/stream/dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c/0/Big%20Buck%20Bunny.en.srt","watched":false},
@@ -150,8 +153,8 @@ func TestSeedpipeTorrentsReadAsMoviestrackersOwn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 3 {
-		t.Fatalf("listed %d torrents, want both pages and the add still resolving", len(list))
+	if len(list) != 4 {
+		t.Fatalf("listed %d torrents, want both pages, the add still resolving and the one that failed", len(list))
 	}
 	b := list[0]
 	if b.Hash != bunnyHash || b.Title != "Big Buck Bunny (2008)" || b.Name != "Big Buck Bunny" || b.Poster != "https://example.org/p.jpg" {
@@ -173,11 +176,17 @@ func TestSeedpipeTorrentsReadAsMoviestrackersOwn(t *testing.T) {
 	if s.State != torrents.StateIdle || s.Category != "tv" || s.TMDB != (torrents.TitleRef{Kind: "tv", ID: 95396}) {
 		t.Errorf("an asleep series = state %v, category %q, tmdb %+v", s.State, s.Category, s.TMDB)
 	}
+	if s.DisplayName() != "Severance S01" || s.Name != "Severance.S01" || s.Title != "" {
+		t.Errorf("a torrent without a title = %q (name %q, title %q), want seedpipe's clean name", s.DisplayName(), s.Name, s.Title)
+	}
 	if len(s.Files) != 1 || s.Files[0].Path != "Severance.S01/Severance.S01E01.mkv" {
 		t.Errorf("severance files = %+v", s.Files)
 	}
 	if list[2].Hash != "cccc" || !list[2].GettingInfo() {
 		t.Errorf("a magnet still resolving = %+v", list[2])
+	}
+	if f := list[3]; f.Hash != "dddd" || f.StatusLabel() != "Failed" || f.GettingInfo() || f.Active() {
+		t.Errorf("a magnet no peer sent the info of = %+v (%s), want it listed as failed", f, f.StatusLabel())
 	}
 }
 
@@ -235,9 +244,6 @@ func TestEngineInfoSaysWhetherSeedpipeConvertsToHLSPerViewer(t *testing.T) {
 		}
 		if info.HLS != (torrents.Capability{Known: true, Available: on}) {
 			t.Errorf("status hls %t: HLS = %+v", on, info.HLS)
-		}
-		if !info.HLSSession {
-			t.Error("seedpipe's HLS is a per-viewer session, yet Info does not say so")
 		}
 		if size, err := eng.CacheSize(context.Background()); err != nil || size != 67108864 {
 			t.Errorf("cache = %d, %v", size, err)
@@ -375,7 +381,7 @@ func TestTheSeedpipeEndpointCanChange(t *testing.T) {
 		t.Errorf("endpoint = %q, want %q", got, url)
 	}
 	list, err := eng.List(context.Background())
-	if err != nil || len(list) != 2 || list[0].Hash != "bbbb" {
+	if err != nil || len(list) != 3 || list[0].Hash != "bbbb" {
 		t.Errorf("list after the switch = %+v, %v", list, err)
 	}
 	if err := eng.SetEndpoint("ftp://x", token); err == nil {
@@ -385,13 +391,13 @@ func TestTheSeedpipeEndpointCanChange(t *testing.T) {
 
 func TestTorrentsABrowserReadFromSeedpipeReadAsMoviestrackersOwn(t *testing.T) {
 	raw := `[{` + strings.TrimPrefix(bunny, "{")[:len(bunny)-2] + `,"files":` + bunnyFiles + `},` +
-		`{"info_hash":"cccc","file_count":0}]`
+		`{"info_hash":"cccc","file_count":0},{"info_hash":"dddd","file_count":0,"state":"failed"}]`
 	var listed []seedpipe.Listed
 	if err := json.Unmarshal([]byte(raw), &listed); err != nil {
 		t.Fatal(err)
 	}
 	list := seedpipe.FromBrowser(listed)
-	if len(list) != 2 {
+	if len(list) != 3 {
 		t.Fatalf("got %d torrents", len(list))
 	}
 	b := list[0]
@@ -403,5 +409,8 @@ func TestTorrentsABrowserReadFromSeedpipeReadAsMoviestrackersOwn(t *testing.T) {
 	}
 	if list[1].Hash != "cccc" || !list[1].GettingInfo() {
 		t.Errorf("a magnet still resolving = %+v", list[1])
+	}
+	if f := list[2]; f.Hash != "dddd" || f.StatusLabel() != "Failed" || f.GettingInfo() {
+		t.Errorf("a magnet no peer sent the info of = %+v (%s), want it failed", f, f.StatusLabel())
 	}
 }

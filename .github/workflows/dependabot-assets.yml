@@ -57,7 +57,7 @@ jobs:
       - name: Did they change?
         id: diff
         run: |
-          if git diff --quiet -- static/app.css static/player.js static/theme.js static/torrserver.js internal/views/icons_gen.go 'internal/views/*_templ.go'; then
+          if git diff --quiet -- static/app.css static/player.js static/theme.js static/torrent-server.js internal/views/icons_gen.go 'internal/views/*_templ.go'; then
             echo "changed=false" >>"$GITHUB_OUTPUT"
           else
             echo "changed=true" >>"$GITHUB_OUTPUT"
@@ -70,7 +70,7 @@ jobs:
             static/app.css
             static/player.js
             static/theme.js
-            static/torrserver.js
+            static/torrent-server.js
             internal/views/icons_gen.go
             internal/views/*_templ.go
           retention-days: 1

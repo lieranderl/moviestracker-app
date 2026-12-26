@@ -53,24 +53,26 @@ test("an http seedpipe on another computer cannot be reached from the https page
   expect(requests).not.toHaveBeenCalled();
 });
 
-test("a seedpipe's list holds every page of torrents with their files, and the magnets it is resolving", async () => {
+test("a seedpipe's list holds every page of torrents with their files, and the magnets it is resolving or gave up on", async () => {
   const other = "1111111111111111111111111111111111111111";
   const resolving = "2222222222222222222222222222222222222222";
+  const failed = "3333333333333333333333333333333333333333";
   routes["GET /api/v1/torrents?limit=500"] = () => json([{ info_hash: hash, name: "Sintel", file_count: 1 }], { headers: { "X-Next-Cursor": "c2" } });
   routes["GET /api/v1/torrents?limit=500&cursor=c2"] = () => json([{ info_hash: other, name: "Waiting", file_count: 0 }]);
   routes[`GET /api/v1/torrents/${hash}/files`] = () => json([{ index: 0, path: "Sintel.mkv", length: 10 }]);
-  routes["GET /api/v1/adds"] = () => json([{ info_hash: resolving, state: "resolving" }, { info_hash: hash, state: "done" }]);
+  routes["GET /api/v1/adds"] = () => json([{ info_hash: resolving, state: "resolving" }, { info_hash: failed, state: "failed", error: "metadata timeout" }, { info_hash: hash, state: "failed" }]);
   expect(await seedpipe.list(server)).toEqual({
     value: [
       { info_hash: hash, name: "Sintel", file_count: 1, files: [{ index: 0, path: "Sintel.mkv", length: 10 }] },
       { info_hash: other, name: "Waiting", file_count: 0 },
       { info_hash: resolving, file_count: 0 },
+      { info_hash: failed, file_count: 0, state: "failed" },
     ],
   });
 });
 
 test("a user adds a magnet to their seedpipe with the title and its TMDB page", async () => {
-  routes["POST /api/v1/torrents"] = () => json({ info_hash: hash }, { status: 201 });
+  routes["POST /api/v1/torrents?wait_seconds=3"] = () => json({ info_hash: hash }, { status: 201 });
   const res = await seedpipe.add(server, { link: `magnet:?xt=urn:btih:${hash}`, title: "Sintel", poster: "https://image.tmdb.org/p.jpg", mediaId: 45745, mediaType: "movie" });
   expect(res).toEqual({ hash });
   expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({
@@ -82,13 +84,13 @@ test("a user adds a magnet to their seedpipe with the title and its TMDB page", 
   });
 });
 
-test("a magnet seedpipe is still resolving counts as added", async () => {
-  routes["POST /api/v1/torrents"] = () => new Response("", { status: 503, headers: { Location: `/api/v1/adds/${hash}` } });
+test("a magnet seedpipe still looks for after 3 seconds counts as added", async () => {
+  routes["POST /api/v1/torrents?wait_seconds=3"] = () => new Response("", { status: 503, headers: { Location: `/api/v1/adds/${hash}` } });
   expect(await seedpipe.add(server, { link: `magnet:?xt=urn:btih:${hash}` })).toEqual({ hash });
 });
 
 test("a busy seedpipe without an add job did not add", async () => {
-  routes["POST /api/v1/torrents"] = () => new Response("", { status: 503 });
+  routes["POST /api/v1/torrents?wait_seconds=3"] = () => new Response("", { status: 503 });
   expect((await seedpipe.add(server, { link: `magnet:?xt=urn:btih:${hash}` })).problem).toBe("status");
 });
 
@@ -224,4 +226,25 @@ test("the player's conversion driver starts, polls, rates and closes one file's 
     `POST /api/v1/hls/${session}/rate`,
     `DELETE /api/v1/hls/${session}`,
   ]);
+});
+
+test("a torrent's live stats come with it, and are left out when seedpipe has none", async () => {
+  const at = "https://live.example";
+  routes[`GET /api/v1/torrents/${hash}`] = () => json({ info_hash: hash, file_count: 0 });
+  expect(await seedpipe.live(at, hash)).toMatchObject({ value: { info_hash: hash } });
+  routes[`GET /api/v1/torrents/${hash}/status`] = () => json({ peers: { connected: 3 } });
+  expect((await seedpipe.live(at, hash)).value).toEqual({ info_hash: hash, file_count: 0, status: { peers: { connected: 3 } } });
+});
+
+test("what a file is, is asked for until seedpipe has read its header, then kept", async () => {
+  const at = "https://media.example";
+  const path = `GET /api/v1/torrents/${hash}/files/0/info`;
+  expect(await seedpipe.media(at, hash, 1)).toBeNull();
+  routes[path] = () => json({ header_resident: false });
+  expect(await seedpipe.media(at, hash, 1)).toEqual({ header_resident: false });
+  routes[path] = () => json({ header_resident: true, container: "matroska" });
+  await seedpipe.media(at, hash, 1);
+  delete routes[path];
+  expect(await seedpipe.media(at, hash, 1)).toEqual({ header_resident: true, container: "matroska" });
+  expect(requests).toHaveBeenCalledTimes(3);
 });

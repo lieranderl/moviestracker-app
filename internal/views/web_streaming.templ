@@ -1,0 +1,324 @@
+package views
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/lieranderl/moviestracker-app/internal/auth"
+	"github.com/lieranderl/moviestracker-app/internal/store"
+)
+
+// webTorrentServerSignals are the Streaming page's signals: the address picked
+// in this browser (else the first), what it answered, and the server form
+// (closed: with no server, the explanation above it comes first). The form's
+// token is a private signal (_ts…), so no request sends it. It adds a server,
+// or edits the one $_tsEditID names, at $tsEditUrl ($_tsKept: this browser
+// keeps its token).
+//
+// With servers the page starts as checking the picked one, so it opens on
+// the bar and the torrents rather than on the server list (tsCheck always
+// ends in an answer or a problem).
+func webTorrentServerSignals(servers []store.TorrentServer) string {
+	first := ""
+	if len(servers) > 0 {
+		first = servers[0].URL
+	}
+	return fmt.Sprintf(`{ _tsToken: '', _tsEditID: '', tsEditUrl: '', _tsKept: false, _tsSaved: '', _tsSaving: false, _tsRecheck: 0, tsSelected: %s.find(url => url === localStorage.getItem('mt-ts-selected')) || %q, _readinessStatus: {}, _readinessHasStatus: false, _readinessServer: '', tsStatus: {checking: %t, ok: false, version: '', hls: false, hlsKnown: false, problem: '', status: 0}, tsAddOpen: false, _tsManageOpen: false, _tsRemoveOpen: false, _tsRemoveID: '', _tsRemoveName: '', tsName: '', tsUrl: '', tsFormError: '', tsForget: '' }`, torrentServerURLs(servers), first, len(servers) > 0)
+}
+
+// webTorrentServerSave sends the form's name and address, never its token: an
+// edit's to the server it names. The browser keeps the token once the server is saved (webTorrentServerKeepToken),
+// from the form, which $_tsSaving locks until then. A lost connection is not
+// retried, which would hold the lock for minutes and could add a server twice.
+const webTorrentServerSave = `$_tsEditID ? @put('/api/torrservers/' + $_tsEditID, {filterSignals: {include: /^ts(Name|Url|EditUrl|Selected)$/}, retryMaxCount: 0}) : @post('/api/torrservers', {filterSignals: {include: /^ts(Name|Url|EditUrl)$/}, retryMaxCount: 0})`
+
+// webTorrentServerSaveFailed tells in the form that its save got no answer.
+func webTorrentServerSaveFailed(ctx context.Context) string {
+	return "if (evt.detail.el === el && ['error', 'retries-failed'].includes(evt.detail.type)) $tsFormError = " + trJS(ctx, "The server could not be saved. Please try again.")
+}
+
+// webTorrentServerKeepToken keeps the form's token in this browser for the
+// address just saved.
+const webTorrentServerKeepToken = `if ($_tsSaved) { tsEditToken($tsEditUrl, $_tsSaved, $_tsToken); $_tsSaved = '' }` // #nosec G101 -- a page expression, not a credential
+
+// webTorrentServerLeaveEdit empties the form when it holds an edit, so the next
+// Add server starts afresh; what was typed to add a server stays.
+const webTorrentServerLeaveEdit = `if ($tsEditUrl) { $_tsEditID = ''; $tsEditUrl = ''; $_tsKept = false; $tsName = ''; $tsUrl = ''; $_tsToken = ''; $tsFormError = '' }`
+
+// webTorrentServerEdit opens the form on s; the token this browser keeps for it
+// stays out of the page.
+func webTorrentServerEdit(s store.TorrentServer) string {
+	return fmt.Sprintf(`$_tsEditID = %[1]s; $tsEditUrl = %[2]s; $tsUrl = %[2]s; $tsName = %[3]s; $_tsKept = tsKept(%[2]s); $_tsToken = ''; $tsFormError = ''; $tsAddOpen = true`, jsString(s.ID), jsString(s.URL), jsString(s.Name))
+}
+
+// webTorrentServerEffects keep the pick in this browser and tell the navbar's
+// status ($_tsNavUrl), and forget the token
+// of a server that was removed ($tsForget).
+const webTorrentServerEffects = `localStorage.setItem('mt-ts-selected', $tsSelected); $_tsNavUrl = $tsSelected; if ($tsForget) { tsSaveToken($tsForget, ''); $tsForget = '' }`
+
+// WebTorrentServerPage is the web app's Streaming page: the user's
+// torrent servers, reached from their browser.
+templ WebTorrentServerPage(user *auth.User, servers []store.TorrentServer) {
+	@layoutWithScripts(tr(ctx, "Streaming"), "/static/torrent-server.js", "/static/player.js") {
+		@Navbar(user)
+		<main class="grow pb-20" data-signals={ webTorrentServerSignals(supportedServers(servers)) } data-effect={ webTorrentServerKeepToken + "; " + webTorrentServerEffects }>
+			<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-6">
+				<header class="flex flex-wrap items-end justify-between gap-4">
+					<div class="space-y-1">
+						<h1 class="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
+							@Icon("server", "size-6 text-primary")
+							{ tr(ctx, "Streaming") }
+						</h1>
+						<p class="text-sm text-base-content/70 max-w-2xl">{ tr(ctx, "Your torrent server streams directly to this browser. Moviestracker saves the server address, and your credentials stay in this browser.") }</p>
+					</div>
+					<div class="flex flex-wrap items-center gap-2">
+						<button type="button" class="btn btn-primary btn-sm gap-2" data-show="$tsSelected" data-on:click="$addModalOpen = true">
+							@Icon("plus", "size-4")
+							{ tr(ctx, "Add Torrents") }
+						</button>
+						<button type="button" class="btn btn-outline btn-sm gap-2" data-attr:disabled="$_tsSaving" data-on:click={ "const adding = $tsAddOpen && !$tsEditUrl; " + webTorrentServerLeaveEdit + "; $tsAddOpen = !adding" }>
+							@Icon("plus", "size-4")
+							{ tr(ctx, "Add server") }
+						</button>
+					</div>
+				</header>
+				@WebTorrentServerBar(servers)
+				<div id="ts-manage" class="space-y-6" data-attr:inert="$_tsSaving" data-show="!($tsStatus.ok || $tsStatus.checking) || $_tsManageOpen || $tsAddOpen">
+					@WebTorrentServers(servers)
+					@webTorrentServerForm()
+					@webTorrentServerStatus()
+				</div>
+				@webTorrentServerRemoveModal()
+				<div data-signals={ webPlayerSignals() }>
+					@webTorrentsBox()
+					@webPlayer()
+				</div>
+			</div>
+		</main>
+		@siteFooter()
+	}
+}
+
+// WebTorrentServerBar is one line for the picked server while it is checked
+// or connected: its name, its connection, and the servers and
+// connection details folded behind it (#ts-manage), so the torrents come first.
+templ WebTorrentServerBar(servers []store.TorrentServer) {
+	{{
+		urls := make([]string, 0, len(servers))
+		servers = supportedServers(servers)
+		for _, s := range servers {
+			urls = append(urls, jsString(s.URL))
+		}
+	}}
+	<div id="ts-bar" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-box bg-base-200/60 border border-base-content/10 px-4 py-2" data-show="$tsStatus.ok || $tsStatus.checking">
+		@Icon("server", "size-4 text-primary shrink-0")
+		<span class="font-semibold min-w-0 truncate">
+			for _, s := range servers {
+				<span data-show={ "$tsSelected === " + jsString(s.URL) }>{ s.Name }</span>
+			}
+			<span class="font-mono text-sm" data-show={ fmt.Sprintf("![%s].includes($tsSelected)", strings.Join(urls, ", ")) } data-text="$tsSelected"></span>
+		</span>
+		<span class="text-sm text-base-content/70 flex items-center gap-2" data-show="$tsStatus.checking">
+			<span class="loading loading-spinner loading-xs"></span>
+			{ tr(ctx, "Checking…") }
+		</span>
+		@tsConnectionBadges("max-sm:hidden")
+		<div class="ms-auto flex items-center gap-1">
+			<button
+				type="button"
+				class="btn btn-ghost btn-sm gap-1.5"
+				aria-controls="ts-manage"
+				aria-expanded="false"
+				data-attr:aria-expanded="($_tsManageOpen || $tsAddOpen) ? 'true' : 'false'"
+				data-on:click="const open = $_tsManageOpen || $tsAddOpen; $_tsManageOpen = !open; if (open) { $tsAddOpen = false }"
+			>
+				@Icon("hard-drive", "size-4")
+				{ tr(ctx, "Servers") }
+			</button>
+		</div>
+	</div>
+}
+
+// webTorrentServerRemoveModal asks before removing a server: the address
+// and the token this browser keeps for it would have to be typed again.
+templ webTorrentServerRemoveModal() {
+	@removeConfirmModal("ts-remove-modal", "_tsRemoveOpen", tr(ctx, "Remove server?"), "_tsRemoveName", tr(ctx, "will be removed from your servers, and this browser forgets its token. Its torrents stay on the server."), "@delete('/api/torrservers/' + $_tsRemoveID, {filterSignals: {include: /^tsSelected$/}}); $_tsRemoveOpen = false; if ($_tsEditID === $_tsRemoveID) { $tsAddOpen = false; "+webTorrentServerLeaveEdit+" }")
+}
+
+// tsConnectionBadges show a connected server: its version, and whether it
+// converts to HLS. hlsClass adds to the HLS badge (the bar hides it on phones).
+templ tsConnectionBadges(hlsClass string) {
+	<span class="badge badge-success badge-soft gap-1.5" data-show="$tsStatus.ok">
+		@Icon("circle-check", "size-3.5")
+		<span data-text={ trJS(ctx, "Connected") + " + ' · ' + $tsStatus.version" }>{ tr(ctx, "Connected") }</span>
+	</span>
+	<span class={ "badge badge-info badge-soft gap-1.5", hlsClass } data-show="$tsStatus.ok && $tsStatus.hls">
+		@Icon("wand-sparkles", "size-3.5")
+		{ tr(ctx, "HLS conversion available") }
+	</span>
+}
+
+// webTorrentServerForm adds a server, or edits one ($_tsEditID). It scrolls into view as it opens: its buttons sit above it,
+// or far above it under the explanation.
+templ webTorrentServerForm() {
+	<form class="card bg-base-200/60 border border-base-content/10" data-show="$tsAddOpen" data-effect="$tsAddOpen && ($_tsEditID, el.scrollIntoView({behavior: 'smooth', block: 'center'}))" data-indicator:_ts-saving data-on:submit={ webTorrentServerSave } data-on:datastar-fetch={ webTorrentServerSaveFailed(ctx) }>
+		<div class="card-body gap-4">
+			<h2 class="card-title text-base" data-text={ "$_tsEditID ? " + trJS(ctx, "Edit server") + " : " + trJS(ctx, "Add server") }>{ tr(ctx, "Add server") }</h2>
+			<div class="grid sm:grid-cols-2 gap-3">
+				<fieldset class="fieldset">
+					<legend class="fieldset-legend">{ tr(ctx, "Address") }</legend>
+					<input type="url" required class="input w-full" placeholder="http://localhost:7373" data-bind:ts-url/>
+				</fieldset>
+				<fieldset class="fieldset">
+					<legend class="fieldset-legend">{ tr(ctx, "Name") }</legend>
+					<input type="text" maxlength="80" class="input w-full" placeholder={ tr(ctx, "My server") } data-bind:ts-name/>
+				</fieldset>
+				<fieldset class="fieldset">
+					<legend class="fieldset-legend">{ tr(ctx, "Token (if it has one)") }</legend>
+					<input type="password" autocomplete="off" class="input w-full" data-attr:placeholder={ "$_tsKept ? " + trJS(ctx, "A token is saved — leave empty to keep it") + " : ''" } data-bind:_ts-token/>
+				</fieldset>
+			</div>
+			<div class="text-xs text-base-content/70 space-y-1">
+				<p>{ tr(ctx, "seedpipe must allow this site. Start it with:") }</p>
+				<code class="block font-mono break-all" data-text="'seedpipe serve --cors-origin ' + location.origin + ' --token …'">seedpipe serve --cors-origin …</code>
+				<p>{ tr(ctx, "On this computer seedpipe is usually at http://localhost:7373. On another machine, use its HTTPS address.") }</p>
+			</div>
+			<div role="alert" class="alert alert-error alert-soft text-sm" data-show="$tsFormError">
+				@Icon("circle-alert", "size-4")
+				<span data-text="$tsFormError"></span>
+			</div>
+			<div class="card-actions justify-end">
+				<button type="button" class="btn btn-ghost btn-sm" data-on:click={ "$tsAddOpen = false; " + webTorrentServerLeaveEdit }>{ tr(ctx, "Cancel") }</button>
+				<button type="submit" class="btn btn-primary btn-sm">
+					<span class="loading loading-spinner loading-xs hidden" data-class:hidden="!$_tsSaving"></span>
+					{ tr(ctx, "Save") }
+				</button>
+			</div>
+		</div>
+	</form>
+}
+
+// WebTorrentServers is the user's servers, one picked in this browser; those
+// saved as TorrServers can only be removed, which is told first.
+templ WebTorrentServers(servers []store.TorrentServer) {
+	<section id="ts-servers" class="space-y-2" aria-label={ tr(ctx, "Your servers") }>
+		{{ old := unsupportedServers(servers) }}
+		if len(old) > 0 {
+			<div role="note" class="alert alert-warning alert-soft text-sm">
+				@Icon("triangle-alert", "size-4")
+				<span>{ tr(ctx, "Moviestracker no longer works with TorrServer. Add a seedpipe server to keep streaming, then remove the TorrServer entries below.") }</span>
+			</div>
+		}
+		if len(supportedServers(servers)) == 0 {
+			@webStreamingIntro()
+			@emptyState("server", tr(ctx, "No server yet"), tr(ctx, "Once your streaming server is running, add its address here to list and play its torrents.")) {
+				<button type="button" class="btn btn-primary btn-sm gap-2" data-on:click="$tsAddOpen = true">
+					@Icon("plus", "size-4")
+					{ tr(ctx, "Add server") }
+				</button>
+			}
+		}
+		for _, s := range supportedServers(servers) {
+			<div class="flex items-center gap-3 rounded-box bg-base-200/60 border border-base-content/10 px-4 py-3">
+				<input type="radio" name="ts-selected" class="radio radio-primary radio-sm" value={ s.URL } data-bind:ts-selected aria-label={ s.Name }/>
+				<div class="min-w-0 grow">
+					<p class="font-semibold truncate">{ s.Name }</p>
+					<p class="text-xs font-mono text-base-content/70 truncate">{ s.URL }</p>
+				</div>
+				<button type="button" class="btn btn-ghost btn-sm btn-square" aria-label={ trf(ctx, "Edit %s", s.Name) } data-on:click={ webTorrentServerEdit(s) }>
+					@Icon("pencil", "size-4")
+				</button>
+				@webTorrentServerRemove(s)
+			</div>
+		}
+		for _, s := range old {
+			<div class="flex items-center gap-3 rounded-box bg-base-200/60 border border-base-content/10 px-4 py-3">
+				<div class="min-w-0 grow opacity-70">
+					<p class="font-semibold truncate">
+						{ s.Name }
+						<span class="badge badge-warning badge-soft badge-sm ms-1">{ tr(ctx, "Not supported") }</span>
+					</p>
+					<p class="text-xs font-mono text-base-content/70 truncate">{ s.URL }</p>
+				</div>
+				@webTorrentServerRemove(s)
+			</div>
+		}
+	</section>
+}
+
+// unsupportedServers are the servers saved as TorrServers.
+func unsupportedServers(servers []store.TorrentServer) []store.TorrentServer {
+	return slices.DeleteFunc(slices.Clone(servers), store.TorrentServer.Supported)
+}
+
+templ webTorrentServerRemove(s store.TorrentServer) {
+	<button
+		type="button"
+		class="btn btn-ghost btn-sm btn-square text-error"
+		aria-label={ trf(ctx, "Remove %s", s.Name) }
+		data-on:click={ "$_tsRemoveID = " + jsString(s.ID) + "; $_tsRemoveName = " + jsString(s.Name) + "; $_tsRemoveOpen = true" }
+	>
+		@Icon("trash-2", "size-4")
+	</button>
+}
+
+// webTorrentServerStatus checks the picked server from this browser
+// (tsCheck) and explains what it answered.
+templ webTorrentServerStatus() {
+	<section
+		id="ts-status"
+ data-ref:_connection-check
+		class="card bg-base-200/60 border border-base-content/10"
+		data-show="$tsSelected"
+		data-effect="$_tsRecheck, tsCheck(el, $tsSelected)"
+		data-on:ts-status="$tsStatus = evt.detail; $_readinessHasStatus = false"
+ data-on:ts-readiness="if ($_readinessServer !== $tsSelected) return; $_readinessStatus = evt.detail; $_readinessHasStatus = true; if (!evt.detail.checking) { $gst = evt.detail.hls; $gstKnown = evt.detail.hlsKnown }"
+	>
+		<div class="card-body gap-3">
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<h2 class="card-title text-base">{ tr(ctx, "Connection") }</h2>
+				<button type="button" class="btn btn-ghost btn-sm gap-2" data-on:click="tsCheck(el.closest('#ts-status'), $tsSelected)">
+					@Icon("refresh-cw", "size-4")
+					{ tr(ctx, "Check again") }
+				</button>
+			</div>
+			<p class="text-sm text-base-content/70 flex items-center gap-2" data-show="$tsStatus.checking">
+				<span class="loading loading-spinner loading-xs"></span>
+				{ tr(ctx, "Checking…") }
+			</p>
+			for _, p := range seedpipeProblems {
+				@tsProblem(p.Problem, p.Message)
+			}
+			// Folded to the connected badge; opening it explains missing HLS.
+			<details class="collapse collapse-arrow rounded-none overflow-visible" data-show="$tsStatus.ok">
+				<summary class="collapse-title min-h-0 p-0 pe-8 flex flex-wrap items-center gap-2">
+					@tsConnectionBadges("")
+				</summary>
+				<div class="collapse-content p-0 space-y-3">
+					<p class="pt-3 text-sm text-base-content/70" data-show="$tsStatus.hlsKnown && !$tsStatus.hls">{ tr(ctx, "HLS conversion is off, so videos play only in formats this browser supports. To play MKV files too, install GStreamer and start seedpipe 1.6 or newer with --web-hls.") }</p>
+					<p class="pt-3 text-sm text-base-content/70" data-show="!$tsStatus.hlsKnown">{ tr(ctx, "Couldn't check whether this server can convert to HLS, so HLS stays off. Reconnect to check again.") }</p>
+				</div>
+			</details>
+		</div>
+	</section>
+}
+
+// seedpipeProblems explain why the browser could not reach a seedpipe, by
+// the problem tsCheck names.
+var seedpipeProblems = []struct{ Problem, Message string }{
+	{"mixed", "This page is served over HTTPS, so the browser blocks a plain http:// seedpipe on another machine. Use its HTTPS address, or seedpipe on this computer at http://localhost:7373."},
+	{"unreachable", "seedpipe did not answer. Check that it runs at this address and was started with --cors-origin set to this site's address (Chrome asks once to allow local network access)."},
+	{"login", "seedpipe refused the token. Edit the server to enter its token."},
+	{"timeout", "seedpipe took too long to answer."},
+	{"status", "seedpipe answered with an error."},
+}
+
+// tsProblem explains problem.
+templ tsProblem(problem, message string) {
+	<div role="alert" class="alert alert-warning alert-soft text-sm" data-show={ fmt.Sprintf("$tsStatus.problem === %q", problem) }>
+		@Icon("triangle-alert", "size-4")
+		<span>{ tr(ctx, message) }</span>
+	</div>
+}

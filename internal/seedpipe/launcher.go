@@ -40,10 +40,12 @@ const (
 
 // LaunchConfig describes the seedpipe to run.
 type LaunchConfig struct {
-	// Binary is the seedpipe program.
+	// Binary is the seedpipe program, "" when there is none yet.
 	Binary string
 	// Version is the version of Binary when it is known ("" otherwise).
 	Version string
+	// Override tells that MT_SEEDPIPE_BIN chose Binary.
+	Override bool
 	// Dir holds everything of this seedpipe: its token, config, state and
 	// logs (<data>/seedpipe).
 	Dir string
@@ -69,6 +71,10 @@ type LaunchConfig struct {
 	// OnReady is called whenever seedpipe (re)starts and answers, with its
 	// address and token.
 	OnReady func(url, token string)
+	// OnSettled is called after OnReady, but for a version a Switch tries
+	// only once it is kept: what is written to seedpipe before could be
+	// rolled back.
+	OnSettled func(url, token string)
 }
 
 // LaunchStatus is a snapshot of a managed seedpipe.
@@ -100,6 +106,7 @@ type Launcher struct {
 	stops    uint64    // how many times Stop was called: a Switch it came during gives up
 	// endSwitch ends the context of a Switch under way, or is nil.
 	endSwitch context.CancelFunc
+	trial     bool   // a Switch tries a version it may roll back
 	webHLS    string // the --web-hls flag the last worker check allowed, or ""
 }
 
@@ -140,7 +147,7 @@ func NewLauncher(cfg LaunchConfig) *Launcher {
 	return &Launcher{
 		cfg:     cfg,
 		http:    &http.Client{Timeout: 3 * time.Second},
-		program: Program{Binary: cfg.Binary, Worker: cfg.HLSWorker, Version: cfg.Version},
+		program: Program{Binary: cfg.Binary, Worker: cfg.HLSWorker, Version: cfg.Version, Override: cfg.Override},
 		status:  LaunchStatus{State: Stopped},
 	}
 }
@@ -150,6 +157,23 @@ func (l *Launcher) Program() Program {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.program
+}
+
+// Available reports whether there is a seedpipe to run.
+func (l *Launcher) Available() bool { return l.Program().Binary != "" }
+
+// Use makes p the seedpipe to run from the next Start on. It refuses while
+// one runs: Switch replaces that.
+func (l *Launcher) Use(p Program) error {
+	l.op.Lock()
+	defer l.op.Unlock()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.run != nil {
+		return errors.New("seedpipe is running")
+	}
+	l.program = p
+	return nil
 }
 
 // Status returns a snapshot of seedpipe.
@@ -381,10 +405,13 @@ func (l *Launcher) launch(ctx context.Context, stop <-chan struct{}) (*run, erro
 	l.status.State = Running
 	l.status.Version, l.status.PID, l.status.Port = version, cmd.Process.Pid, port
 	l.status.StartedAt = time.Now()
-	token := l.token
+	token, trial := l.token, l.trial
 	l.mu.Unlock()
 	if l.cfg.OnReady != nil {
 		l.cfg.OnReady(baseURL(port), token)
+	}
+	if l.cfg.OnSettled != nil && !trial {
+		l.cfg.OnSettled(baseURL(port), token)
 	}
 	slog.Info("seedpipe running", "version", version, "port", port, "pid", cmd.Process.Pid)
 	return r, nil

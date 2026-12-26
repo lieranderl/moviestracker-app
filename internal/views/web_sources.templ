@@ -7,7 +7,7 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/store"
 )
 
-func torrServerURLs(servers []store.TorrServer) string {
+func torrentServerURLs(servers []store.TorrentServer) string {
 	urls := make([]string, 0, len(servers))
 	for _, s := range servers {
 		urls = append(urls, s.URL)
@@ -16,24 +16,20 @@ func torrServerURLs(servers []store.TorrServer) string {
 	return string(data)
 }
 
-// ServerEngines are the servers' engines by address: store.EngineSeedpipe,
-// or empty for TorrServer. The browser keeps them (tsSaveEngines) to talk to
-// each server as what it is.
-func ServerEngines(servers []store.TorrServer) map[string]string {
-	engines := make(map[string]string, len(servers))
+// supportedServers are the servers Moviestracker streams from: one saved as
+// a TorrServer, before seedpipe was the only engine, is only listed.
+func supportedServers(servers []store.TorrentServer) []store.TorrentServer {
+	var out []store.TorrentServer
 	for _, s := range servers {
-		engines[s.URL] = s.Engine
+		if s.Supported() {
+			out = append(out, s)
+		}
 	}
-	return engines
+	return out
 }
 
-func serverEnginesJSON(servers []store.TorrServer) string {
-	data, _ := json.Marshal(ServerEngines(servers))
-	return string(data)
-}
-
-// torrServerNames are the servers' names by address.
-func torrServerNames(servers []store.TorrServer) string {
+// torrentServerNames are the servers' names by address.
+func torrentServerNames(servers []store.TorrentServer) string {
 	names := make(map[string]string, len(servers))
 	for _, s := range servers {
 		names[s.URL] = s.Name
@@ -42,18 +38,17 @@ func torrServerNames(servers []store.TorrServer) string {
 	return string(data)
 }
 
-// WebSourceSelector chooses among the signed-in user's TorrServers. A
+// WebSourceSelector chooses among the signed-in user's servers. A
 // stale browser selection falls back to the first saved address; the
 // selected server's name ($_tsSelectedName) labels the send buttons.
-templ WebSourceSelector(servers []store.TorrServer) {
-	{{ first := ""; if len(servers) > 0 { first = servers[0].URL } }}
+templ WebSourceSelector(servers []store.TorrentServer) {
+	{{ servers = supportedServers(servers); first := ""; if len(servers) > 0 { first = servers[0].URL } }}
 	<div id="ts-source-selector" class="flex flex-wrap items-center gap-2"
-		data-server-addresses={ torrServerURLs(servers) }
-		data-server-names={ torrServerNames(servers) }
-		data-server-engines={ serverEnginesJSON(servers) }
+		data-server-addresses={ torrentServerURLs(servers) }
+		data-server-names={ torrentServerNames(servers) }
 		data-first-server={ first }
 		data-effect="$_tsSelectedName = JSON.parse(el.dataset.serverNames)[$tsSelected] || ''"
-		data-init="tsSaveEngines(JSON.parse(el.dataset.serverEngines)); if (!JSON.parse(el.dataset.serverAddresses).includes($tsSelected)) { $tsSelected = el.dataset.firstServer }; $tsSelectorReady = true"
+		data-init="if (!JSON.parse(el.dataset.serverAddresses).includes($tsSelected)) { $tsSelected = el.dataset.firstServer }; $tsSelectorReady = true"
 	>
 		if len(servers) > 0 {
 			<select class="select select-sm w-full sm:w-auto" aria-label={ tr(ctx, "Send releases to") } data-bind:ts-selected>
@@ -77,14 +72,8 @@ templ webSourceProblems() {
 		@Icon("triangle-alert", "size-4")
 		<span>{ tr(ctx, "That is not a magnet link.") }</span>
 	</div>
-	for _, p := range tsProblems {
-		<div role="alert" class="alert alert-warning alert-soft text-sm" data-show={ fmt.Sprintf("$_tsAddResult.problem === %q && $_tsAddResult.engine !== 'seedpipe'", p.Problem) }>
-			@Icon("triangle-alert", "size-4")
-			<span>{ tr(ctx, p.Message) }</span>
-		</div>
-	}
 	for _, p := range seedpipeProblems {
-		<div role="alert" class="alert alert-warning alert-soft text-sm" data-show={ fmt.Sprintf("$_tsAddResult.problem === %q && $_tsAddResult.engine === 'seedpipe'", p.Problem) }>
+		<div role="alert" class="alert alert-warning alert-soft text-sm" data-show={ fmt.Sprintf("$_tsAddResult.problem === %q", p.Problem) }>
 			@Icon("triangle-alert", "size-4")
 			<span>{ tr(ctx, p.Message) }</span>
 		</div>

@@ -1,9 +1,9 @@
-# seedpipe release Moviestracker is tested with: its HLS build (seedpipe and
+# seedpipe release Moviestracker is tested with: its archives (seedpipe and
 # seedpipe-hls-worker, which converts MKV to HLS with GStreamer), and the
-# SHA-256 its SHA256SUMS publishes for each archive. Update all lines together.
-version 1.1.0
-seedpipe-1.1.0-macos-universal-hls.tar.gz 172a13ca04e5569ea8db6c49c7cd7df2ed466f23b965bb5423e5ba8c434f9223
-seedpipe-1.1.0-linux-x86_64-hls.tar.gz 67bbfa55a95583ef9f7302a4a6b1f24b1041ee80aec4ec32c7a0824d110eb617
-seedpipe-1.1.0-linux-aarch64-hls.tar.gz 02e05e1626f5a4a461526526e023f8f95f066f75df1d6bc638fcf0e68744547f
-seedpipe-1.1.0-windows-x86_64-hls.zip 56cacb54afadb8919b2f4fff6e0162a21312cca9dfa41cdb8667d43b77d7f53c
-seedpipe-1.1.0-windows-arm64-hls.zip 4853482689385c3941c9ad2a2d636dbf67117697675ef1c43f2808898fd47403
+# SHA-256 its SHA256SUMS publishes for each. Update all lines together.
+version 1.6.0
+seedpipe-1.6.0-macos-universal.tar.gz 9e95f7cb5b5ef39d31989cd8484de3ff526d49e2688bbdd06301bf1c1943b5ef
+seedpipe-1.6.0-linux-x86_64.tar.gz 9c48d14f5ee20d6a99b46ccef82c97576bbed50f41c3f07d6f99fd4d0b58667d
+seedpipe-1.6.0-linux-aarch64.tar.gz 971b7d8a01c0690d894a9a75c3307ec90fd9895413a70f41ce8e822bc21be167
+seedpipe-1.6.0-windows-x86_64.zip 07100c14a650ca524628ea51a4a9f4e472036cdb4cd2006035419ef1cd285b9d
+seedpipe-1.6.0-windows-arm64.zip 673d75d38aaba8a6940099801b5a13c925961d0dc52e69d591248f711b4274dd

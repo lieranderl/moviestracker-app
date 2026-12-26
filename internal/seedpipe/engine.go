@@ -27,7 +27,8 @@ type Engine struct {
 	settings sync.Mutex // held while settings are read, changed and saved
 
 	mu    sync.Mutex
-	files map[string][]torrents.File // per hash; a torrent's files never change
+	files map[string][]torrents.File    // per hash; a torrent's files never change
+	media map[string]torrents.MediaInfo // per hash/file, once read
 	cache struct {
 		size int64
 		at   time.Time
@@ -40,7 +41,7 @@ var _ torrents.Engine = (*Engine)(nil)
 // address it cannot use leaves it without one, so every call fails until
 // SetEndpoint gives it one.
 func NewEngine(base, token string) *Engine {
-	e := &Engine{files: map[string][]torrents.File{}}
+	e := &Engine{files: map[string][]torrents.File{}, media: map[string]torrents.MediaInfo{}}
 	_ = e.SetEndpoint(base, token)
 	return e
 }
@@ -54,6 +55,7 @@ func (e *Engine) SetEndpoint(base, token string) error {
 	e.c.Store(c)
 	e.mu.Lock()
 	e.files = map[string][]torrents.File{}
+	e.media = map[string]torrents.MediaInfo{}
 	e.cache.at = time.Time{}
 	e.mu.Unlock()
 	return nil
@@ -110,15 +112,14 @@ func (e *Engine) Status(ctx context.Context) (Status, error) {
 	return st, err
 }
 
-// Info is seedpipe's version and whether its desktop HLS is on, which runs
-// as per-viewer sessions.
+// Info is seedpipe's version and whether its desktop HLS is on.
 func (e *Engine) Info(ctx context.Context) (torrents.Info, error) {
 	st, err := e.Status(ctx)
 	if err != nil {
 		return torrents.Info{Name: Name}, err
 	}
 	e.rememberCache(st.Cache.ConfiguredBytes)
-	return torrents.Info{Name: Name, Version: st.Version, HLS: torrents.Capability{Known: true, Available: st.HLS}, HLSSession: true, Detail: st}, nil
+	return torrents.Info{Name: Name, Version: st.Version, HLS: torrents.Capability{Known: true, Available: st.HLS}, Detail: st}, nil
 }
 
 // CacheSize is seedpipe's configured cache, read at most once a minute.
@@ -148,6 +149,7 @@ type summary struct {
 	InfoHash         string `json:"info_hash"`
 	Name             string `json:"name"`
 	Title            string `json:"title"`
+	DisplayTitle     string `json:"display_title"` // the title, else one made from the name
 	SizeBytes        int64  `json:"size_bytes"`
 	ConnectedSeeders int    `json:"connected_seeders"`
 	Category         string `json:"category"`
@@ -156,6 +158,7 @@ type summary struct {
 	Asleep           bool   `json:"asleep"`
 	FileCount        int    `json:"file_count"`
 	Peers            int    `json:"peers"`
+	KnownPeers       int    `json:"known_peers"`
 	PiecesResident   int64  `json:"pieces_resident"`
 	PiecesTotal      int64  `json:"pieces_total"`
 	AddedAt          int64  `json:"added_at"`
@@ -172,14 +175,18 @@ type file struct {
 	ResumeFinished   bool     `json:"resume_finished"`
 }
 
-// addJob is a magnet seedpipe is still resolving.
+// addJob is a magnet seedpipe is still resolving, or gave up on in the last
+// ten minutes.
 type addJob struct {
 	InfoHash string `json:"info_hash"`
 	State    string `json:"state"`
 }
 
+// addStates are an addJob's states as the engine model's.
+var addStates = map[string]torrents.State{"resolving": torrents.StateResolving, "failed": torrents.StateFailed}
+
 // List is every torrent seedpipe holds, page by page, then the magnets it is
-// still resolving.
+// still resolving and those it gave up on.
 func (e *Engine) List(ctx context.Context) ([]torrents.Torrent, error) {
 	c, err := e.client()
 	if err != nil {
@@ -213,15 +220,15 @@ func (e *Engine) List(ctx context.Context) ([]torrents.Torrent, error) {
 	var adds []addJob
 	if _, err := c.get(ctx, "/api/v1/adds", &adds); err == nil {
 		for _, a := range adds {
-			if a.State == "resolving" && !seen[a.InfoHash] {
-				out = append(out, torrents.Torrent{Hash: a.InfoHash, State: torrents.StateResolving})
+			if state, ok := addStates[a.State]; ok && !seen[a.InfoHash] {
+				out = append(out, torrents.Torrent{Hash: a.InfoHash, State: state})
 			}
 		}
 	}
 	return out, nil
 }
 
-// Torrent is one torrent with its files and transfer totals.
+// Torrent is one torrent with its files and live stats.
 func (e *Engine) Torrent(ctx context.Context, hash string) (torrents.Torrent, error) {
 	c, err := e.client()
 	if err != nil {
@@ -232,14 +239,9 @@ func (e *Engine) Torrent(ctx context.Context, hash string) (torrents.Torrent, er
 		return torrents.Torrent{}, err
 	}
 	t := toTorrent(s)
-	var st struct {
-		Transfer struct {
-			Downloaded int64 `json:"downloaded_bytes"`
-			Uploaded   int64 `json:"uploaded_bytes"`
-		} `json:"transfer"`
-	}
+	var st torrentStatus
 	if _, err := c.get(ctx, "/api/v1/torrents/"+url.PathEscape(hash)+"/status", &st); err == nil {
-		t.Downloaded, t.Uploaded = st.Transfer.Downloaded, st.Transfer.Uploaded
+		st.addTo(&t)
 	}
 	if s.FileCount > 0 {
 		t.Files, _ = e.cachedFiles(ctx, c, hash)
@@ -292,11 +294,14 @@ func toFiles(raw []file) []torrents.File {
 
 // Listed is a torrent as a browser read it from seedpipe for the web app:
 // its summary (GET /api/v1/torrents) and, once read, its files (GET
-// /api/v1/torrents/{ih}/files). A magnet still resolving is just its
-// info_hash.
+// /api/v1/torrents/{ih}/files) and live stats (GET …/status, for the torrent
+// it plays). A magnet still resolving is just its info_hash, one seedpipe
+// gave up on also its state, "failed".
 type Listed struct {
 	summary
-	Files []file `json:"files,omitempty"`
+	State  string         `json:"state,omitempty"`
+	Files  []file         `json:"files,omitempty"`
+	Status *torrentStatus `json:"status,omitempty"`
 }
 
 // FromBrowser maps torrents a browser read from seedpipe, as the engine
@@ -305,8 +310,14 @@ func FromBrowser(list []Listed) []torrents.Torrent {
 	out := make([]torrents.Torrent, 0, len(list))
 	for _, l := range list {
 		t := toTorrent(l.summary)
+		if state, ok := addStates[l.State]; ok {
+			t.State = state
+		}
 		if len(l.Files) > 0 {
 			t.Files = toFiles(l.Files)
+		}
+		if l.Status != nil {
+			l.Status.addTo(&t)
 		}
 		out = append(out, t)
 	}
@@ -326,11 +337,11 @@ func toTorrent(s summary) torrents.Torrent {
 		resident = s.SizeBytes * s.PiecesResident / s.PiecesTotal
 	}
 	t := torrents.Torrent{
-		Hash: s.InfoHash, Title: s.Title, Name: s.Name, Poster: s.PosterURL,
+		Hash: s.InfoHash, Title: s.Title, CleanName: s.DisplayTitle, Name: s.Name, Poster: s.PosterURL,
 		Category: categoryOf(s.Category), TMDB: TitleOf(s.DescriptionURL),
 		Size: s.SizeBytes, State: state, Loaded: resident, Buffered: resident,
 		DownloadRate: float64(s.DownloadRate), UploadRate: float64(s.UploadRate),
-		Seeders: s.ConnectedSeeders, ActivePeers: s.Peers, TotalPeers: s.Peers,
+		Seeders: s.ConnectedSeeders, ActivePeers: s.Peers, TotalPeers: max(s.KnownPeers, s.Peers),
 	}
 	if s.AddedAt > 0 {
 		t.Added = time.Unix(s.AddedAt, 0)
@@ -417,13 +428,35 @@ func refusesDetails(err error) bool {
 	return errors.As(err, &p) && p.slug() == "invalid-torrent-details"
 }
 
+// base32Hash is an info-hash in base32, alone or in a magnet. seedpipe takes a
+// hash alone in hex only, and a base32 one in a magnet, in upper case.
+var base32Hash = regexp.MustCompile(`(?i)^(magnet:\?(?:.*&)?xt=urn:btih:)?([a-z2-7]{32})(&.*)?$`)
+
+// linkFor is link as seedpipe takes it.
+func linkFor(link string) string {
+	m := base32Hash.FindStringSubmatch(link)
+	switch {
+	case m == nil:
+		return link
+	case m[1] != "":
+		return m[1] + strings.ToUpper(m[2]) + m[3]
+	case m[3] == "":
+		return "magnet:?xt=urn:btih:" + strings.ToUpper(m[2])
+	}
+	return link
+}
+
+// addWaitSeconds is how long seedpipe holds an add for a magnet's info before
+// it answers that it keeps looking (20 when not told).
+const addWaitSeconds = "3"
+
 func (e *Engine) add(ctx context.Context, link string, body map[string]string) error {
 	c, err := e.client()
 	if err != nil {
 		return err
 	}
-	body["link"] = link
-	header, err := c.sendJSON(ctx, http.MethodPost, "/api/v1/torrents", body)
+	body["link"] = linkFor(link)
+	header, err := c.sendJSON(ctx, http.MethodPost, "/api/v1/torrents?wait_seconds="+addWaitSeconds, body)
 	// A 503 pointing at an add job is a magnet seedpipe keeps resolving, which
 	// the list shows; without one seedpipe was busy and added nothing.
 	var p *problem

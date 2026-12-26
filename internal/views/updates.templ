@@ -15,6 +15,7 @@ type UpdatesView struct {
 	Download  string // its file for this platform; "" for Docker
 	Docker    bool   // runs as the Docker image: update with docker pull
 	Checking  bool   // the administrator lets Moviestracker ask GitHub
+	Seedpipe  string // a newer seedpipe to install in Sources; "" for none
 }
 
 // imageTag is the Docker image's tag for version: "0.4.0" for "v0.4.0".
@@ -81,6 +82,13 @@ docker pull { imageTag(v.Newer.Version) }</code></pre>
 				{ tr(ctx, "You have the latest version.") }
 			</p>
 		}
+		if v.Seedpipe != "" {
+			<div role="status" class="alert alert-info alert-soft">
+				@Icon("circle-arrow-up", "size-5")
+				<p class="grow text-sm font-semibold">{ trf(ctx, "seedpipe %s is available", v.Seedpipe) }</p>
+				<a href="/settings/sources#seedpipe-update" class="btn btn-sm btn-primary">{ tr(ctx, "Update seedpipe") }</a>
+			</div>
+		}
 		<form
 			data-signals={ templ.JSONString(map[string]bool{"updatesCheck": v.Checking}) }
 			data-indicator:updates-saving
@@ -91,7 +99,7 @@ docker pull { imageTag(v.Newer.Version) }</code></pre>
 				<span>
 					<span class="block text-sm font-semibold">{ tr(ctx, "Look for new releases") }</span>
 					<span class="block text-sm text-base-content/70">
-						{ tr(ctx, "Once a day Moviestracker asks GitHub, where it is released, which version is the newest, and tells administrators here, in the menu bar or tray, and at the top of every page. It is like opening Moviestracker's page on GitHub: nothing about your accounts, library or what you watch is sent, and nothing is downloaded or installed by itself.") }
+						{ tr(ctx, "Once a day Moviestracker asks GitHub, where it and seedpipe are released, which versions are the newest, and tells administrators here and at the top of every page, and about its own also in the menu bar or tray. It is like opening their pages on GitHub: nothing about your accounts, library or what you watch is sent, and nothing is downloaded or installed by itself.") }
 					</span>
 				</span>
 			</label>

@@ -6,9 +6,6 @@
 @source not "../docs";
 /* Named only as data-class:cursor-none, which Tailwind does not pick up. */
 @source inline("cursor-none");
-/* Used only by removed self-hosted pages; kept so the web app's stylesheet
-   stays the same until the web app's own TorrServer removal. */
-@source inline("min-h-5 min-w-48 border-success/30 bg-success/10 py-1");
 
 @plugin "daisyui" {
   themes: false;
@@ -112,7 +109,7 @@
   transition: opacity 0.3s ease-in-out 0s;
 }
 
-/* Lift native subtitle cues above the TorrServer player's custom control bar
+/* Lift native subtitle cues above the player's custom control bar
    while it is visible (WebKit/Blink expose the cue container). */
 video.controls-shown::-webkit-media-text-track-container {
   transform: translateY(-4.5rem);

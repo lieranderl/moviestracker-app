@@ -4,6 +4,8 @@ import (
 	"context"
 	"path"
 	"strings"
+
+	"github.com/lieranderl/moviestracker-app/internal/torrents"
 )
 
 type readinessTransport struct {
@@ -28,7 +30,11 @@ func readinessFor(browser bool) readinessTransport {
 }
 
 // fileFormat is a filename hint only; codecs require actual media inspection.
+// It is "MKV" for every file seedpipe converts to HLS.
 func fileFormat(name string) string {
+	if torrents.IsMatroska(name) {
+		return "MKV"
+	}
 	ext := strings.TrimPrefix(strings.ToUpper(path.Ext(name)), ".")
 	if len(ext) > 10 {
 		return ""
@@ -41,7 +47,7 @@ func readinessPlayHLS(browser bool) string {
 	if browser {
 		prefix = "$_resumeHref = '/search'; "
 	}
-	return prefix + "$fileMenuOpen = false; $activeHash = $_file.hash; $activeFileIndex = $_file.index; $streamTitle = $_file.title; $streamCleanUrl = $_file.clean; $streamHlsUrl = $_file.hls; $_mkv = $_file.format === 'MKV'; $playKind = 'hls'; " + playerStart(browser)
+	return prefix + "$fileMenuOpen = false; $activeHash = $_file.hash; $activeFileIndex = $_file.index; $streamTitle = $_file.title; $streamCleanUrl = $_file.clean; $_mkv = $_file.format === 'MKV'; $playKind = 'hls'; " + playerStart(browser)
 }
 
 func connectionText(ctx context.Context, v readinessTransport) string {
@@ -63,7 +69,7 @@ templ playbackReadiness(browser bool) {
 		</dl>
 		<p class="text-xs text-base-content/70">{ tr(ctx,"A filename does not confirm browser codec support.") }</p>
 		<div class="flex flex-wrap gap-2">
-			<button type="button" class="btn btn-sm" data-show={ v.Connected + " && " + v.Conversion + " && $_file.video && (!$hlsSession || $_file.format === 'MKV')" } data-on:click={ readinessPlayHLS(browser) }>{ tr(ctx,"Play with HLS") }</button>
+			<button type="button" class="btn btn-sm" data-show={ v.Connected + " && " + v.Conversion + " && $_file.video && $_file.format === 'MKV'" } data-on:click={ readinessPlayHLS(browser) }>{ tr(ctx,"Play with HLS") }</button>
 			if browser {
 				<a href="#ts-status" class="link text-xs" data-show={ "!" + v.Connected } data-on:click="$fileMenuOpen = false; $_tsManageOpen = true">{ tr(ctx,"Connection settings") }</a>
 			} else {

@@ -49,7 +49,7 @@ type settingsSeedpipe struct {
 func newSettingsSeedpipe(saved map[string]any) *settingsSeedpipe {
 	f := &settingsSeedpipe{started: time.Now().Add(-2 * time.Hour), saved: map[string]any{}, defaults: map[string]any{
 		"cache_mib": 64, "cache_burst_mib": 256, "peers": 80, "bt_port": 0, "dht": true, "upnp": true, "natpmp": true,
-		"stall_timeout_secs": 30, "download_limit_kib": 0, "upload_limit_kib": 0, "update_check": true,
+		"public_trackers": true, "stall_timeout_secs": 30, "download_limit_kib": 0, "upload_limit_kib": 0, "no_upload": false, "update_check": true,
 	}}
 	maps.Copy(f.saved, saved)
 	f.running = f.next()
@@ -164,7 +164,7 @@ func (f *settingsSeedpipe) server(t *testing.T, set ...func(*Config)) *Server {
 			body := map[string]any{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.puts, f.saved = append(f.puts, body), body
-			for _, live := range []string{"download_limit_kib", "upload_limit_kib", "update_check"} {
+			for _, live := range []string{"download_limit_kib", "upload_limit_kib", "no_upload", "update_check"} {
 				f.running[live] = f.next()[live]
 			}
 			_ = json.NewEncoder(w).Encode(f.view())
@@ -189,9 +189,9 @@ func TestWithSeedpipeTheSettingsPagesShowSeedpipesSettings(t *testing.T) {
 	server := f.server(t)
 
 	for section, fields := range map[string][]string{
-		"engine":    {"peers", "download_limit_kib", "upload_limit_kib"},
+		"engine":    {"peers", "download_limit_kib", "upload_limit_kib", "no_upload"},
 		"streaming": {"cache_mib", "cache_burst_mib", "stall_timeout_secs"},
-		"network":   {"bt_port", "dht", "upnp", "natpmp"},
+		"network":   {"bt_port", "dht", "public_trackers", "upnp", "natpmp"},
 	} {
 		rec := get(t, server, "/settings/"+section, true)
 		if rec.Code != http.StatusOK {
@@ -208,7 +208,7 @@ func TestWithSeedpipeTheSettingsPagesShowSeedpipesSettings(t *testing.T) {
 			t.Errorf("the settings menu does not offer %s", section)
 		}
 		if strings.Contains(page, "reconnect") || strings.Contains(page, "ConnectionsLimit") {
-			t.Errorf("/settings/%s shows TorrServer's settings", section)
+			t.Errorf("/settings/%s shows TorrentServer's settings", section)
 		}
 	}
 	page := get(t, server, "/settings/streaming", true).Body.String()
@@ -219,7 +219,7 @@ func TestWithSeedpipeTheSettingsPagesShowSeedpipesSettings(t *testing.T) {
 	if strings.Count(limits, `min="0"`) != 2 { // both limits can be turned off
 		t.Error("a limit cannot be set to 0")
 	}
-	const atOnce = "Speed limits apply at once."
+	const atOnce = "Upload and download settings apply at once."
 	if !strings.Contains(limits, atOnce) || strings.Contains(page, atOnce) {
 		t.Error("only the Torrent engine page has settings that apply at once")
 	}
@@ -258,6 +258,18 @@ func TestASpeedLimitAppliesWithoutRestartingSeedpipe(t *testing.T) {
 	}
 	if f.running["download_limit_kib"] != float64(2048) {
 		t.Errorf("limit = %v", f.running["download_limit_kib"])
+	}
+}
+
+func TestUploadingToOtherPeersCanBeTurnedOffWithoutRestartingSeedpipe(t *testing.T) {
+	f := newSettingsSeedpipe(nil)
+	server := f.server(t)
+	if page := get(t, server, "/settings/engine", true).Body.String(); !strings.Contains(page, "Disable uploading") {
+		t.Error("the page does not offer to turn uploading off")
+	}
+	body := postSignals(t, server, "/api/settings/seedpipe/engine", `{"engine":{"no_upload":true}}`).Body.String()
+	if !strings.Contains(body, "Saved. seedpipe uses it now.") || f.restarts != 0 || f.running["no_upload"] != true {
+		t.Errorf("restarts = %d, no_upload = %v, status: %s", f.restarts, f.running["no_upload"], body)
 	}
 }
 
@@ -334,8 +346,13 @@ func TestASeedpipeSettingALaunchOptionFixesIsReadOnly(t *testing.T) {
 func TestAnOlderSeedpipeShowsOnlyTheSettingsItHas(t *testing.T) {
 	f := newSettingsSeedpipe(nil)
 	delete(f.defaults, "cache_burst_mib") // seedpipe 0.7
+	delete(f.defaults, "no_upload")       // seedpipe 1.5
 	f.running = f.next()
-	page := get(t, f.server(t), "/settings/streaming", true).Body.String()
+	server := f.server(t)
+	if engine := get(t, server, "/settings/engine", true).Body.String(); strings.Contains(engine, "no_upload") || !strings.Contains(engine, `id="setting-engine-peers"`) {
+		t.Error("the page must offer the connections and not the uploading a seedpipe before 1.6 lacks")
+	}
+	page := get(t, server, "/settings/streaming", true).Body.String()
 	if strings.Contains(page, "cache_burst_mib") || !strings.Contains(page, `id="setting-streaming-cache_mib"`) {
 		t.Error("the page must offer the cache and not its growth")
 	}

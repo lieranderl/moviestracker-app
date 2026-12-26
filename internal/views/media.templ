@@ -77,7 +77,7 @@ func mediaHref(item tmdb.MediaItem) templ.SafeURL {
 
 func personHref(id int) templ.SafeURL { return templ.SafeURL(fmt.Sprintf("/person/%d", id)) }
 
-// PageTitle renders "Title (2010)" for the document title and TorrServer entries.
+// PageTitle renders "Title (2010)" for the document title and torrent entries.
 func PageTitle(item tmdb.MediaItem) string {
 	if y := item.ReleaseYear(); y != "" {
 		return item.Title + " (" + y + ")"
@@ -448,7 +448,7 @@ func researchSources(search string) string {
 	return "if ($sourcesRequested) { " + search + " }"
 }
 
-// TorrentAddURL is the endpoint that sends a release of a title to TorrServer.
+// TorrentAddURL is the endpoint that sends a release of a title to the torrent server.
 func TorrentAddURL(mediaType string, id int) string {
 	return fmt.Sprintf("/api/torrents/add?type=%s&id=%d", mediaType, id)
 }
@@ -465,13 +465,13 @@ func sourcesSignals(ctx context.Context, mediaType string, selected int) string 
 }
 
 // sourcesSection searches JacRed only when the user asks; series search one
-// season at a time. The TorrServer status badge loads on its own.
+// season at a time. The torrent server status badge loads on its own.
 templ sourcesSection(mediaType string, item tmdb.MediaItem, seasons []tmdb.SeasonSummary, selected int, releases tmdb.Releases) {
 	{{ id := item.ID }}
 	<section id="sources" class="max-w-7xl mx-auto px-4 sm:px-8 py-6 space-y-5 scroll-mt-20" data-signals={ sourcesSignals(ctx, mediaType, selected) } data-on:change__debounce.1s={ saveReleaseFilters } data-media-id={ fmt.Sprint(id) } data-media-type={ mediaType } data-title={ PageTitle(item) } data-poster={ item.PosterURL() }
 		if siteOf(ctx).Cloud {
 			data-effect="localStorage.setItem('mt-ts-selected', $tsSelected); $_tsNavUrl = $tsSelected; tsResetAdd(el, $tsSelected)"
-			data-on:ts-added={ "$sending = evt.detail.adding; $_tsAddResult = evt.detail; if (evt.detail.ok) { $toastError = false; $toast = evt.detail.engine === 'seedpipe' ? " + trJS(ctx, "Added to seedpipe") + " : " + trJS(ctx, "Added to TorrServer") + " }" }
+			data-on:ts-added={ "$sending = evt.detail.adding; $_tsAddResult = evt.detail; if (evt.detail.ok) { $toastError = false; $toast = " + trJS(ctx, "Added to seedpipe") + " }" }
 		}
 	>
 		@sectionHeading(tr(ctx, "Sources"), tr(ctx, "Torrent releases found by JacRed. Send one to your torrent server to watch.")) {
@@ -479,7 +479,7 @@ templ sourcesSection(mediaType string, item tmdb.MediaItem, seasons []tmdb.Seaso
 				<div id="ts-source-selector" data-init="@get('/api/ts/selector', {filterSignals: {include: /^$/}})"></div>
 			} else {
 				<div data-init="@get('/api/torrents/status')">
-					@TorrServerStatus(false, "", "")
+					@TorrentServerStatus(false, "", "")
 				</div>
 			}
 		}
@@ -605,19 +605,19 @@ templ searchFilters(search string) {
 	</div>
 }
 
-// TorrServerStatus is patched by /api/torrents/status. version == "" and
+// TorrentServerStatus is patched by /api/torrents/status. version == "" and
 // !online renders the pending state.
-templ TorrServerStatus(online bool, version, endpoint string) {
-	<a id="torrserver-status" href="/torrents" class="badge badge-lg gap-2 shrink-0 whitespace-nowrap bg-base-200 border-base-content/10 hover:border-primary" title={ endpoint }>
+templ TorrentServerStatus(online bool, version, endpoint string) {
+	<a id="torrent-server-status" href="/torrents" class="badge badge-lg gap-2 shrink-0 whitespace-nowrap bg-base-200 border-base-content/10 hover:border-primary" title={ endpoint }>
 		if online {
 			<span class="status status-success" aria-hidden="true"></span>
-			{ engineName(ctx) } { version }
+			{ engineName } { version }
 		} else if endpoint != "" {
 			<span class="status status-error" aria-hidden="true"></span>
-			{ aboutEngine(ctx, "TorrServer Offline", "%s offline") }
+			{ trf(ctx, "%s offline", engineName) }
 		} else {
 			<span class="loading loading-ring loading-xs" aria-hidden="true"></span>
-			{ aboutEngine(ctx, "Checking TorrServer…", "Checking %s…") }
+			{ trf(ctx, "Checking %s…", engineName) }
 		}
 	</a>
 }
@@ -921,7 +921,7 @@ const rowShown = `(!$trackers.some(Boolean) || $trackers.includes(el.dataset.tra
 	`(!$voices.some(Boolean) || el.dataset.voices.split('|').some(v => v && $voices.includes(v))) && ` +
 	`!($hideRecordings && el.dataset.recording)`
 
-// sendLabel names the TorrServer a release is sent to, as a Datastar
+// sendLabel names the torrent server a release is sent to, as a Datastar
 // expression: the web app's selected one ($_tsSelectedName).
 func sendLabel(ctx context.Context) string {
 	return trJS(ctx, "Add to %s") + ".replace('%s', $_tsSelectedName)"
@@ -990,7 +990,7 @@ templ torrentRow(gen string, i int, r jacred.Result) {
 				if siteOf(ctx).Cloud {
 					<span class="truncate max-w-32" data-text={ "$_tsSelectedName ? " + sendLabel(ctx) + " : " + trJS(ctx, "Send") }>{ tr(ctx, "Send") }</span>
 				} else {
-					<span>{ engineName(ctx) }</span>
+					<span>{ engineName }</span>
 				}
 			</button>
 			@comparePick(gen, i, r)
@@ -1004,7 +1004,7 @@ templ torrentRow(gen string, i int, r jacred.Result) {
 	</li>
 }
 
-// TorrActivity is patched in after a release is sent to TorrServer; it opens
+// TorrActivity is patched in after a release is sent to the torrent server; it opens
 // a stream of that torrent's download stats.
 templ TorrActivity(hash, title string) {
 	<div id="torr-activity" class="card bg-base-200/60 border border-primary/30" data-init={ fmt.Sprintf("@get('%s')", TorrentStatsURL(hash)) }>
@@ -1029,6 +1029,12 @@ func TorrentStatsURL(hash string) string {
 	return "/api/torrents/torrent-stats?hash=" + hash + "&stream=true"
 }
 
+// TorrActivityGone takes the stats' place once the torrent server no longer
+// has the torrent.
+templ TorrActivityGone() {
+	<div id="torr-activity-stats" class="text-xs text-base-content/70">{ tr(ctx, "This torrent is no longer on your torrent server.") }</div>
+}
+
 templ TorrActivityStats(t *torrents.Torrent) {
 	<div id="torr-activity-stats" class="text-xs text-base-content/70 flex flex-wrap items-center gap-x-4 gap-y-1">
 		if t == nil {
@@ -1036,6 +1042,9 @@ templ TorrActivityStats(t *torrents.Torrent) {
 				<span class="loading loading-spinner loading-xs"></span>
 				{ tr(ctx, "Waiting for the torrent server…") }
 			</span>
+		} else if t.State == torrents.StateFailed {
+			<span class={ "badge badge-sm", t.StatusBadgeClass() }>{ tr(ctx, t.StatusLabel()) }</span>
+			<span>{ tr(ctx, "No peer sent its info") }</span>
 		} else {
 			<span class={ "badge badge-sm", t.StatusBadgeClass() }>{ tr(ctx, t.StatusLabel()) }</span>
 			<span class="inline-flex items-center gap-1">

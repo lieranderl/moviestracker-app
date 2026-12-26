@@ -87,9 +87,12 @@ and sign in with an account.
 
 Sign in with Google at [moviestracker.net](https://moviestracker.net). Favourites
 and settings are kept in your account. The web version runs no torrent server:
-your browser talks to your own TorrServer or seedpipe directly, which must be at
-an `https://` address or on the same computer (for example TorrServer's
-`http://localhost:8090`).
+your browser talks to your own seedpipe directly, which must be at an `https://`
+address or on the same computer (for example `http://localhost:7373`). To play
+MKV in the browser, install GStreamer and start seedpipe 1.6 or newer with
+`--web-hls`; the Streaming page has the commands. The web version no longer works
+with TorrServer: add a seedpipe on the Streaming page, then remove the TorrServer
+saved there.
 
 ### Verify a download
 
@@ -136,7 +139,7 @@ account ID: see its [privacy policy](https://moviestracker.net/privacy).
 | Interactivity | [Datastar](https://data-star.dev) v1: server-driven state over SSE, no client framework |
 | Styling | [Tailwind CSS](https://tailwindcss.com) v4, [DaisyUI](https://daisyui.com) v5 |
 | Icons | Lucide, rendered server-side |
-| Custom JS | Only where Datastar cannot: hls.js player (`frontend/player.js`), browser-side TorrServer and seedpipe calls for the web app (`frontend/torrserver.js`, `frontend/seedpipe.js`), theme (`frontend/theme.js`) |
+| Custom JS | Only where Datastar cannot: hls.js player (`frontend/player.js`), browser-side seedpipe calls for the web app (`frontend/torrent-server.js`, `frontend/seedpipe.js`), theme (`frontend/theme.js`) |
 | Frontend build | Bun (CSS, JS bundles, icon generation) |
 | Streaming | seedpipe (child process) with its HLS worker and GStreamer |
 | Data sources | TMDB (metadata), JacRed (sources), IMDb rating service |

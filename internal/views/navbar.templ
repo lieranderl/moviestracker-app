@@ -32,11 +32,11 @@ templ brand(href string) {
 }
 
 templ Navbar(user *auth.User) {
-	{{ check := siteOf(ctx).TorrServerCheck }}
+	{{ check := siteOf(ctx).TorrentServerCheck }}
 	{{ status := user != nil && check != nil }}
 	<header id="main-navbar" class="sticky top-0 z-50 w-full backdrop-blur-md bg-base-100/80 border-b border-base-content/10">
 		if status {
-			@torrServerCheck(check)
+			@torrentServerCheck(check)
 		}
 		<nav class="navbar max-w-7xl mx-auto px-4 sm:px-8 min-h-16 gap-2" aria-label={ tr(ctx, "Main") }>
 			<div class="navbar-start gap-4">
@@ -47,14 +47,14 @@ templ Navbar(user *auth.User) {
 							<li>
 								<a
 									href={ templ.SafeURL(l.Href) }
-									if status && l.Href == torrServerHref {
-										data-attr:title={ torrServerNavTitle(ctx) }
+									if status && l.Href == torrentServerHref {
+										data-attr:title={ torrentServerNavTitle(ctx) }
 									}
 								>
 									@Icon(l.Icon, "size-4")
 									{ tr(ctx, l.Label) }
-									if status && l.Href == torrServerHref {
-										@torrServerDot()
+									if status && l.Href == torrentServerHref {
+										@torrentServerDot()
 									}
 								</a>
 							</li>
@@ -109,32 +109,32 @@ templ Navbar(user *auth.User) {
 	}
 }
 
-// torrServerNavTitle says in words what the dot shows.
-func torrServerNavTitle(ctx context.Context) string {
+// torrentServerNavTitle says in words what the dot shows.
+func torrentServerNavTitle(ctx context.Context) string {
 	return fmt.Sprintf("{ online: %s, offline: %s, none: %s }[$_tsNav] || %s",
 		trJS(ctx, "Torrent server is online"), trJS(ctx, "Torrent server does not answer"),
 		trJS(ctx, "Add a torrent server"), trJS(ctx, "Checking torrent server…"))
 }
 
-// torrServerHref is the TorrServer page, whose link carries its status.
-const torrServerHref = "/torrents"
+// torrentServerHref is the Streaming page, whose link carries its status.
+const torrentServerHref = "/torrents"
 
-// torrServerCheck holds $_tsNav, which check, from the site's adapter,
-// sets: whether TorrServer answers. It shows nothing itself; the dot on
-// the TorrServer link does.
-templ torrServerCheck(check templ.Attributer) {
+// torrentServerCheck holds $_tsNav, which check, from the site's adapter,
+// sets: whether the torrent server answers. It shows nothing itself; the dot on
+// the Streaming link does.
+templ torrentServerCheck(check templ.Attributer) {
 	<span id="ts-nav-status" class="hidden" data-signals="{ _tsNav: 'checking' }" { check... }></span>
 }
 
-// torrServerDot is TorrServer's status by its link: green when it answers,
+// torrentServerDot is the torrent server's status by its link: green when it answers,
 // red when it does not, grey while checking or when none is picked yet.
-templ torrServerDot() {
+templ torrentServerDot() {
 	<span
 		aria-hidden="true"
 		class="status status-md animate-pulse"
 		data-class="{ 'status-success': $_tsNav === 'online', 'status-error': $_tsNav === 'offline', 'animate-pulse': $_tsNav === 'checking' }"
 	></span>
-	<span class="sr-only" data-text={ torrServerNavTitle(ctx) }></span>
+	<span class="sr-only" data-text={ torrentServerNavTitle(ctx) }></span>
 }
 
 // tabBar is the signed-in destinations at the bottom of a phone's screen,
@@ -148,15 +148,15 @@ templ tabBar(status bool) {
 				href={ templ.SafeURL(l.Href) }
 				data-class={ "{ 'dock-active': " + onPage(l.Href) + " }" }
 				data-attr:aria-current={ onPage(l.Href) + " ? 'page' : null" }
-				if status && l.Href == torrServerHref {
-					data-attr:title={ torrServerNavTitle(ctx) }
+				if status && l.Href == torrentServerHref {
+					data-attr:title={ torrentServerNavTitle(ctx) }
 				}
 			>
 				@Icon(l.Icon, "size-5")
 				<span class="dock-label inline-flex items-center gap-1">
 					{ tr(ctx, l.Label) }
-					if status && l.Href == torrServerHref {
-						@torrServerDot()
+					if status && l.Href == torrentServerHref {
+						@torrentServerDot()
 					}
 				</span>
 			</a>
@@ -176,9 +176,9 @@ func onPage(href string) string {
 // releaseBadge tells an administrator that a newer Moviestracker is out and
 // leads to Settings → Updates.
 templ releaseBadge(rel Release) {
-	<a href="/settings/updates" class="btn btn-accent btn-soft btn-sm gap-1.5" title={ trf(ctx, "Moviestracker %s is available", rel.Version) }>
+	<a href={ rel.href() } class="btn btn-accent btn-soft btn-sm gap-1.5" title={ rel.text(ctx) }>
 		@Icon("circle-arrow-up", "size-4")
-		<span class="sr-only">{ trf(ctx, "Moviestracker %s is available", rel.Version) }</span>
+		<span class="sr-only">{ rel.text(ctx) }</span>
 		<span class="hidden sm:inline" aria-hidden="true">{ rel.Version }</span>
 	</a>
 }

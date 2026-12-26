@@ -31,6 +31,10 @@ type EpisodeMappingStore interface {
 	EpisodeMapping(ctx context.Context, uid, hash string, index int) (EpisodeMapping, bool, error)
 	SaveEpisodeMapping(ctx context.Context, uid string, m EpisodeMapping) error
 	ClearEpisodeMapping(ctx context.Context, uid, hash string, index int) error
+	// RenumberEpisodeMappings moves the account's confirmations of the
+	// torrent hash to where locate finds their files, all at once, as
+	// ProgressStore's RenumberProgress does.
+	RenumberEpisodeMappings(ctx context.Context, uid, hash string, locate Locate) error
 }
 
 func checkMappingOwner(uid string) error {

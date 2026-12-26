@@ -88,7 +88,9 @@ func (s *Server) progressTorrent(ctx context.Context, hash string) (torrents.Tor
 		slog.Warn("listing torrents for progress failed", "error", logError(err))
 		return torrents.Torrent{}, false
 	}
-	i := slices.IndexFunc(list, func(t torrents.Torrent) bool { return strings.EqualFold(t.Hash, hash) })
+	i := slices.IndexFunc(list, func(t torrents.Torrent) bool {
+		return strings.EqualFold(t.Hash, hash) && t.State != torrents.StateFailed
+	})
 	if i < 0 {
 		return torrents.Torrent{}, false
 	}

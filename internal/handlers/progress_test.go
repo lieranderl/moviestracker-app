@@ -28,7 +28,7 @@ func progressServer(t *testing.T) *Server {
 func progressServerViewed(t *testing.T) (*Server, *SeedpipeDouble) {
 	t.Helper()
 	sp := NewSeedpipeDouble(t, SeedpipeTorrent{Hash: duneHash, Title: "Dune", Poster: "https://image.tmdb.org/t/p/w300/d.jpg",
-		Files: []SeedpipeFile{{Path: "Sample.mkv", ResumeMS: 600000}, {Path: "Dune.2021.2160p.mkv"}}})
+		Files: []SeedpipeFile{{Path: "Sample.mkv", ResumeMS: 600000}, {Path: "Dune.2021.2160p.mkv"}, {Path: "Trailer.mp4"}}})
 	cfg := validTestConfig(t)
 	WithSeedpipeAt(t, &cfg, sp.URL)
 	s := newTestServerWithConfig(t, cfg)
@@ -113,7 +113,9 @@ func TestTheLocalPlayerReportsProgressAndAsksWhereToResume(t *testing.T) {
 	page := html.UnescapeString(get(t, progressServer(t), "/torrents", true).Body.String())
 	// Saving waits while the resume offer is unanswered, so playing the
 	// start of a file never overwrites where the account stopped.
-	for _, want := range []string{"@post('/api/progress'", "!($_resume && $_time < $_resumeAt)", "/api/progress/resume?hash=", `id="torr-resume"`} {
+	// While the next file's tracks are read the last one is still in the
+	// player: its place must not be saved as the next one's.
+	for _, want := range []string{"@post('/api/progress'", "$_localPlayingFile === $activeHash.toLowerCase() + ':' + $activeFileIndex && @post(", "!($_resume && $_time < $_resumeAt)", "/api/progress/resume?hash=", `id="torr-resume"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("player lacks %q", want)
 		}
@@ -124,7 +126,7 @@ func TestTheLocalHomePageListsWhatAnAccountIsWatching(t *testing.T) {
 	s := progressServer(t)
 	postProgress(t, s, `{"hash":"`+duneHash+`","index":2,"position":2530.4,"duration":9360.2}`, true)
 	page := html.UnescapeString(get(t, s, homePath, true).Body.String())
-	for _, want := range []string{`id="continue-watching"`, `href="/torrents?play=` + duneHash + `&file=2"`, `value="27"`, "1:53:50 left"} {
+	for _, want := range []string{`id="continue-watching"`, `href="/torrents?play=` + duneHash + `&file=2&as=0a004c5c"`, `value="27"`, "1:53:50 left"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("home page lacks %q", want)
 		}
@@ -140,6 +142,14 @@ func TestContinueWatchingOpensTheLocalPlayerOnTheFile(t *testing.T) {
 			t.Errorf("player lacks %q", want)
 		}
 	}
+	// An MKV can be converted to HLS, so the player offers it when the
+	// browser cannot play the file itself.
+	if !strings.Contains(page, "$_mkv = true") {
+		t.Error("continuing an MKV does not offer HLS")
+	}
+	if page := html.UnescapeString(get(t, s, "/torrents?play="+duneHash+"&file=3", true).Body.String()); !strings.Contains(page, "$_mkv = false") {
+		t.Error("continuing a file that is no MKV offers HLS")
+	}
 	if page := get(t, s, "/torrents?play=dune&file=2", true).Body.String(); strings.Contains(page, `id="torr-autoplay"`) {
 		t.Error("a link without a torrent hash opens the player")
 	}
@@ -149,7 +159,7 @@ func TestATitlePageOffersToContinueWhereTheAccountStopped(t *testing.T) {
 	s := progressServer(t)
 	postProgress(t, s, `{"hash":"`+duneHash+`","index":2,"position":2530.4,"duration":9360.2}`, true)
 	body := html.UnescapeString(get(t, s, "/api/progress/title?type=movie&id=438631", true).Body.String())
-	for _, want := range []string{`id="progress-button"`, `href="/torrents?play=` + duneHash + `&file=2"`, "Continue · 42:10 of 2:36:00"} {
+	for _, want := range []string{`id="progress-button"`, `href="/torrents?play=` + duneHash + `&file=2&as=0a004c5c"`, "Continue · 42:10 of 2:36:00"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("title progress lacks %q:\n%s", want, body)
 		}

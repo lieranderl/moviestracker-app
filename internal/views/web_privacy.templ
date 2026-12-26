@@ -54,12 +54,12 @@ templ WebPrivacy() {
 						<li>{ tr(ctx, "the titles you hid from recommendations or asked for more like;") }</li>
 						<li>{ tr(ctx, "your saved discovery filters and their names;") }</li>
 						<li>{ tr(ctx, "your release filters: sorting, qualities, HDR and hiding recordings;") }</li>
-						<li>{ tr(ctx, "the names and addresses of the torrent servers (TorrServer or seedpipe) you add;") }</li>
+						<li>{ tr(ctx, "the names and addresses of the torrent servers you add;") }</li>
 						<li>{ tr(ctx, "the interface language you picked.") }</li>
 					</ul>
 				}
 				@privacySection(tr(ctx, "What stays in your browser")) {
-					<p>{ tr(ctx, "Your browser talks to your torrent server directly; our server never connects to it. Its username, password or token stays in your browser and is never sent to us.") }</p>
+					<p>{ tr(ctx, "Your browser talks to your torrent server directly; our server never connects to it. Its token stays in your browser and is never sent to us.") }</p>
 					<p>{ tr(ctx, "Your browser also keeps the torrent server you last picked, your theme and your subtitle and audio languages in its local storage. When a page shows your torrent server's torrents or settings, your browser sends them to us only to draw that page; we do not keep them.") }</p>
 				}
 				@privacySection(tr(ctx, "Cookies")) {

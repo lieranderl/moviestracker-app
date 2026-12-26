@@ -81,6 +81,7 @@ func (s *Server) handleSourcesPage(w http.ResponseWriter, r *http.Request) {
 	v := s.sourcesView()
 	v.Welcome = r.URL.Query().Get("welcome") == "1"
 	v.GStreamer = s.gstNow(r.Context(), user)
+	v.SeedpipeUpdate = s.seedpipeUpdateView()
 	templ.Handler(views.SourcesPage(user, v)).ServeHTTP(w, r)
 }
 

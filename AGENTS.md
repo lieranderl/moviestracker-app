@@ -6,7 +6,7 @@ A fullstack reactive web application built with Go (1.27), Templ, Datastar (v1.0
 
 ### Shared App and Web UI (Required)
 - The self-hosted app and cloud web app must render the same existing UI components from `internal/views` and use the same player code.
-- Keep transport-specific request attributes, signal namespaces, authentication and browser-only TorrServer calls in adapters. Do not duplicate forms, controls or layouts in web templates.
+- Keep transport-specific request attributes, signal namespaces, authentication and browser-only seedpipe calls in adapters. Do not duplicate forms, controls or layouts in web templates.
 - Introduce new UI only when no existing component can be reused or extended; explain the concrete constraint first.
 
 ### 1. Datastar First (Zero-JS Preference)

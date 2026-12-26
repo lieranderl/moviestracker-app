@@ -11,9 +11,9 @@ import (
 	"github.com/lieranderl/moviestracker-app/internal/views"
 )
 
-// On the web app a release's send button names the TorrServer it goes to,
+// On the web app a release's send button names the server it goes to,
 // following the selector; the full name is in its tooltip.
-func TestTheSendButtonNamesTheSelectedTorrServer(t *testing.T) {
+func TestTheSendButtonNamesTheSelectedServer(t *testing.T) {
 	ctx := views.WithSite(context.Background(), views.Site{Cloud: true})
 	out := html.UnescapeString(renderIn(t, ctx, views.TorrentResults(releases(), "seeders", "", false)))
 	send := regexp.MustCompile(`(?s)<button[^>]*data-action="send".*?</button>`).FindString(out)
@@ -22,16 +22,16 @@ func TestTheSendButtonNamesTheSelectedTorrServer(t *testing.T) {
 			t.Errorf("send button lacks %q:\n%s", want, send)
 		}
 	}
-	selector := html.UnescapeString(renderIn(t, ctx, views.WebSourceSelector([]store.TorrServer{{Name: "Living room", URL: "http://tv:8090"}, {Name: "Home", URL: "http://nas:8090"}})))
-	if !strings.Contains(selector, `data-server-names="{"http://nas:8090":"Home","http://tv:8090":"Living room"}"`) || !strings.Contains(selector, "$_tsSelectedName = JSON.parse(el.dataset.serverNames)[$tsSelected] || ''") {
+	selector := html.UnescapeString(renderIn(t, ctx, views.WebSourceSelector([]store.TorrentServer{{Name: "Living room", URL: "http://tv:7373", Engine: store.EngineSeedpipe}, {Name: "Home", URL: "http://nas:7373", Engine: store.EngineSeedpipe}})))
+	if !strings.Contains(selector, `data-server-names="{"http://nas:7373":"Home","http://tv:7373":"Living room"}"`) || !strings.Contains(selector, "$_tsSelectedName = JSON.parse(el.dataset.serverNames)[$tsSelected] || ''") {
 		t.Errorf("selector does not keep the selected server's name:\n%s", selector)
 	}
 }
 
-// The local app has one TorrServer: its button keeps the plain label.
-func TestTheLocalSendButtonSaysTorrServer(t *testing.T) {
+// The local app has one engine: its button keeps the plain label.
+func TestTheLocalSendButtonSaysTorrentServer(t *testing.T) {
 	out := render(t, views.TorrentResults(releases(), "seeders", "", false))
 	if strings.Contains(out, "_tsSelectedName") || !strings.Contains(out, `aria-label="Send to torrent server"`) {
-		t.Error("the local app's send button should say TorrServer, with an accessible name")
+		t.Error("the local app's send button should say torrent server, with an accessible name")
 	}
 }

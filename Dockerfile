@@ -26,7 +26,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-COPY --from=assets /src/static/app.css /src/static/player.js /src/static/theme.js /src/static/torrserver.js /src/static/
+COPY --from=assets /src/static/app.css /src/static/player.js /src/static/theme.js /src/static/torrent-server.js /src/static/
 COPY --from=assets /src/internal/views/icons_gen.go /src/internal/views/icons_gen.go
 ARG TARGETOS TARGETARCH
 ARG VERSION=dev
@@ -40,7 +40,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
       -o /out/bin/moviestracker ./cmd/server
 # Moviestracker's licence and notice, and where the image's GStreamer comes from.
 RUN install -d /out/doc && install -m 0644 LICENSE NOTICE packaging/docker/GSTREAMER.txt /out/doc/
-# seedpipe's HLS build for the target CPU, pinned and checked against
+# seedpipe for the target CPU, pinned and checked against
 # internal/seedpipe/seedpipe.lock, with its licence, NOTICE and third-party
 # licences:
 # seedpipe (statically linked) and, beside it in /usr/local/bin,

@@ -80,11 +80,11 @@ templ seedpipeForm(v SourcesView) {
 				</button>
 			</form>
 			if v.Seedpipe.Engine.Available && v.Seedpipe.Engine.managed() {
-				@engineStatus(v.Seedpipe.Engine, "/api/settings/seedpipe/restart")
+				@EngineStatus(v.Seedpipe.Engine)
 			}
 		}
 		<p class="text-xs text-base-content/70">
-			{ tr(ctx, "With seedpipe, HTTPS and the door for other apps are not offered: apps such as Lampa connect to seedpipe itself with its own plugin. seedpipe's HLS build converts MKV files for the player here; its HLS has no links for other players.") }
+			{ tr(ctx, "With seedpipe, HTTPS and the door for other apps are not offered: apps such as Lampa connect to seedpipe itself with its own plugin. With GStreamer, seedpipe converts MKV files for the player here; its HLS has no links for other players.") }
 		</p>
 	</div>
 }

@@ -16,7 +16,7 @@ import (
 
 const (
 	seedpipeRestartCost = "Saving a change restarts seedpipe, which takes about a second."
-	seedpipeLimitsCost  = "Speed limits apply at once. Other changes restart seedpipe, which takes about a second."
+	seedpipeLimitsCost  = "Upload and download settings apply at once. Other changes restart seedpipe, which takes about a second."
 	seedpipeFixed       = "Fixed by an option seedpipe was started with (a flag, an environment variable or its config file)."
 	seedpipeAsleep      = "seedpipe is not answering, so its settings cannot be shown. Check Settings → Sources."
 	seedpipeRefuses     = "seedpipe does not let Moviestracker manage it. Start it with --lan-control and a --token, or enter its token in Settings → Sources."
@@ -25,9 +25,9 @@ const (
 	seedpipeTooOld      = "This seedpipe has no settings to change here. Update it to a newer version."
 )
 
-// seedpipeSections are seedpipe's engine settings, grouped like TorrServer's
-// and at the same addresses. Its update check is left out: Moviestracker
-// brings its own seedpipe, and the one saved is kept.
+// seedpipeSections are seedpipe's engine settings, by topic. Its own update
+// check is left out: Moviestracker updates seedpipe in Settings → Sources,
+// and what is saved for the check is kept.
 var seedpipeSections = []settingsSection{
 	{
 		ID: "engine", Title: "Torrent engine", Icon: "cpu",
@@ -36,6 +36,7 @@ var seedpipeSections = []settingsSection{
 			{Key: "peers", Label: "Connections per torrent", Kind: kindInt, Min: 1, Max: 500, Help: "How many peers seedpipe aims for. More can find pieces faster but cost memory and bandwidth."},
 			{Key: "download_limit_kib", Label: "Download limit", Kind: kindInt, Min: 16, Max: 4 << 20, OrZero: true, Unit: "KB/s", Help: "0 means no limit."},
 			{Key: "upload_limit_kib", Label: "Upload limit", Kind: kindInt, Min: 16, Max: 4 << 20, OrZero: true, Unit: "KB/s", Help: "0 means no limit."},
+			{Key: "no_upload", Label: "Disable uploading", Kind: kindBool, Help: "Send nothing to other peers. Torrents with few seeders may start slower and buffer more, and your ratio on private trackers drops."},
 		},
 	},
 	{
@@ -53,6 +54,7 @@ var seedpipeSections = []settingsSection{
 		Fields: []settingField{
 			{Key: "bt_port", Label: "Peer port", Kind: kindInt, Min: 0, Max: 65535, Help: "0 picks a random port. Forward it on your router for more peers."},
 			{Key: "dht", Label: "DHT", Kind: kindBool, Help: "Find peers without trackers."},
+			{Key: "public_trackers", Label: "Public trackers", Kind: kindBool, Help: "Also ask a built-in list of public trackers for peers, except for private torrents. Works only with DHT on."},
 			{Key: "upnp", Label: "Open the peer port with UPnP", Kind: kindBool},
 			{Key: "natpmp", Label: "Open the peer port with NAT-PMP or PCP", Kind: kindBool},
 		},
@@ -172,11 +174,14 @@ func (s *Server) saveSeedpipeSection(ctx context.Context, sec settingsSection, p
 // seedpipeLive are the settings seedpipe uses as soon as they are saved; the
 // others wait for a restart. It asks for none when its peer port becomes
 // random, yet keeps the old port until it gets one.
-var seedpipeLive = []string{"download_limit_kib", "upload_limit_kib"}
+var seedpipeLive = []string{"download_limit_kib", "upload_limit_kib", "no_upload"}
 
 // applySeedpipeSettings saves what changed and restarts seedpipe's engine
 // when the changes need it.
 func (s *Server) applySeedpipeSettings(ctx context.Context, sec settingsSection, posted map[string]any) (st views.SourceStatus, restarted bool) {
+	if s.updatingSeedpipe() {
+		return failed(seedpipeUpdating), false
+	}
 	set, err := s.spEngine.Settings(ctx)
 	if why := seedpipeUnavailable(set, err); why != "" {
 		return failed(why), false

@@ -30,7 +30,7 @@ func TestPagesAreServedWithTheStrictSecurityHeaders(t *testing.T) {
 	res := get(t, web.New(web.Config{}), "/healthz")
 	csp := res.Header().Get("Content-Security-Policy")
 	if !strings.Contains(csp, "style-src 'self'") || !strings.Contains(csp, "connect-src 'self' http: https:") {
-		t.Errorf("Content-Security-Policy = %q, want the app's strict policy that lets the browser reach a visitor's TorrServer", csp)
+		t.Errorf("Content-Security-Policy = %q, want the app's strict policy that lets the browser reach a visitor's torrent server", csp)
 	}
 	if got := res.Header().Get("Strict-Transport-Security"); got != "max-age=31536000; includeSubDomains" {
 		t.Errorf("Strict-Transport-Security = %q, want HSTS: Cloud Run serves HTTPS only", got)

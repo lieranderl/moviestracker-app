@@ -171,12 +171,13 @@ func TestTheBillboardLeavesRoomForTheFirstRow(t *testing.T) {
 
 // A torrent in "Recently added torrents" opens its title's page when
 // the title is known (from the torrent's data, or the app's own match),
-// and TorrServer when it is not.
+// and torrent server when it is not.
 func TestARecentTorrentOpensItsTitle(t *testing.T) {
 	list := []torrents.Torrent{
 		{Hash: "a", Title: "Dune", Added: time.Unix(3, 0), TMDB: torrents.TitleRef{Kind: "movie", ID: 438631}},
 		{Hash: "b", Title: "Andor", Added: time.Unix(2, 0)},
 		{Hash: "c", Title: "Unknown", Added: time.Unix(1, 0)},
+		{Hash: "d", State: torrents.StateFailed}, // was not added after all
 	}
 	page := func(hash string) string {
 		if hash == "b" {

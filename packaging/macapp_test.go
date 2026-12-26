@@ -26,8 +26,8 @@ func macApp(t *testing.T) (app, dmg string) {
 	if err := os.WriteFile(src, []byte("package main\n\nfunc main() { println(\"fake seedpipe\") }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// seedpipe's HLS build ships two universal programs, seedpipe and its
-	// HLS worker, with their licences.
+	// seedpipe's archive holds two universal programs, seedpipe and its HLS
+	// worker, with their licences.
 	seedpipe := t.TempDir()
 	for _, arch := range []string{"arm64", "amd64"} {
 		run(t, fake, []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0", "GO111MODULE=off"},
