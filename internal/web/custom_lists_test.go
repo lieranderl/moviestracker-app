@@ -77,6 +77,48 @@ func TestAUserAddsAMovieToTheirListFromItsPage(t *testing.T) {
 	}
 }
 
+// The list changed last comes first, so rows trade places after a change:
+// each is known by its list, or the browser would leave the ticks and the
+// keyboard's focus where they were, on another list.
+func TestEachListInThePickerIsKnownByItsRow(t *testing.T) {
+	h, session, users := favorites(t)
+	var ids []string
+	for _, name := range []string{"Weekend", "Kids"} {
+		l, err := users.CreateCustomList(context.Background(), "1098765", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, l.ID)
+	}
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		body := html.UnescapeString(send(t, h, method, "/api/lists/"+ids[0]+"/titles?type=movie&id=438631", session).Body.String())
+		for _, id := range ids {
+			_, row, ok := strings.Cut(body, `<li id="list-pick-`+id+`">`)
+			if row, _, _ = strings.Cut(row, "</li>"); !ok || !strings.Contains(row, `data-list="`+id+`"`) {
+				t.Errorf("%s: the row of list %s is not known by its list:\n%s", method, id, body)
+			}
+		}
+	}
+}
+
+// Why a change failed is no longer so once a later one was saved.
+func TestASavedChangeClearsWhyTheLastOneFailed(t *testing.T) {
+	h, session, users := favorites(t)
+	l, err := users.CreateCustomList(context.Background(), "1098765", "Weekend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []struct{ method, path, signals string }{
+		{http.MethodPost, "/api/lists/" + l.ID + "/titles?type=movie&id=438631", ""},
+		{http.MethodDelete, "/api/lists/" + l.ID + "/titles?type=movie&id=438631", ""},
+		{http.MethodPost, "/api/lists?type=movie&id=438631", `{"listName":"Kids"}`},
+	} {
+		if body := sendSignals(t, h, change.method, change.path, change.signals, session).Body.String(); !strings.Contains(body, `<div id="new-list-error"></div>`) {
+			t.Errorf("%s %s leaves an earlier reason in the dialog:\n%s", change.method, change.path, body)
+		}
+	}
+}
+
 func TestAUserMakesAListForAMovieFromItsPage(t *testing.T) {
 	h, session, users := favorites(t)
 	res := sendSignals(t, h, http.MethodPost, "/api/lists?type=movie&id=438631", `{"listName":"To show Anna"}`, session)

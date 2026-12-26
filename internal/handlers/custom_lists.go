@@ -245,8 +245,9 @@ func (cl *CustomLists) handlePicker(w http.ResponseWriter, r *http.Request) {
 	cl.patchPicker(w, r, uid, kind, id, nil)
 }
 
-// patchPicker patches a title's Add to list menu, and signals if any. A
-// store that does not answer leaves the menu without lists.
+// patchPicker patches a title's Add to list menu, and signals if any, and
+// clears why an earlier change failed. A store that does not answer leaves
+// the menu without lists.
 func (cl *CustomLists) patchPicker(w http.ResponseWriter, r *http.Request, uid, kind string, id int, signals map[string]any) {
 	picks, _ := cl.picks(r, uid, kind, id)
 	w.Header().Set("Cache-Control", "no-store")
@@ -254,6 +255,9 @@ func (cl *CustomLists) patchPicker(w http.ResponseWriter, r *http.Request, uid, 
 	if err := sse.PatchElementTempl(views.ListPicker(kind, id, picks)); err != nil {
 		slog.Warn("patching the list picker failed", "error", err)
 		return
+	}
+	if err := sse.PatchElementTempl(views.NewListError("")); err != nil {
+		slog.Warn("clearing a list error failed", "error", err)
 	}
 	if signals != nil {
 		if err := sse.MarshalAndPatchSignals(signals); err != nil {
