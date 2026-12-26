@@ -190,18 +190,25 @@ func (cl *CustomLists) handleCreate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return
 	}
+	// Looked up before the list is made, and kept with it: a title that
+	// cannot be added leaves no list behind.
+	var titles []store.ListTitle
+	if fromTitle {
+		title, ok := cl.title(w, r, uid, kind, id)
+		if !ok {
+			return
+		}
+		titles = append(titles, title)
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
 	defer cancel()
-	l, err := cl.store.CreateCustomList(ctx, uid, sig.ListName)
+	l, err := cl.store.CreateCustomList(ctx, uid, sig.ListName, titles...)
 	if err != nil {
 		patchListError(w, r, err)
 		return
 	}
 	if !fromTitle {
 		Navigate(w, r, "/lists/c/"+l.ID)
-		return
-	}
-	if !cl.add(w, r, uid, l.ID, kind, id) {
 		return
 	}
 	cl.patchPicker(w, r, uid, kind, id, map[string]any{"listName": ""})
@@ -284,41 +291,44 @@ func (cl *CustomLists) picks(r *http.Request, uid, kind string, id int) ([]views
 	return picks, err
 }
 
-// handleAdd puts a title in one of the user's lists, named and postered as
-// TMDB gives it in the user's language.
+// handleAdd puts a title in one of the user's lists.
 func (cl *CustomLists) handleAdd(w http.ResponseWriter, r *http.Request) {
 	uid, kind, id, ok := titleTarget(w, r, cl.user)
-	if !ok || !cl.add(w, r, uid, r.PathValue("id"), kind, id) {
+	if !ok {
+		return
+	}
+	title, ok := cl.title(w, r, uid, kind, id)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
+	defer cancel()
+	err := cl.store.AddToList(ctx, uid, r.PathValue("id"), title)
+	if errors.Is(err, store.ErrNoList) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		cl.resetPicker(patchListError(w, r, err), r, uid, kind, id)
 		return
 	}
 	cl.patchPicker(w, r, uid, kind, id, nil)
 }
 
-// add puts a title in list; when it cannot it answers the request itself
-// and returns false.
-func (cl *CustomLists) add(w http.ResponseWriter, r *http.Request, uid, list, kind string, id int) bool {
+// title is a title as lists keep it, named and postered as TMDB gives it in
+// the user's language; ok=false when TMDB does not, the request answered.
+func (cl *CustomLists) title(w http.ResponseWriter, r *http.Request, uid, kind string, id int) (store.ListTitle, bool) {
 	item, err := cl.catalog.Title(r.Context(), kind, id)
 	if errors.Is(err, tmdb.ErrNotFound) {
 		http.NotFound(w, r)
-		return false
+		return store.ListTitle{}, false
 	}
 	if err != nil {
 		slog.Warn("looking up a title on TMDB failed", "error", logError(err))
 		cl.resetPicker(PatchSaveError(w, r, i18n.T(r.Context(), "TMDB is not responding right now. Please try again.")), r, uid, kind, id)
-		return false
+		return store.ListTitle{}, false
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), progressTimeout)
-	defer cancel()
-	err = cl.store.AddToList(ctx, uid, list, store.ListTitle{Kind: kind, TMDBID: id, Title: item.Title, Poster: item.PosterPath})
-	if errors.Is(err, store.ErrNoList) {
-		http.NotFound(w, r)
-		return false
-	}
-	if err != nil {
-		cl.resetPicker(patchListError(w, r, err), r, uid, kind, id)
-		return false
-	}
-	return true
+	return store.ListTitle{Kind: kind, TMDBID: id, Title: item.Title, Poster: item.PosterPath}, true
 }
 
 // handleTakeOut takes a title out of one of the user's lists: on the list's

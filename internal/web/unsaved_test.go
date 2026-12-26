@@ -44,7 +44,7 @@ func (readOnlyStore) MarkEpisodes(context.Context, string, int, int, []int, bool
 func (readOnlyStore) SetFeedback(context.Context, string, store.Feedback, store.TitleRef, bool) error {
 	return errReadOnly
 }
-func (readOnlyStore) ResetFeedback(context.Context, string) error { return errReadOnly }
+func (readOnlyStore) ResetFeedback(context.Context, string) error            { return errReadOnly }
 func (readOnlyStore) RemoveCustomList(context.Context, string, string) error { return errReadOnly }
 func (readOnlyStore) ShareList(context.Context, string, string, bool) (store.CustomList, error) {
 	return store.CustomList{}, errReadOnly
@@ -177,6 +177,47 @@ func TestAddToListShowsTheListsAsKeptAfterAFailedChange(t *testing.T) {
 	check("adding to a full list", full, id, "false")
 	if !strings.Contains(full.Body.String(), "This list has 500 titles already.") {
 		t.Errorf("adding to a full list does not say why it failed:\n%s", full.Body)
+	}
+}
+
+// A list made from a title's page is for that title: when the title cannot
+// be looked up there is no list either, however often the user tries.
+func TestNoListIsMadeWithoutTheTitleItIsFor(t *testing.T) {
+	cfg := tmdbDown(t, newGoogle(t).config())
+	users := store.NewMemory()
+	cfg.Store = users
+	h := web.New(cfg)
+	session := signIn(t, h)
+	for range 2 {
+		wantUnsaved(t, "making a list while TMDB is down", sendSignals(t, h, http.MethodPost, "/api/lists?type=movie&id=438631", `{"listName":"Weekend"}`, session), tmdbSilent)
+	}
+	if lists, _ := users.CustomLists(context.Background(), "1098765"); len(lists) != 0 {
+		t.Errorf("trying twice while TMDB is down left %+v", lists)
+	}
+
+	users = store.NewMemory()
+	cfg = withTMDB(t, newGoogle(t).config())
+	cfg.Store = users
+	h = web.New(cfg)
+	if res := sendSignals(t, h, http.MethodPost, "/api/lists?type=movie&id=1", `{"listName":"Weekend"}`, signIn(t, h)); res.Code != http.StatusNotFound {
+		t.Errorf("a list for a movie TMDB does not have = %d, want 404", res.Code)
+	}
+	if lists, _ := users.CustomLists(context.Background(), "1098765"); len(lists) != 0 {
+		t.Errorf("a movie TMDB does not have left %+v", lists)
+	}
+}
+
+// The store may take the new list and then no more: the title goes in with
+// the list, not after it.
+func TestAListAndItsTitleAreKeptTogether(t *testing.T) {
+	cfg := withTMDB(t, newGoogle(t).config())
+	users := store.NewMemory()
+	cfg.Store = readOnlyStore{users}
+	h := web.New(cfg)
+	sendSignals(t, h, http.MethodPost, "/api/lists?type=movie&id=438631", `{"listName":"Weekend"}`, signIn(t, h))
+	lists, _ := users.CustomLists(context.Background(), "1098765")
+	if len(lists) != 1 || len(lists[0].Titles) != 1 || lists[0].Titles[0].Title != "Dune" {
+		t.Errorf("a list was kept without its title: %+v", lists)
 	}
 }
 

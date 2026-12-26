@@ -892,12 +892,11 @@ func readCustomList(snap *firestore.DocumentSnapshot) (CustomList, error) {
 const listCount = "listCount"
 
 // CreateCustomList implements Store.
-func (f *Firestore) CreateCustomList(ctx context.Context, uid, name string) (CustomList, error) {
-	name, err := checkListName(name)
+func (f *Firestore) CreateCustomList(ctx context.Context, uid, name string, titles ...ListTitle) (CustomList, error) {
+	l, err := newList(name, titles, f.opts.now().UTC())
 	if err != nil {
 		return CustomList{}, err
 	}
-	l := CustomList{ID: newID(), Name: name, Titles: []ListTitle{}, UpdatedAt: f.opts.now().UTC()}
 	err = f.accountTransaction(ctx, uid, func(ctx context.Context, tx *firestore.Transaction) error {
 		n, err := f.listCount(tx, uid)
 		if err != nil {

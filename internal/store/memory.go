@@ -464,13 +464,13 @@ func (m *Memory) SaveReleaseFilters(ctx context.Context, uid string, f ReleaseFi
 }
 
 // CreateCustomList implements Store.
-func (m *Memory) CreateCustomList(ctx context.Context, uid, name string) (CustomList, error) {
+func (m *Memory) CreateCustomList(ctx context.Context, uid, name string, titles ...ListTitle) (CustomList, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.checkAccountSession(ctx, uid); err != nil {
 		return CustomList{}, err
 	}
-	return m.user(uid).lists.create(name, m.opts.now().UTC())
+	return m.user(uid).lists.create(name, titles, m.opts.now().UTC())
 }
 
 // CustomLists implements Store.

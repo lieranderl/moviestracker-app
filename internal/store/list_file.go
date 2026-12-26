@@ -52,13 +52,13 @@ func (f *ListFile) change(uid string, change func(shelf) (bool, error)) error {
 }
 
 // CreateCustomList implements CustomListStore.
-func (f *ListFile) CreateCustomList(_ context.Context, uid, name string) (CustomList, error) {
+func (f *ListFile) CreateCustomList(_ context.Context, uid, name string, titles ...ListTitle) (CustomList, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var l CustomList
 	err := f.change(uid, func(s shelf) (bool, error) {
 		var err error
-		l, err = s.create(name, f.opts.now().UTC())
+		l, err = s.create(name, titles, f.opts.now().UTC())
 		return err == nil, err
 	})
 	if err != nil {

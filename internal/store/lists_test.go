@@ -44,6 +44,27 @@ func listTitles(l store.CustomList) []string {
 	return out
 }
 
+// A list can be made with a title in it, in one write: never without it.
+func TestAListIsMadeWithTheTitleItIsFor(t *testing.T) {
+	eachListStore(t, func(t *testing.T, s store.CustomListStore, uid string, _ *time.Time) {
+		ctx := context.Background()
+		if _, err := s.CreateCustomList(ctx, uid, "Broken", store.ListTitle{Kind: "book", TMDBID: 1}); err == nil {
+			t.Error("a list was made with a title no list can hold")
+		}
+		made, err := s.CreateCustomList(ctx, uid, "Weekend", duneTitle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lists, err := s.CustomLists(ctx, uid)
+		if err != nil || len(lists) != 1 || lists[0].ID != made.ID {
+			t.Fatalf("CustomLists() = %+v, %v; want only Weekend", lists, err)
+		}
+		if got := lists[0].Titles; len(got) != 1 || got[0].Title != "Dune" || got[0].Poster != "/d.jpg" || !got[0].AddedAt.Equal(now) {
+			t.Errorf("Weekend holds %+v, want Dune with its poster, added now", got)
+		}
+	})
+}
+
 func TestAUserMakesAListAndFillsItNewestFirst(t *testing.T) {
 	eachListStore(t, func(t *testing.T, s store.CustomListStore, uid string, clock *time.Time) {
 		ctx := context.Background()
