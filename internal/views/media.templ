@@ -514,7 +514,7 @@ templ sourcesSection(mediaType string, item tmdb.MediaItem, seasons []tmdb.Seaso
 				@JacRedCredit()
 			</span>
 		</div>
-		<div data-on:click={ torrentActions(ctx, TorrentAddURL(mediaType, id)) }
+		<div data-asks-on-click data-on:click={ torrentActions(ctx, TorrentAddURL(mediaType, id)) }
 			if !siteOf(ctx).Cloud {
 				data-indicator:sending
 			}

@@ -733,6 +733,7 @@ var ru = map[string]string{ // #nosec G101 -- interface texts about tokens and p
 	"TMDB rejected this key. Copy it again from your TMDB API settings.":         "TMDB отклонил этот ключ. Скопируйте его заново из настроек API TMDB.",
 	"The account could not be saved. Check that the data directory is writable.": "Не удалось сохранить учётную запись. Проверьте, что в папку данных можно писать.",
 	"The account could not be created. Reload the page and try again.":           "Не удалось создать учётную запись. Перезагрузите страницу и попробуйте ещё раз.",
+	"That did not work. Reload the page and try again.":                          "Не получилось. Перезагрузите страницу и попробуйте ещё раз.",
 	"The account was created; sign in to continue.":                              "Учётная запись создана; войдите, чтобы продолжить.",
 	"The test search at %s failed, so it was not saved: %v":                      "Пробный поиск на %s не удался, поэтому ничего не сохранено: %v",
 	"This Moviestracker has no JacRed key of its own.":                           "У этой копии Moviestracker нет собственного ключа JacRed.",

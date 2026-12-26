@@ -99,6 +99,7 @@ templ seasonsSection(t *tmdb.TVDetails, season *tmdb.Season, selected int) {
 			<nav
 				class="tabs tabs-box w-full sm:w-fit max-w-full flex-nowrap overflow-x-auto"
 				aria-label={ tr(ctx, "Seasons") }
+				data-asks-on-click
 				data-on:click={ seasonClick(t.ID) }
 				data-indicator:season-loading
 			>
