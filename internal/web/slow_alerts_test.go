@@ -84,6 +84,21 @@ func (s slowFeeds) Page(ctx context.Context, feed releases.Feed, page int) (tmdb
 	}
 }
 
+// slowPages is slowFeeds for the pages from one on; those before answer at
+// once.
+type slowPages struct {
+	releases.Source
+	from  int
+	delay time.Duration
+}
+
+func (s slowPages) Page(ctx context.Context, feed releases.Feed, page int) (tmdb.Page, error) {
+	if page < s.from {
+		return s.Source.Page(ctx, feed, page)
+	}
+	return slowFeeds{s.Source, s.delay}.Page(ctx, feed, page)
+}
+
 // slowSeries takes delay for each series, whoever still waits for it, as
 // TMDB's cache does.
 type slowSeries struct {
@@ -211,6 +226,71 @@ func TestALookThroughSlowFeedsGoesOnWithTheNextPage(t *testing.T) {
 		if bellCount(t, h, session); time.Since(start) > time.Second {
 			t.Errorf("with every feed read, the bell still takes %v", time.Since(start))
 		}
+	})
+}
+
+// A page of a feed slower than a whole look is still got past: the read one
+// look gave up on is there for a later one.
+func TestALookGetsPastAPageSlowerThanItself(t *testing.T) {
+	h, session, users := slowAlerts(t, func(cfg *web.Config) {
+		cfg.Releases = slowPages{Source: deepFeeds(), from: 2, delay: 5 * time.Second}
+		cfg.Sources.Details = airedSeries{}
+	})
+	follow(t, users, 1050) // on the third page
+	synctest.Test(t, func(t *testing.T) {
+		var last string
+		for range 8 {
+			last = bellCount(t, h, session)
+			time.Sleep(10 * time.Second) // the user reads the page
+		}
+		if last != "5" { // the one kept, one from each feed and the episode
+			t.Errorf("after eight pages opened the bell shows %q, want 5: the movie on the feeds' third page brings its alerts", last)
+		}
+	})
+}
+
+// A look cut short on one server and gone on with on another, which read the
+// feed before more releases came, skips none those pushed to a later page.
+func TestALookGoneOnWithOnAnotherServerSkipsNoRelease(t *testing.T) {
+	var feed []releases.Release
+	for i := range 60 { // three pages
+		feed = append(feed, releases.Release{ID: 1000 + i, Title: fmt.Sprint("Release ", i), FoundAt: now.Add(-time.Duration(i+1) * time.Minute)})
+	}
+	feeds := func(list []releases.Release) releases.Source {
+		return releases.NewMemory(map[releases.Feed][]releases.Release{releases.Latest: list})
+	}
+	first := &swappedFeeds{src: feeds(feed)}
+	var cfg web.Config
+	h, session, users := slowAlerts(t, func(c *web.Config) {
+		c.Releases = first
+		cfg = *c
+	})
+	if err := users.AddFavorite(context.Background(), "1098765", store.Favorite{Kind: "movie", TMDBID: 9, Title: "Elsewhere"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := bellCount(t, h, session); got != "1" { // reads every page
+		t.Fatalf("the bell shows %q, want the 1 unread alert", got)
+	}
+
+	// Five more releases push the second page's last to the third.
+	var more []releases.Release
+	for i := range 5 {
+		more = append(more, releases.Release{ID: 2000 + i, Title: fmt.Sprint("New ", i), FoundAt: now})
+	}
+	first.set(feeds(append(more, feed...)))
+	cfg.Releases = slowPages{Source: first, from: 3, delay: time.Minute}
+	second := web.New(cfg)
+	if err := users.AddFavorite(context.Background(), "1098765", store.Favorite{Kind: "movie", TMDBID: 1039, Title: "Pushed"}); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		if got := bellCount(t, second, session); got != "1" {
+			t.Errorf("the look cut short before the third page shows %q, want the 1 unread alert", got)
+		}
+		if got := bellCount(t, h, session); got != "2" {
+			t.Errorf("gone on with on the other server, the bell shows %q, want 2: the followed movie now on the third page", got)
+		}
+		time.Sleep(time.Minute) // the read still running ends in the bubble
 	})
 }
 

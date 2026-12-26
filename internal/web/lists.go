@@ -58,8 +58,9 @@ func (l releaseLists) ListPage(ctx context.Context, list tmdb.List, page int) (t
 
 // cachedFeeds keeps each page of the feeds read, in each language, for
 // feedTTL; requests that miss it at once share one read. Failed reads are
-// not kept. It holds at most every page of three feeds in two languages, so
-// it needs no other bound.
+// not kept. It holds at most every page of three feeds in two languages and,
+// of the deep ones (see deep), those read for the looks going on, all dropped
+// after deepTTL, so it needs no other bound.
 type cachedFeeds struct {
 	src     releases.Source
 	posters tmdb.PosterProvider // nil keeps the backend's posters
@@ -76,6 +77,7 @@ type feedPage struct {
 	feed releases.Feed
 	page int
 	lang i18n.Lang
+	look string // the look it was read for alone; "" for everyone
 }
 
 type cachedPage struct {
@@ -161,7 +163,18 @@ func (c *cachedFeeds) deep() *cachedFeeds {
 
 // Page implements releases.Source.
 func (c *cachedFeeds) Page(ctx context.Context, feed releases.Feed, page int) (tmdb.Page, error) {
-	key := feedPage{feed: feed, page: page, lang: i18n.FromContext(ctx)}
+	return c.page(ctx, feedPage{feed: feed, page: page, lang: i18n.FromContext(ctx)})
+}
+
+// pagesOf reads pages for one look alone, by its ID, so none is older than
+// the look; "" reads those for everyone.
+func (c *cachedFeeds) pagesOf(look string) func(context.Context, releases.Feed, int) (tmdb.Page, error) {
+	return func(ctx context.Context, feed releases.Feed, page int) (tmdb.Page, error) {
+		return c.page(ctx, feedPage{feed: feed, page: page, lang: i18n.FromContext(ctx), look: look})
+	}
+}
+
+func (c *cachedFeeds) page(ctx context.Context, key feedPage) (tmdb.Page, error) {
 	c.mu.Lock()
 	hit, ok := c.pages[key]
 	c.mu.Unlock()
@@ -171,7 +184,7 @@ func (c *cachedFeeds) Page(ctx context.Context, feed releases.Feed, page int) (t
 	// The shared read is not cut short when the request that started it
 	// goes away: the others still wait for it, each as long as it may.
 	read := c.reading.DoChan(fmt.Sprint(key), func() (any, error) {
-		p, err := c.src.Page(context.WithoutCancel(ctx), feed, page)
+		p, err := c.src.Page(context.WithoutCancel(ctx), key.feed, key.page)
 		if err != nil {
 			return tmdb.Page{}, err
 		}

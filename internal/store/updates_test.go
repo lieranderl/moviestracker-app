@@ -200,7 +200,7 @@ func TestAlertsRememberHowFarTheyLookedThroughTheFeeds(t *testing.T) {
 		first := store.AlertCheckpoints{
 			Library: "a", Feeds: map[string]time.Time{"dvmovies": now, "hdr10movies": now.Add(-time.Hour)},
 			Known: map[string][]int{"dvmovies": {438631}, "hdr10movies": {329865, 438631}},
-			Begun: map[string]store.BegunLook{"hdr10movies": {Newest: now, Pages: 3, Known: []int{438631}}},
+			Begun: map[string]store.BegunLook{"hdr10movies": {ID: "first", Newest: now, Pages: 3, Known: []int{438631}}},
 		}
 		if err := s.SaveAlertCheckpoints(ctx, uid, first); err != nil {
 			t.Fatal(err)
@@ -208,7 +208,7 @@ func TestAlertsRememberHowFarTheyLookedThroughTheFeeds(t *testing.T) {
 		next := store.AlertCheckpoints{
 			Library: "b", Feeds: map[string]time.Time{"dvmovies": now.Add(time.Minute)},
 			Known: map[string][]int{"dvmovies": {329865, 438631}},
-			Begun: map[string]store.BegunLook{"latesttorrentsmovies": {Newest: now.Add(-time.Minute), Pages: 15, Known: []int{95396, 603}}},
+			Begun: map[string]store.BegunLook{"latesttorrentsmovies": {ID: "second", Newest: now.Add(-time.Minute), Pages: 15, Known: []int{95396, 603}}},
 		}
 		if err := s.SaveAlertCheckpoints(ctx, uid, next); err != nil {
 			t.Fatal(err)
@@ -220,7 +220,7 @@ func TestAlertsRememberHowFarTheyLookedThroughTheFeeds(t *testing.T) {
 		if got.Library != "b" || len(got.Feeds) != 1 || !got.Feeds["dvmovies"].Equal(now.Add(time.Minute)) {
 			t.Errorf("checkpoints = %+v, want library b with dvmovies at %v only", got, now.Add(time.Minute))
 		}
-		if begun := got.Begun["latesttorrentsmovies"]; len(got.Begun) != 1 || begun.Pages != 15 || !begun.Newest.Equal(now.Add(-time.Minute)) {
+		if begun := got.Begun["latesttorrentsmovies"]; len(got.Begun) != 1 || begun.ID != "second" || begun.Pages != 15 || !begun.Newest.Equal(now.Add(-time.Minute)) {
 			t.Errorf("looks cut short = %+v, want only the latest feed's, after 15 pages", got.Begun)
 		}
 		if len(got.Known) != 1 || !slices.Equal(got.Known["dvmovies"], []int{329865, 438631}) || !slices.Equal(got.Begun["latesttorrentsmovies"].Known, []int{95396, 603}) {

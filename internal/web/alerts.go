@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -154,12 +155,16 @@ func (a *app) lookThrough(ctx context.Context, feed releases.Feed, last feedLook
 		scan, look.err = a.scanFeed(ctx, a.feeds.Page, feed, last, alerting, choice.On, 1)
 	}
 	if look.err == nil && !scan.done {
-		page := a.feeds.src.Page // goes on: pages this server kept may be older than those another read
-		if fresh {
-			page = a.feeds.deep().Page
-		}
+		// Going on, it takes no page kept for others: this server may have
+		// read that before another one read the pages the look has been
+		// through. Those read for the look itself are later than these, also
+		// one it gave up on, which is kept for it once it comes.
+		page := a.feeds.deep().pagesOf(last.begun.ID)
 		scan, look.err = a.scanFeed(ctx, page, feed, last, alerting, choice.On, alertPages)
 		look.begun = scan.BegunLook
+		if look.begun.ID == "" {
+			look.begun.ID = rand.Text()
+		}
 		a.localizeAlerts(ctx, scan.found)
 	}
 	if !choice.Off { // a feed turned off is still read, so it alerts only for later releases once on

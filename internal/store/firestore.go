@@ -1619,7 +1619,8 @@ func (f *Firestore) AlertCheckpoints(ctx context.Context, uid string) (AlertChec
 		look, _ := v.(map[string]any)
 		newest, _ := look["newest"].(time.Time)
 		if pages, _ := look["pages"].(int64); pages > 0 {
-			c.Begun[feed] = BegunLook{Newest: newest, Pages: int(pages), Known: intList(look["known"])}
+			id, _ := look["id"].(string)
+			c.Begun[feed] = BegunLook{ID: id, Newest: newest, Pages: int(pages), Known: intList(look["known"])}
 		}
 	}
 	return c, nil
@@ -1645,7 +1646,7 @@ func (f *Firestore) SaveAlertCheckpoints(ctx context.Context, uid string, c Aler
 	}
 	begun := make(map[string]any, len(c.Begun))
 	for feed, look := range c.Begun {
-		begun[feed] = map[string]any{"newest": look.Newest.UTC(), "pages": look.Pages, "known": look.Known}
+		begun[feed] = map[string]any{"id": look.ID, "newest": look.Newest.UTC(), "pages": look.Pages, "known": look.Known}
 	}
 	// Merging on the field replaces it whole, dropping feeds no longer kept.
 	data := map[string]any{"alertCheckpoints": map[string]any{"library": c.Library, "feeds": feeds, "known": c.Known, "begun": begun}}

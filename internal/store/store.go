@@ -512,8 +512,9 @@ type AlertCheckpoints struct {
 // BegunLook is where a look through a feed that was cut short goes on:
 // after its first Pages pages. Newest is the newest release it saw, which
 // the feed is looked through to once the look ends, and Known the followed
-// movies of that time it saw.
+// movies of that time it saw. ID tells it from every other look, until it ends.
 type BegunLook struct {
+	ID     string
 	Newest time.Time
 	Pages  int
 	Known  []int
