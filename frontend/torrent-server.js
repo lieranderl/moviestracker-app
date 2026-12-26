@@ -142,6 +142,30 @@ window.tsResetAdd = async (el) => {
   if (!signal.aborted) tell(el, "ts-added", { adding: false, ok: false, problem: "", status: 0 });
 };
 
+// addAll adds jobs ({ link } or { file }) a few at a time and returns their
+// results in order. seedpipe downloads two .torrent files at a time, and a link
+// that waits for its turn loses that time. Once it answers nothing at all, the
+// rest are not tried.
+const addAll = async (jobs, add, signal) => {
+  const results = [];
+  let answered = 0;
+  let silent = null;
+  const run = async (i) => {
+    const before = answered;
+    results[i] = silent ?? (await add(jobs[i]));
+    if (results[i].problem !== "timeout") answered++;
+    else if (answered === before) silent = results[i];
+  };
+  const work = (queue, width) =>
+    Promise.all(Array.from({ length: width }, async () => {
+      while (queue.length && !signal.aborted) await run(queue.shift());
+    }));
+  const web = [], others = [];
+  jobs.forEach(({ link }, i) => (/^http/i.test(link ?? "") ? web : others).push(i));
+  await Promise.all([work(web, 2), work(others, 4)]);
+  return results;
+};
+
 // tsAddTorrent sends the form's torrents straight to the user's server.
 // Datastar owns the progress, errors and list refresh through ts-added events.
 window.tsAddTorrent = async (el, url, { link = "", title = "", poster = "", file, links, files, mediaId, mediaType } = {}) => {
@@ -178,14 +202,14 @@ window.tsAddTorrent = async (el, url, { link = "", title = "", poster = "", file
     }
     if (accepted.length > 1) title = poster = "";
     let addedCount = 0, failure = {};
-    for (const { link, file } of accepted) {
-      const result = await seedpipe.add(url, { link, file, title, poster, mediaId, mediaType }, signal);
-      if (signal.aborted) return;
-      if (result.problem) {
+    const results = await addAll(accepted, ({ link, file }) => seedpipe.add(url, { link, file, title, poster, mediaId, mediaType }, signal), signal);
+    if (signal.aborted) return;
+    accepted.forEach(({ link, file }, i) => {
+      if (results[i].problem) {
         failed.push((file?.name || link).slice(0, 512));
-        failure = result;
+        failure = results[i];
       } else addedCount++;
-    }
+    });
     tell(el, "ts-added", { adding: false, ok: addedCount > 0 && !refused.length && !failed.length, problem: failure.problem || (refused.length ? "input" : ""), status: failure.status || 0, added:addedCount, refused, failed, engine });
   } finally {
     if (adding.get(el) === signal) adding.delete(el);

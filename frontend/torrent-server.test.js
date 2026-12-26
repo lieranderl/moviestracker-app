@@ -195,6 +195,43 @@ test("the shared add form sends multiple links and files directly to the server"
   expect(events.at(-1)).toMatchObject({ ok: true, added: 3 });
 });
 
+// seedpipe downloads two links at a time, and holds a slow magnet 3 seconds.
+test("a long list goes a few at a time, links two at a time", async () => {
+  let links = 0, magnets = 0, mostLinks = 0, mostMagnets = 0;
+  requests.mockImplementation(async (_, init) => {
+    const magnet = JSON.parse(init.body).link.startsWith("magnet:");
+    if (magnet) mostMagnets = Math.max(mostMagnets, ++magnets);
+    else mostLinks = Math.max(mostLinks, ++links);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    if (magnet) magnets--;
+    else links--;
+    return JSON.parse(init.body).link.includes("dead") ? Response.json({ title: "no" }, { status: 502 }) : Response.json({ info_hash: hash });
+  });
+  const { el, events } = form();
+  const list = [...Array(12)].map((_, i) => `magnet:?xt=urn:btih:${String(i).padStart(40, "0")}`);
+  const web = [...Array(5)].map((_, i) => `https://tracker.example/${i % 2 ? "dead" : "good"}${i}.torrent`);
+  await client.tsAddTorrent(el, server, { links: [...web, ...list].join("\n") });
+  expect(requests).toHaveBeenCalledTimes(17);
+  expect(mostLinks).toBe(2);
+  expect(mostMagnets).toBe(4);
+  expect(events.at(-1)).toMatchObject({ added: 15, failed: [web[1], web[3]], problem: "status", status: 502 });
+});
+
+test("a server that answers nothing is not asked for every torrent of a list", async () => {
+  const wait = globalThis.setTimeout;
+  globalThis.setTimeout = (done, ms) => wait(done, ms === 30000 ? 5 : ms);
+  try {
+    requests.mockImplementation((_, init) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new DOMException("", "AbortError")))));
+    const { el, events } = form();
+    const list = [...Array(20)].map((_, i) => `magnet:?xt=urn:btih:${String(i).padStart(40, "0")}`);
+    await client.tsAddTorrent(el, server, { links: list.join("\n") });
+    expect(requests.mock.calls.length).toBeLessThan(9);
+    expect(events.at(-1)).toMatchObject({ added: 0, failed: list, problem: "timeout" });
+  } finally {
+    globalThis.setTimeout = wait;
+  }
+});
+
 test("a batch adds valid entries and continues after a failure", async () => {
   const { el, events } = form();
   serve((_, init) => new Response(added, { status: init.body.includes("two.torrent") ? 500 : 200 }));

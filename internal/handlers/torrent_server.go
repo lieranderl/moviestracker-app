@@ -206,33 +206,53 @@ func torrentLink(link string) bool {
 // torrentAdd is one link or file of the Add Torrents form.
 type torrentAdd struct {
 	name string
+	web  bool // a link to a .torrent file, which the engine downloads first
 	add  func(ctx context.Context) error
 }
 
 // addAll adds them a few at a time and returns the names of those that were
 // not added, in order. Each has its own time, so a slow one leaves the others
-// theirs; once the engine does not answer at all, the rest are not tried.
+// theirs; once the engine answers nothing at all, the rest are not tried.
 func addAll(ctx context.Context, adds []torrentAdd) []string {
 	errs := make([]error, len(adds))
+	var answered atomic.Int64
 	var silent atomic.Bool
-	var group errgroup.Group
-	group.SetLimit(8)
-	for i, a := range adds {
-		group.Go(func() error {
-			if silent.Load() {
-				errs[i] = errors.New("the engine does not answer")
-				return nil
-			}
-			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			defer cancel()
-			errs[i] = a.add(ctx)
-			if errs[i] != nil && ctx.Err() != nil {
-				silent.Store(true)
-			}
+	// seedpipe downloads two .torrent files at a time, and one that waits for
+	// its turn loses that time.
+	var web, others errgroup.Group
+	web.SetLimit(2)
+	others.SetLimit(8)
+	run := func(i int) error {
+		if silent.Load() {
+			errs[i] = errors.New("the engine does not answer")
 			return nil
-		})
+		}
+		before := answered.Load()
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		errs[i] = adds[i].add(ctx)
+		if errs[i] == nil || ctx.Err() == nil {
+			answered.Add(1)
+		} else if answered.Load() == before {
+			silent.Store(true)
+		}
+		return nil
 	}
-	_ = group.Wait()
+	// Each group blocks while it is full: the links must not hold up the rest.
+	others.Go(func() error {
+		for i := range adds {
+			if adds[i].web {
+				web.Go(func() error { return run(i) })
+			}
+		}
+		return web.Wait()
+	})
+	for i := range adds {
+		if !adds[i].web {
+			others.Go(func() error { return run(i) })
+		}
+	}
+	_ = others.Wait()
 	var failed []string
 	for i, err := range errs {
 		if err != nil {
@@ -297,12 +317,12 @@ func (s *Server) handleTorrentServerAdd(w http.ResponseWriter, r *http.Request) 
 	engine := s.torrentEngine()
 	var adds []torrentAdd
 	for _, link := range links {
-		adds = append(adds, torrentAdd{link, func(ctx context.Context) error {
+		adds = append(adds, torrentAdd{link, strings.HasPrefix(strings.ToLower(link), "http"), func(ctx context.Context) error {
 			return engine.Add(ctx, torrents.Add{Link: link, Title: title})
 		}})
 	}
 	for _, f := range files {
-		adds = append(adds, torrentAdd{f.name, func(ctx context.Context) error {
+		adds = append(adds, torrentAdd{f.name, false, func(ctx context.Context) error {
 			return engine.Upload(ctx, f.name, f.data, title)
 		}})
 	}

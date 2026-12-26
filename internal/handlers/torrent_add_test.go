@@ -133,14 +133,15 @@ func TestOnlyLinksSeedpipeTakesAreOfferedAndSent(t *testing.T) {
 // slowSeedpipe is the network to a seedpipe whose magnets no peer has sent
 // the info of yet. Like seedpipe it takes a magnet at once and holds the
 // answer for wait_seconds (20 when not given), then says it keeps looking.
-// The site of a .torrent link does not answer it either: it gives up on that
-// after 20 seconds, whatever wait_seconds says.
+// It fetches two .torrent links at a time and gives up on each 20 seconds after
+// it was asked, its turn included: a site named dead never answers.
 type slowSeedpipe struct {
 	silent bool // it answers nothing at all, as a computer that sleeps
 
-	mu    sync.Mutex
-	taken []string
-	lost  map[string]bool // magnets it no longer knows
+	mu      sync.Mutex
+	taken   []string
+	lost    map[string]bool // magnets it no longer knows
+	fetches chan struct{}
 }
 
 func (s *slowSeedpipe) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -177,16 +178,39 @@ func (s *slowSeedpipe) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 			s.taken = append(s.taken, hash)
 		}
+		if s.fetches == nil {
+			s.fetches = make(chan struct{}, 2)
+		}
 		s.mu.Unlock()
+		over := time.After(wait)
+		fetched := false
+		if !magnet {
+			select {
+			case s.fetches <- struct{}{}:
+				if !strings.Contains(add.Link, "//dead") {
+					time.Sleep(time.Second)
+					fetched = true
+				}
+				defer func() { <-s.fetches }()
+			case <-over:
+				over = time.After(0)
+			}
+		}
 		var err error
-		select {
-		case <-r.Context().Done():
-			err = r.Context().Err()
-		case <-time.After(wait):
+		if !fetched {
+			select {
+			case <-r.Context().Done():
+				err = r.Context().Err()
+			case <-over:
+			}
 		}
 		s.mu.Lock()
 		if err != nil {
 			return nil, err
+		}
+		if fetched {
+			_, _ = rec.WriteString(`{}`)
+			break
 		}
 		if !magnet {
 			rec.WriteHeader(http.StatusBadGateway)
@@ -258,6 +282,21 @@ func TestALongListOfSlowMagnetsIsAnsweredWithinAMinute(t *testing.T) {
 		}
 		if len(engine.taken) != 40 || !strings.Contains(body, "Added to seedpipe: 40 torrents.") {
 			t.Errorf("seedpipe was given %d of 40 magnets:\n%s", len(engine.taken), body)
+		}
+	})
+}
+
+// seedpipe fetches two links at a time, and one that waits for its turn loses
+// that time: more at once would fail good links because of dead ones.
+func TestDeadLinksDoNotTakeTheGoodOnesWithThem(t *testing.T) {
+	onSlowSeedpipe(t, func(t *testing.T, l *local, _ *slowSeedpipe) {
+		links := []string{"https://dead.example/1.torrent", "https://dead.example/2.torrent", "https://dead.example/3.torrent"}
+		for i := range 6 {
+			links = append(links, fmt.Sprintf("https://site.example/%d.torrent", i))
+		}
+		body := addForm(t, l, l.admin(t), strings.Join(links, "\n"), "", nil).Body.String()
+		if want := "Added to seedpipe: 6 torrents. seedpipe could not add: https://dead.example/1.torrent, https://dead.example/2.torrent, https://dead.example/3.torrent."; !strings.Contains(body, want) {
+			t.Errorf("the answer lacks %q:\n%s", want, body)
 		}
 	})
 }
