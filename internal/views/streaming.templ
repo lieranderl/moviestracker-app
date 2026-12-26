@@ -129,9 +129,9 @@ const torrQueueFetch = `$playerOpen && $activeHash && @get('/api/torrents/queue?
 // torrWheelVolume turns the volume up as the wheel or the fingers go up,
 // down as they go down: 5% a mouse notch, finer on a trackpad. Macs scroll
 // "naturally" (inverted: fingers up scroll down), which Safari reports and
-// other browsers leave to guess from the platform. Over an open menu the
-// wheel scrolls the menu instead.
-const torrWheelVolume = `if (!evt.deltaY || evt.target.closest('.dropdown-content')) return
+// other browsers leave to guess from the platform. Over an open menu or an
+// error the wheel scrolls that instead.
+const torrWheelVolume = `if (!evt.deltaY || evt.target.closest('.dropdown-content, [role=alert]')) return
 evt.preventDefault()
 const inverted = evt.webkitDirectionInvertedFromDevice ?? (` + onMac + `)
 const px = (evt.deltaMode ? evt.deltaY * 40 : evt.deltaY) * (inverted ? -1 : 1)
@@ -908,9 +908,9 @@ templ torrPlayerModalFor(browser bool) {
 			<span class="loading loading-spinner loading-lg text-primary absolute inset-0 m-auto pointer-events-none" aria-hidden="true" data-show={ playerBusy(browser) + " && !$_unplayable && !$_hlsProblem" }></span>
 			<p id="player-buffering-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-text={ playerBusy(browser) + " && !$_unplayable && !$_hlsProblem ? " + trJS(ctx, "Buffering") + " : ''" }></p>
 			<!-- The browser refused the stream (player.js names the format it cannot decode). -->
-			<div class="absolute inset-0 z-20 grid place-items-center p-6 bg-base-content/90" data-show="$_unplayable" role="alert">
+			<div class="absolute inset-0 z-20 grid place-items-center overflow-y-auto p-3 sm:p-6 bg-base-content/90" data-show="$_unplayable" role="alert">
 				<div class="max-w-md text-center space-y-2 text-base-100">
-					@Icon("circle-alert", "size-8 mx-auto text-warning")
+					@Icon("circle-alert", "size-8 mx-auto text-warning max-sm:hidden")
 					<p class="font-semibold">{ tr(ctx, "This browser cannot play") } <span data-text="$_unplayable"></span> { tr(ctx, "of this file.") }</p>
 					<div data-show={ hlsPlayable + " && $playKind !== 'hls'" }>
 						<button
@@ -930,9 +930,9 @@ templ torrPlayerModalFor(browser bool) {
 				</div>
 			</div>
 			<!-- The torrent server could not run the conversion (player.js names why). -->
-			<div class="absolute inset-0 z-20 grid place-items-center p-6 bg-base-content/90" data-show="$_hlsProblem && !$_unplayable" role="alert">
+			<div class="absolute inset-0 z-20 grid place-items-center overflow-y-auto p-3 sm:p-6 bg-base-content/90" data-show="$_hlsProblem && !$_unplayable" role="alert">
 				<div class="max-w-md text-center space-y-3 text-base-100">
-					@Icon("circle-alert", "size-8 mx-auto text-warning")
+					@Icon("circle-alert", "size-8 mx-auto text-warning max-sm:hidden")
 					<p class="font-semibold" data-text={ hlsProblemText(ctx) }></p>
 					<div class="flex flex-wrap justify-center gap-2">
 						<button type="button" class="btn btn-sm btn-secondary gap-1.5" data-show="$_hlsProblem !== 'unconvertible' && $_hlsProblem !== 'unavailable'" data-on:click={ "$_hlsProblem = ''\n" + playerStart(browser) }>

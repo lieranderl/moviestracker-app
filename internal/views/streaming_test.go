@@ -695,14 +695,29 @@ func TestALongTrackMenuScrollsInsideThePlayer(t *testing.T) {
 	}
 }
 
-func TestTheWheelScrollsAnOpenMenuInsteadOfTurningTheVolume(t *testing.T) {
+// On a phone the video is lower than an error over it is long, and the player
+// clips it: the error has to scroll for its buttons to be in reach.
+func TestAnErrorOverTheVideoScrollsInsideThePlayer(t *testing.T) {
+	out := torrPage(t, true)
+	for _, shown := range []string{"$_unplayable", "$_hlsProblem && !$_unplayable"} {
+		panel := regexp.MustCompile(`<div class="([^"]*)" data-show="` + regexp.QuoteMeta(shown) + `" role="alert">`).FindStringSubmatch(out)
+		if panel == nil {
+			t.Fatalf("the player has no error shown on %s", shown)
+		}
+		if !strings.Contains(panel[1], "overflow-y-auto") {
+			t.Errorf("the error shown on %s cannot scroll: %s", shown, panel[1])
+		}
+	}
+}
+
+func TestTheWheelScrollsAMenuOrAnErrorInsteadOfTurningTheVolume(t *testing.T) {
 	wheel := regexp.MustCompile(`data-ref:_player[^<]*data-on:wheel="([^"]*)"`).FindStringSubmatch(torrPage(t, true))
 	if wheel == nil {
 		t.Fatal("the player has no wheel handler")
 	}
-	guard := strings.Index(wheel[1], "evt.target.closest('.dropdown-content')")
+	guard := strings.Index(wheel[1], "evt.target.closest('.dropdown-content, [role=alert]')")
 	if guard < 0 || guard > strings.Index(wheel[1], "evt.preventDefault()") {
-		t.Errorf("the wheel is taken from an open menu: %s", wheel[1])
+		t.Errorf("the wheel is taken from an open menu or an error: %s", wheel[1])
 	}
 }
 
