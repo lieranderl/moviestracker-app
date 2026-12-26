@@ -30,13 +30,14 @@ func tagOf(t *testing.T, out, id string) string {
 
 // Once a server answers, the page opens on its torrents: a one-line bar
 // names the server and its connection, and the servers and their connection
-// details fold behind it.
+// details fold behind it. Once the last server is removed nothing is picked:
+// the bar goes, whatever the server answered before, and the explanation shows.
 func TestAConnectedStreamingPageOpensOnItsTorrents(t *testing.T) {
 	out := html.UnescapeString(render(t, views.WebTorrentServerPage(testUser, twoServers)))
 
 	bar := tagOf(t, out, "ts-bar")
-	if !strings.Contains(bar, `data-show="$tsStatus.ok || $tsStatus.checking"`) {
-		t.Errorf("the bar does not show while a server is checked or connected: %s", bar)
+	if !strings.Contains(bar, `data-show="$tsSelected && ($tsStatus.ok || $tsStatus.checking)"`) {
+		t.Errorf("the bar does not show just while a picked server is checked or connected: %s", bar)
 	}
 	barBody := out[strings.Index(out, `id="ts-bar"`):]
 	barBody, _, _ = strings.Cut(barBody, `id="ts-manage"`)
@@ -54,8 +55,8 @@ func TestAConnectedStreamingPageOpensOnItsTorrents(t *testing.T) {
 	}
 
 	manage := tagOf(t, out, "ts-manage")
-	if !strings.Contains(manage, `data-show="!($tsStatus.ok || $tsStatus.checking) || $_tsManageOpen || $tsAddOpen"`) {
-		t.Errorf("the servers do not fold away once connected: %s", manage)
+	if !strings.Contains(manage, `data-show="!$tsSelected || !($tsStatus.ok || $tsStatus.checking) || $_tsManageOpen || $tsAddOpen"`) {
+		t.Errorf("the servers do not fold away just while one is connected: %s", manage)
 	}
 	order := []string{`id="ts-bar"`, `id="ts-manage"`, `id="ts-servers"`, `id="ts-status"`, `id="ts-torrents-box"`}
 	at := -1

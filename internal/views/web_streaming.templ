@@ -89,7 +89,7 @@ templ WebTorrentServerPage(user *auth.User, servers []store.TorrentServer) {
 					</div>
 				</header>
 				@WebTorrentServerBar(servers)
-				<div id="ts-manage" class="space-y-6" data-attr:inert="$_tsSaving" data-show="!($tsStatus.ok || $tsStatus.checking) || $_tsManageOpen || $tsAddOpen" data-effect={ webTorrentServerFollow }>
+				<div id="ts-manage" class="space-y-6" data-attr:inert="$_tsSaving" data-show="!$tsSelected || !($tsStatus.ok || $tsStatus.checking) || $_tsManageOpen || $tsAddOpen" data-effect={ webTorrentServerFollow }>
 					@WebTorrentServers(servers)
 					@webTorrentServerForm()
 					@webTorrentServerStatus()
@@ -142,7 +142,7 @@ templ WebTorrentServerBar(servers []store.TorrentServer) {
 			urls = append(urls, jsString(s.URL))
 		}
 	}}
-	<div id="ts-bar" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-box bg-base-200/60 border border-base-content/10 px-4 py-2" data-show="$tsStatus.ok || $tsStatus.checking">
+	<div id="ts-bar" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-box bg-base-200/60 border border-base-content/10 px-4 py-2" data-show="$tsSelected && ($tsStatus.ok || $tsStatus.checking)">
 		@Icon("server", "size-4 text-primary shrink-0")
 		<span class="font-semibold min-w-0 truncate">
 			// First, so that the patch after a server was added keeps it apart from
