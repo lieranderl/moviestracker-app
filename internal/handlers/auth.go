@@ -200,7 +200,7 @@ func ToSignIn(w http.ResponseWriter, r *http.Request, signIn string) {
 	if views.IsCloud(r.Context()) {
 		signIn = SignInFrom(r, signIn)
 	}
-	http.Redirect(w, r, signIn, http.StatusSeeOther)
+	http.Redirect(w, r, signIn, http.StatusSeeOther) // #nosec G710 -- a fixed path on this server; only the query is the visitor's
 }
 
 // SignInFrom is the address of the cloud web app's sign-in page signIn, told
