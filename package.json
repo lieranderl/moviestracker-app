@@ -12,11 +12,11 @@
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",
     "daisyui": "5.8.3",
-    "lucide": "1.88.0",
-    "simple-icons": "16.40.0",
+    "lucide": "1.91.0",
+    "simple-icons": "16.41.0",
     "tailwindcss": "4.3.5"
   },
   "dependencies": {
-    "hls.js": "^1.7.4"
+    "hls.js": "^1.7.5"
   }
 }
