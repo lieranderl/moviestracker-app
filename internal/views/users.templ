@@ -14,7 +14,7 @@ type UsersView struct {
 	Accounts []UserRow
 }
 
-const usersSignals = `{newUsername: '', newName: '', newPassword: '', newRole: 'viewer', resetFor: '', resetName: '', resetPassword: '', resetOpen: false}`
+const usersSignals = `{newUsername: '', newName: '', newPassword: '', newRole: 'viewer', resetFor: '', resetName: '', resetPassword: '', resetError: '', resetOpen: false}`
 
 // UsersPage lets administrators add accounts, reset passwords, change roles
 // and delete accounts.
@@ -103,7 +103,7 @@ templ userRow(u UserRow, me bool) {
 					class="btn btn-ghost btn-xs"
 					data-user={ u.Username }
 					data-name={ u.Name }
-					data-on:click="$resetFor = el.dataset.user; $resetName = el.dataset.name; $resetPassword = ''; $resetOpen = true"
+					data-on:click="$resetFor = el.dataset.user; $resetName = el.dataset.name; $resetPassword = ''; $resetError = ''; $resetOpen = true"
 				>
 					@Icon("key-round", "size-3.5")
 					{ tr(ctx, "Reset password") }
@@ -184,13 +184,15 @@ templ addUserForm(st SourceStatus) {
 	</section>
 }
 
+// resetPasswordDialog stays open when a reset is refused, and says why itself:
+// the page behind it is dimmed and may be scrolled away.
 templ resetPasswordDialog() {
-	@modalDialog("users-reset-modal", "resetOpen", "", "$resetPassword = ''", "max-w-md", nil) {
+	@modalDialog("users-reset-modal", "resetOpen", "", "$resetPassword = ''; $resetError = ''", "max-w-md", nil) {
 		@modalHeader("users-reset-modal", tr(ctx, "Reset password"), "key-round", "text-primary")
 		<form
 			class="mt-4 space-y-4"
 			data-indicator:resetting
-			data-on:submit="@post('/api/settings/users/' + encodeURIComponent($resetFor) + '/password', {filterSignals: {include: /^resetPassword$/}})"
+			data-on:submit="$resetError = ''; @post('/api/settings/users/' + encodeURIComponent($resetFor) + '/password', {filterSignals: {include: /^resetPassword$/}})"
 		>
 			<p class="text-sm text-base-content/70">
 				{ tr(ctx, "A new password for") } <strong data-text="$resetName"></strong>. { tr(ctx, "They are signed out of every browser and sign in again with it.") }
@@ -200,6 +202,10 @@ templ resetPasswordDialog() {
 				<input type="password" required minlength="10" autocomplete="new-password" class="input w-full" data-bind="resetPassword"/>
 				<p class="label">{ tr(ctx, "At least 10 characters") }</p>
 			</fieldset>
+			<div role="alert" aria-live="assertive" class="alert alert-error alert-soft text-sm py-2.5 hidden" data-class:hidden="!$resetError">
+				@Icon("circle-alert", "size-4")
+				<span data-text="$resetError"></span>
+			</div>
 			<div class="modal-action">
 				<button type="button" class="btn btn-ghost btn-sm" data-on:click="$resetOpen = false">{ tr(ctx, "Cancel") }</button>
 				<button type="submit" class="btn btn-primary btn-sm" data-attr:disabled="$resetting">

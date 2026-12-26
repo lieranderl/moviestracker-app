@@ -143,7 +143,10 @@ func (s *Server) handleUserAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.accounts.SetPassword(username, sig.Password); err != nil {
-			s.patchUsers(w, r, me, accountProblem(r.Context(), err), map[string]any{"resetPassword": ""})
+			// The dialog is still open over the page, so it says why itself.
+			why := accountProblem(r.Context(), err)
+			s.patchUsers(w, r, me, views.SourceStatus{},
+				map[string]any{"resetPassword": "", "resetError": i18n.Tf(r.Context(), why.Message, why.Args...)})
 			return
 		}
 		st := succeeded("New password saved; %s is signed out everywhere.", accountName(s.accounts, username))

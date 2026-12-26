@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -128,6 +129,45 @@ func TestAPasswordThatIsTooLongIsRefusedWithTheReason(t *testing.T) {
 	}
 	if rr := l.action(t, "/api/settings/users/anna/password", `{"resetPassword":"`+longest+`"}`, admin); !strings.Contains(rr.Body.String(), "New password saved") {
 		t.Errorf("a password of 72 bytes was refused:\n%s", rr.Body)
+	}
+}
+
+// The dialog stays open over the page when a reset is refused, so the reason
+// is said in it, and only there: the page behind it is dimmed.
+func TestARefusedResetSaysWhyInItsDialog(t *testing.T) {
+	l := newLocal(t, withPeople(t, "anna"))
+	admin := l.admin(t)
+	page := html.UnescapeString(l.do(t, httptest.NewRequest(http.MethodGet, "/settings/users", nil), admin).Body.String())
+	_, dialog, _ := strings.Cut(page, `<dialog id="users-reset-modal"`)
+	dialog, _, _ = strings.Cut(dialog, "</dialog>")
+	field, reason, save := strings.Index(dialog, `data-bind="resetPassword"`), strings.Index(dialog, `data-text="$resetError"`), strings.Index(dialog, "Save password")
+	if field < 0 || reason < field || save < reason {
+		t.Errorf("the dialog has its field at %d, the reason at %d and its button at %d, want them in this order:\n%s", field, reason, save, dialog)
+	}
+	for when, want := range map[string]string{
+		"the dialog opens":  `$resetError = ''; $resetOpen = true"`,
+		"the dialog closes": `data-on:close="$resetOpen = false; $resetPassword = ''; $resetError = ''"`,
+		"it is sent again":  `data-on:submit="$resetError = ''; @post('/api/settings/users/'`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the reason stays when %s: the page lacks %s", when, want)
+		}
+	}
+
+	for lang, want := range map[string]string{
+		"en": "Password is too long: use at most 72 Latin or 36 Russian letters.",
+		"ru": "Пароль слишком длинный, можно не более 72 латинских или 36 русских букв.",
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/settings/users/anna/password", strings.NewReader(`{"resetPassword":"`+strings.Repeat("a", 77)+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept-Language", lang)
+		body := l.do(t, req, admin).Body.String()
+		if !strings.Contains(body, `"resetError":"`+want+`"`) || strings.Count(body, want) != 1 {
+			t.Errorf("%s: want %q said once, in the dialog:\n%s", lang, want, body)
+		}
+		if strings.Contains(body, "resetOpen\":") {
+			t.Errorf("%s: a refused reset closes the dialog:\n%s", lang, body)
+		}
 	}
 }
 
