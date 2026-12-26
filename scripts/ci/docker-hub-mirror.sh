@@ -13,4 +13,5 @@ current=$(sudo cat "$config" 2>/dev/null || true)
 [ -n "$current" ] || current='{}'
 jq '."registry-mirrors" = ["https://mirror.gcr.io"]' <<<"$current" | sudo tee "$config" >/dev/null
 sudo systemctl restart docker
-docker info --format '{{.RegistryConfig.Mirrors}}' | grep -q mirror.gcr.io
+# Not grep -q: it stops reading at the match, and docker could die of SIGPIPE.
+docker info --format '{{.RegistryConfig.Mirrors}}' | grep mirror.gcr.io >/dev/null
