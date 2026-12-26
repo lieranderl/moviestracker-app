@@ -3,12 +3,15 @@ package handlers
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/lieranderl/moviestracker-app/internal/auth"
 	"github.com/lieranderl/moviestracker-app/internal/config"
 	"github.com/lieranderl/moviestracker-app/internal/i18n"
+	"github.com/lieranderl/moviestracker-app/internal/store"
 	"github.com/lieranderl/moviestracker-app/internal/views"
 
 	"github.com/starfederation/datastar-go/datastar"
@@ -48,14 +51,41 @@ func accountProblem(ctx context.Context, err error) views.SourceStatus {
 	return failed(saveFailed)
 }
 
+// libraryFile is one of the data directory's files with what each account
+// saved: its name there, and how to delete an account's part of it.
+type libraryFile struct {
+	name   string
+	forget func(ctx context.Context, username string) error
+}
+
 // forgetAccount deletes everything the library files keep for username: its
 // lists, history, ratings, notes and filters.
 func (s *Server) forgetAccount(ctx context.Context, username string) error {
 	var errs []error
-	for _, forget := range s.libraryFiles {
-		errs = append(errs, forget(ctx, username))
+	for _, f := range s.libraryFiles {
+		errs = append(errs, f.forget(ctx, username))
 	}
 	return errors.Join(errs...)
+}
+
+// clearLeftovers empties the library files for username, which has no account
+// yet, so a new one never sees what an earlier one saved. That may be all that
+// is left of an account lost with the settings file, so it is put aside first:
+// keptIn is the file it is in then, "" when there was nothing.
+func (s *Server) clearLeftovers(ctx context.Context, username string) (keptIn string, err error) {
+	names := make([]string, len(s.libraryFiles))
+	for i, f := range s.libraryFiles {
+		names[i] = f.name
+	}
+	path, err := store.PutLeftoversAside(s.store.Dir(), username, names)
+	if err != nil {
+		return "", err
+	}
+	if path != "" {
+		slog.Warn("a new account's username had a library already; it was put aside, and the account starts empty", "username", username, "kept_as", path)
+		keptIn = filepath.Base(path)
+	}
+	return keptIn, s.forgetAccount(ctx, username)
 }
 
 // handleCreateUser adds an account from the "Add an account" form.
@@ -77,12 +107,17 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return
 	}
-	// A previous deletion may have left files uncleaned: it failed, an earlier
-	// version did it, or a request still running saved something after it.
-	// Never reuse that data.
-	owner := strings.ToLower(strings.TrimSpace(sig.Username))
-	if owner != "" && s.accounts.Lookup(owner) == nil {
-		if err := s.forgetAccount(r.Context(), owner); err != nil {
+	// An account that is refused leaves the library under its username alone.
+	if err := auth.CheckAccount(sig.Username, sig.Password, sig.Role); err != nil {
+		s.patchAddUser(w, r, me, accountProblem(r.Context(), err), map[string]any{"newPassword": ""})
+		return
+	}
+	name := strings.ToLower(strings.TrimSpace(sig.Username))
+	var keptIn string
+	if s.accounts.Lookup(name) == nil {
+		var err error
+		if keptIn, err = s.clearLeftovers(r.Context(), name); err != nil {
+			slog.Error("clearing the library under a new account's username failed", "username", name, "error", err)
 			s.patchAddUser(w, r, me, accountProblem(r.Context(), err), nil)
 			return
 		}
@@ -91,8 +126,11 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		s.patchAddUser(w, r, me, accountProblem(r.Context(), err), map[string]any{"newPassword": ""})
 		return
 	}
-	name := strings.ToLower(strings.TrimSpace(sig.Username))
-	s.patchAddUser(w, r, me, succeeded("%s can sign in now as %s.", accountName(s.accounts, name), name),
+	st := succeeded("%s can sign in now as %s.", accountName(s.accounts, name), name)
+	if keptIn != "" {
+		st = succeeded("%s can sign in now as %s. What was saved under this username before is kept in %s in the data directory; the new account starts empty.", accountName(s.accounts, name), name, keptIn)
+	}
+	s.patchAddUser(w, r, me, st,
 		map[string]any{"newUsername": "", "newName": "", "newPassword": "", "newRole": config.RoleViewer})
 }
 

@@ -38,18 +38,64 @@ func readJSONFile(path string, v any) error {
 // putAside renames path to path.damaged, or path.damaged-2 and so on when
 // there are damaged files already, and returns the new name.
 func putAside(path string) (string, error) {
-	for n := 1; ; n++ {
-		aside := path + ".damaged"
-		if n > 1 {
-			aside = fmt.Sprintf("%s-%d", aside, n)
+	aside, err := freePath(func(n int) string {
+		if n == 1 {
+			return path + ".damaged"
 		}
-		switch _, err := os.Lstat(aside); {
+		return fmt.Sprintf("%s.damaged-%d", path, n)
+	})
+	if err != nil {
+		return "", err
+	}
+	return aside, os.Rename(path, aside)
+}
+
+// freePath is the first of path(1), path(2) and so on where there is nothing.
+func freePath(path func(n int) string) (string, error) {
+	for n := 1; ; n++ {
+		p := path(n)
+		switch _, err := os.Lstat(p); {
 		case errors.Is(err, fs.ErrNotExist):
-			return aside, os.Rename(path, aside)
+			return p, nil
 		case err != nil:
 			return "", err
 		}
 	}
+}
+
+// PutLeftoversAside copies what the library files of dir keep for uid, a valid
+// username, to a new owner-only file there: left-by-<uid>-1.json, or the next
+// number that is free. In it each file's part is under that file's name. It
+// returns the new file's path, "" when nothing is kept. The library files stay
+// as they are.
+func PutLeftoversAside(dir, uid string, files []string) (string, error) {
+	left := map[string]json.RawMessage{}
+	for _, name := range files {
+		data, err := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 -- the data directory's file, not user input
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		var users map[string]json.RawMessage
+		if err := json.Unmarshal(data, &users); err != nil {
+			return "", fmt.Errorf("read %s: %w", name, err)
+		}
+		switch part := users[uid]; string(part) {
+		case "", "null", "{}": // nothing is kept
+		default:
+			left[name] = part
+		}
+	}
+	if len(left) == 0 {
+		return "", nil
+	}
+	path, err := freePath(func(n int) string { return filepath.Join(dir, fmt.Sprintf("left-by-%s-%d.json", uid, n)) })
+	if err != nil {
+		return "", err
+	}
+	return path, writeJSONFile(path, left)
 }
 
 // writeJSONFile replaces path with v atomically, readable by its owner only.

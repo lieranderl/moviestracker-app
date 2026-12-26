@@ -61,11 +61,8 @@ func (a *Accounts) NeedsSetup() bool {
 // are case-insensitive and stored lowercase.
 func (a *Accounts) CreateFirstAdmin(username, name, password string) (*User, error) {
 	username = normalizeUsername(username)
-	if !validUsername(username) || len(password) < minPasswordLength {
-		return nil, ErrInvalidAccount
-	}
-	if len(password) > maxPasswordBytes {
-		return nil, ErrPasswordTooLong
+	if err := CheckAccount(username, password, config.RoleAdmin); err != nil {
+		return nil, err
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -108,10 +105,10 @@ func (a *Accounts) List() []Account {
 	return out
 }
 
-// Create adds an account with role RoleAdmin or RoleViewer.
-func (a *Accounts) Create(username, name, password, role string) error {
-	username = normalizeUsername(username)
-	if !validUsername(username) || len(password) < minPasswordLength {
+// CheckAccount is why no account can have this username, password and role,
+// if none can. Whether the username is taken is not checked.
+func CheckAccount(username, password, role string) error {
+	if !validUsername(normalizeUsername(username)) || len(password) < minPasswordLength {
 		return ErrInvalidAccount
 	}
 	if len(password) > maxPasswordBytes {
@@ -119,6 +116,15 @@ func (a *Accounts) Create(username, name, password, role string) error {
 	}
 	if role != config.RoleAdmin && role != config.RoleViewer {
 		return ErrInvalidRole
+	}
+	return nil
+}
+
+// Create adds an account with role RoleAdmin or RoleViewer.
+func (a *Accounts) Create(username, name, password, role string) error {
+	username = normalizeUsername(username)
+	if err := CheckAccount(username, password, role); err != nil {
+		return err
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {

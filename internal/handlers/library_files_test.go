@@ -1,12 +1,15 @@
 package handlers_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -87,24 +90,53 @@ func saveLibrary(t *testing.T, dir, username string) {
 	}
 }
 
+// jsonFile is the JSON object in the file name of dir, by key.
+func jsonFile(t *testing.T, dir, name string) map[string]json.RawMessage {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 -- the test's temporary directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &kept); err != nil {
+		t.Fatal(err)
+	}
+	return kept
+}
+
 // libraryKept are the library files of dir that keep something of username's.
 func libraryKept(t *testing.T, dir, username string) []string {
 	t.Helper()
 	var kept []string
 	for _, name := range libraryFiles {
-		raw, err := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 -- the test's temporary directory
-		if err != nil {
-			t.Fatal(err)
-		}
-		var users map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &users); err != nil {
-			t.Fatal(err)
-		}
-		if v := string(users[username]); v != "" && v != "null" {
+		if v := string(jsonFile(t, dir, name)[username]); v != "" && v != "null" {
 			kept = append(kept, name)
 		}
 	}
 	return kept
+}
+
+// putAside are the files of dir with what an earlier account left.
+func putAside(t *testing.T, dir string) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "left-by-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range files {
+		files[i] = filepath.Base(files[i])
+	}
+	return files
+}
+
+// keepLog collects what is logged during the test.
+func keepLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &logged
 }
 
 // withPeople completes setup and adds viewers.
@@ -137,6 +169,9 @@ func TestDeletingAnAccountDeletesItsLibraryAndNobodyElses(t *testing.T) {
 	}
 	if kept := libraryKept(t, dir, "bob"); !slices.Equal(kept, libraryFiles) {
 		t.Errorf("bob's library is left in %q only, want %q", kept, libraryFiles)
+	}
+	if aside := putAside(t, dir); len(aside) > 0 {
+		t.Errorf("anna's library was to be deleted for good, but %q was made", aside)
 	}
 }
 
@@ -176,5 +211,132 @@ func TestANewPasswordOrRoleKeepsTheLibrary(t *testing.T) {
 	l.action(t, "/api/settings/users", `{"newUsername":"anna","newPassword":"other password","newRole":"viewer"}`, admin)
 	if kept := libraryKept(t, dir, "anna"); !slices.Equal(kept, libraryFiles) {
 		t.Errorf("anna's library is left in %q only, want %q", kept, libraryFiles)
+	}
+}
+
+// Without its settings file the app knows no accounts, and the library files
+// still have what each saved: adding someone again must not cost them that.
+// The new account starts empty, and the administrator is told where it is.
+func TestALibraryLeftUnderANewUsernameIsPutAside(t *testing.T) {
+	const add = `{"newUsername":" Anna ","newPassword":"new anna password","newRole":"viewer"}`
+	dir := t.TempDir()
+	saveLibrary(t, dir, "anna")
+	saveLibrary(t, dir, "bob")
+	left := map[string]string{}
+	for _, name := range libraryFiles {
+		left[name] = string(jsonFile(t, dir, name)["anna"])
+	}
+	logged := keepLog(t)
+	l := newLocalIn(t, dir, withPeople(t))
+
+	const file = "left-by-anna-1.json"
+	if body := l.action(t, "/api/settings/users", add, l.admin(t)).Body.String(); !strings.Contains(body, "can sign in now") || !strings.Contains(body, "kept in "+file) {
+		t.Errorf("adding anna does not say that her library is kept in %s:\n%s", file, body)
+	}
+	if !strings.Contains(logged.String(), filepath.Join(dir, file)) {
+		t.Errorf("the log does not say where anna's library is:\n%s", logged)
+	}
+	if aside := putAside(t, dir); !slices.Equal(aside, []string{file}) {
+		t.Fatalf("put aside: %q, want %s", aside, file)
+	}
+	kept := jsonFile(t, dir, file)
+	for name, want := range left {
+		if got := string(kept[name]); got != want {
+			t.Errorf("%s has %q of %s, want all of it: %s", file, got, name, want)
+		}
+	}
+	if len(kept) != len(left) {
+		t.Errorf("%s has %d parts, want anna's %d only", file, len(kept), len(left))
+	}
+	if info, err := os.Stat(filepath.Join(dir, file)); err != nil {
+		t.Error(err)
+	} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("%s can be read by others: %v", file, info.Mode())
+	}
+	if kept := libraryKept(t, dir, "anna"); len(kept) > 0 {
+		t.Errorf("the new anna starts with %q", kept)
+	}
+
+	// It happens again: the first file stays as it is.
+	saveLibrary(t, dir, "anna")
+	if err := os.Remove(filepath.Join(dir, "moviestracker.json")); err != nil {
+		t.Fatal(err)
+	}
+	again := newLocalIn(t, dir, withPeople(t))
+	req := httptest.NewRequest(http.MethodPost, "/api/settings/users", strings.NewReader(add))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept-Language", "ru")
+	if body := again.do(t, req, again.admin(t)).Body.String(); !strings.Contains(body, "в файле left-by-anna-2.json в папке данных") {
+		t.Errorf("adding anna in Russian does not name left-by-anna-2.json:\n%s", body)
+	}
+	if first := jsonFile(t, dir, file); string(first["lists.json"]) != left["lists.json"] {
+		t.Errorf("the first file was changed: its lists are %s now, want %s", first["lists.json"], left["lists.json"])
+	}
+}
+
+func TestARefusedAccountLeavesTheLibraryUnderItsUsernameAlone(t *testing.T) {
+	dir := t.TempDir()
+	saveLibrary(t, dir, "anna")
+	l := newLocalIn(t, dir, withPeople(t))
+	admin := l.admin(t)
+	for what, signals := range map[string]string{
+		"a short password": `{"newUsername":"anna","newPassword":"x","newRole":"viewer"}`,
+		"a long password":  `{"newUsername":"anna","newPassword":"` + strings.Repeat("x", 73) + `","newRole":"viewer"}`,
+		"an unknown role":  `{"newUsername":"anna","newPassword":"new anna password","newRole":"owner"}`,
+	} {
+		l.action(t, "/api/settings/users", signals, admin)
+		if l.accounts.Lookup("anna") != nil {
+			t.Fatalf("anna was added with %s", what)
+		}
+		if kept := libraryKept(t, dir, "anna"); !slices.Equal(kept, libraryFiles) {
+			t.Fatalf("refusing anna for %s left her library in %q only", what, kept)
+		}
+		if aside := putAside(t, dir); len(aside) > 0 {
+			t.Fatalf("refusing anna for %s made %q", what, aside)
+		}
+	}
+}
+
+// What cannot be put aside is not deleted either.
+func TestAnAccountIsNotAddedWhileTheLibraryUnderItsUsernameCannotBePutAside(t *testing.T) {
+	const add = `{"newUsername":"anna","newPassword":"new anna password","newRole":"viewer"}`
+	dir := t.TempDir()
+	saveLibrary(t, dir, "anna")
+	l := newLocalIn(t, dir, withPeople(t))
+	admin := l.admin(t)
+	putBack := unreadable(t, dir, "titles.json")
+	if body := l.action(t, "/api/settings/users", add, admin).Body.String(); !strings.Contains(body, "could not be saved") || l.accounts.Lookup("anna") != nil {
+		t.Errorf("anna was added though her titles could not be put aside:\n%s", body)
+	}
+	putBack()
+	if kept := libraryKept(t, dir, "anna"); !slices.Equal(kept, libraryFiles) {
+		t.Errorf("anna's library is left in %q only, want %q", kept, libraryFiles)
+	}
+	l.action(t, "/api/settings/users", add, admin)
+	if aside := putAside(t, dir); l.accounts.Lookup("anna") == nil || len(aside) != 1 || len(jsonFile(t, dir, aside[0])) != len(libraryFiles) {
+		t.Errorf("trying again: anna is %+v, put aside %q; want her added and all of the library in one file", l.accounts.Lookup("anna"), aside)
+	}
+}
+
+// unreadable puts a directory where the library file name of dir is, so it
+// can be neither read nor replaced, and returns how to put the file back.
+func unreadable(t *testing.T, dir, name string) (putBack func()) {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	away := filepath.Join(t.TempDir(), name)
+	if err := os.Rename(path, away); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(away, path); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

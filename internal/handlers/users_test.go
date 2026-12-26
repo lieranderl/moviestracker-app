@@ -57,6 +57,20 @@ func TestAnAdministratorAddsAViewerWhoCanSignInButNotChangeSettings(t *testing.T
 	}
 }
 
+func TestAUsernameThatCannotBeIsRefusedWithTheRule(t *testing.T) {
+	l := newLocal(t, withAdmin(t))
+	admin := l.admin(t)
+	for _, username := range []string{"a/b", "a b", "anna@example.com", "", " "} {
+		rr := l.action(t, "/api/settings/users", `{"newUsername":"`+username+`","newPassword":"a long password","newRole":"viewer"}`, admin)
+		if !strings.Contains(rr.Body.String(), "Username must be letters, digits") {
+			t.Errorf("adding %q does not say what a username can be:\n%s", username, rr.Body)
+		}
+	}
+	if n := len(l.accounts.List()); n != 1 {
+		t.Errorf("%d accounts, want the administrator's only", n)
+	}
+}
+
 // The form is far below the accounts on a phone: what became of it is said
 // beside its button, and what became of an account above the accounts.
 func TestTheAddAccountFormSaysWhatBecameOfItBesideItsButton(t *testing.T) {
