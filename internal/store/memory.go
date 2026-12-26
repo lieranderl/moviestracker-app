@@ -87,7 +87,7 @@ func (m *Memory) Favorites(_ context.Context, uid string) ([]Favorite, error) {
 	for _, f := range m.user(uid).favorites {
 		favs = append(favs, f)
 	}
-	slices.SortFunc(favs, func(a, b Favorite) int { return b.AddedAt.Compare(a.AddedAt) })
+	slices.SortFunc(favs, newestFavorite)
 	return favs, nil
 }
 
@@ -270,7 +270,7 @@ func (m *Memory) RecentProgress(_ context.Context, uid string, limit int) ([]Pro
 	m.mu.Lock()
 	all := slices.Collect(maps.Values(m.user(uid).progress))
 	m.mu.Unlock()
-	slices.SortFunc(all, func(a, b Progress) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	slices.SortFunc(all, lastWatched)
 	return unfinished(all[:min(len(all), recentWindow)], limit), nil
 }
 
@@ -594,7 +594,7 @@ func (m *Memory) ExportAccount(ctx context.Context, uid string) (Account, error)
 	updates := slices.SortedFunc(maps.Values(u.updates), newestFound)
 	return Account{
 		Preferences: u.prefs, Favorites: favs, TorrentServers: servers,
-		Progress:    slices.SortedFunc(maps.Values(u.progress), func(a, b Progress) int { return b.UpdatedAt.Compare(a.UpdatedAt) }),
+		Progress:    slices.SortedFunc(maps.Values(u.progress), lastWatched),
 		TitleStates: append(watched, want...), Updates: updates, ReleaseFilters: filters, Lists: lists,
 		Reviews: slices.Collect(maps.Values(u.reviews)), Episodes: u.watchedEpisodes(),
 		Follows: follows, Feedback: feedback, MutedAlerts: choices.MutedAlerts, AlertFeeds: choices.AlertFeeds,

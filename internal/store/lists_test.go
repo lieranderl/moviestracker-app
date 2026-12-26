@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -138,6 +139,37 @@ func TestAUsersListsComeMostRecentlyChangedFirstAndCanBeDeleted(t *testing.T) {
 		}
 		if lists, _ := s.CustomLists(ctx, "someone-else-"+uid); len(lists) != 0 {
 			t.Errorf("another user's lists = %d, want none", len(lists))
+		}
+	})
+}
+
+// Lists changed at the same moment (a coarse clock, as on Windows) keep their
+// places: they do not swap each time they are read.
+func TestListsChangedAtTheSameMomentKeepOneOrder(t *testing.T) {
+	eachListStore(t, func(t *testing.T, s store.CustomListStore, uid string, _ *time.Time) {
+		ctx := context.Background()
+		var want []string
+		for _, name := range []string{"Sci-fi", "Comfort", "Oscars", "Kids", "Weekend", "Noir"} {
+			l, err := s.CreateCustomList(ctx, uid, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want = append(want, l.ID)
+		}
+		slices.Sort(want)
+		slices.Reverse(want)
+		for range 10 {
+			lists, err := s.CustomLists(ctx, uid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, l := range lists {
+				got = append(got, l.ID)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("lists changed at the same moment = %q, want %q every time", got, want)
+			}
 		}
 	})
 }

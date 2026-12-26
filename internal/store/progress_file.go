@@ -85,7 +85,7 @@ func (f *ProgressFile) RecentProgress(_ context.Context, uid string, limit int) 
 	f.mu.Lock()
 	all := slices.Collect(maps.Values(f.users[uid]))
 	f.mu.Unlock()
-	slices.SortFunc(all, func(a, b Progress) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	slices.SortFunc(all, lastWatched)
 	return unfinished(all, limit), nil
 }
 

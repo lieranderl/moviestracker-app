@@ -236,8 +236,15 @@ func pageOf[T any](items []T, at func(T) time.Time, key func(T) string, after st
 
 func favoriteAt(f Favorite) time.Time { return f.AddedAt }
 func favoriteKey(f Favorite) string   { return fmt.Sprintf("%s-%d", f.Kind, f.TMDBID) }
-func titleAt(t TitleState) time.Time  { return t.UpdatedAt }
-func titleKey(t TitleState) string    { return fmt.Sprintf("%s-%d", t.Kind, t.TMDBID) }
+
+// newestFavorite orders favourites newest first. Those added at the same
+// moment (a coarse clock) have one order every time, as in Firestore.
+func newestFavorite(a, b Favorite) int {
+	return cmp.Or(favoriteAt(b).Compare(favoriteAt(a)), strings.Compare(favoriteKey(b), favoriteKey(a)))
+}
+
+func titleAt(t TitleState) time.Time { return t.UpdatedAt }
+func titleKey(t TitleState) string   { return fmt.Sprintf("%s-%d", t.Kind, t.TMDBID) }
 
 // updateID is an update's key: its feed and TMDB ID ("dvmovies-438631").
 func updateID(u Update) (string, error) {
@@ -444,6 +451,13 @@ func progressID(hash string, index int) (string, error) {
 		return "", fmt.Errorf("file ID %d is not positive", index)
 	}
 	return fmt.Sprintf("%s-%d", strings.ToLower(hash), index), nil
+}
+
+// lastWatched orders progress most recently watched first. Files stopped at
+// the same moment (a coarse clock) have one order every time, as in Firestore.
+func lastWatched(a, b Progress) int {
+	key := func(p Progress) string { return fmt.Sprintf("%s-%d", strings.ToLower(p.Hash), p.Index) }
+	return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), strings.Compare(key(b), key(a)))
 }
 
 // unfinished is up to limit of ps that are not finished, in order.

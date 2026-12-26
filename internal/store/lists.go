@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -138,8 +139,11 @@ func withoutTitle(l CustomList, kind string, tmdbID int, at time.Time) (CustomLi
 	return l, true
 }
 
-// recentlyChanged orders lists most recently changed first.
-func recentlyChanged(a, b CustomList) int { return b.UpdatedAt.Compare(a.UpdatedAt) }
+// recentlyChanged orders lists most recently changed first. Lists changed at
+// the same moment (a coarse clock) have one order every time.
+func recentlyChanged(a, b CustomList) int {
+	return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), strings.Compare(b.ID, a.ID))
+}
 
 func sameTitle(kind string, tmdbID int) func(ListTitle) bool {
 	return func(t ListTitle) bool { return t.Kind == kind && t.TMDBID == tmdbID }
