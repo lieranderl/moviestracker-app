@@ -228,6 +228,24 @@ func TestTorrentSearchLivesOutsideStreamedFragment(t *testing.T) {
 	}
 }
 
+// Russian needs more room than English: a hint that cannot wrap and a word
+// longer than the line made these two pages scroll sideways on a phone.
+func TestLongRussianTextFitsAPhone(t *testing.T) {
+	users := render(t, views.UsersSection(views.UsersView{}, views.SourceStatus{}, views.SourceStatus{}))
+	hints := regexp.MustCompile(`<p class="[^"]*\blabel\b[^"]*">`).FindAllString(users, -1)
+	if len(hints) == 0 {
+		t.Error("the form that adds an account has no hints")
+	}
+	for _, hint := range hints {
+		if !strings.Contains(hint, "whitespace-normal") { // DaisyUI's label does not wrap
+			t.Errorf("a hint under the form that adds an account cannot wrap: %s", hint)
+		}
+	}
+	if h1 := regexp.MustCompile(`<h1[^>]*>`).FindString(render(t, views.WebPrivacy())); !strings.Contains(h1, "text-3xl sm:text-4xl") || !strings.Contains(h1, "break-words") {
+		t.Errorf("the privacy policy's heading is too wide for a phone: %s", h1)
+	}
+}
+
 func TestLoginErrorAlertIsSignalDriven(t *testing.T) {
 	out := html.UnescapeString(render(t, views.Login(true, "Invalid username or password")))
 	if !strings.Contains(out, `data-class:hidden="!$errorMessage"`) || !strings.Contains(out, `data-text="$errorMessage"`) {

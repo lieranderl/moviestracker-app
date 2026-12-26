@@ -151,17 +151,17 @@ templ addUserForm(st SourceStatus) {
 				<fieldset class="fieldset">
 					<legend class="fieldset-legend">{ tr(ctx, "Username") }</legend>
 					<input type="text" required maxlength="64" autocomplete="off" class="input w-full" placeholder="anna" data-bind="newUsername"/>
-					<p class="label">{ tr(ctx, "Letters, digits, '.', '-' or '_'; used to sign in") }</p>
+					<p class="label whitespace-normal">{ tr(ctx, "Letters, digits, '.', '-' or '_'; used to sign in") }</p>
 				</fieldset>
 				<fieldset class="fieldset">
 					<legend class="fieldset-legend">{ tr(ctx, "Name") }</legend>
 					<input type="text" maxlength="100" autocomplete="off" class="input w-full" placeholder="Anna" data-bind="newName"/>
-					<p class="label">{ tr(ctx, "Shown in the menu; optional") }</p>
+					<p class="label whitespace-normal">{ tr(ctx, "Shown in the menu; optional") }</p>
 				</fieldset>
 				<fieldset class="fieldset">
 					<legend class="fieldset-legend">{ tr(ctx, "Password") }</legend>
 					<input type="password" required minlength="10" autocomplete="new-password" class="input w-full" data-bind="newPassword"/>
-					<p class="label">{ tr(ctx, "At least 10 characters; share it with them privately") }</p>
+					<p class="label whitespace-normal">{ tr(ctx, "At least 10 characters; share it with them privately") }</p>
 				</fieldset>
 				<fieldset class="fieldset">
 					<legend class="fieldset-legend">{ tr(ctx, "Role") }</legend>
@@ -169,7 +169,7 @@ templ addUserForm(st SourceStatus) {
 						<option value="viewer">{ tr(ctx, "Viewer") }</option>
 						<option value="admin">{ tr(ctx, "Administrator") }</option>
 					</select>
-					<p class="label">{ tr(ctx, "Viewers cannot open Settings") }</p>
+					<p class="label whitespace-normal">{ tr(ctx, "Viewers cannot open Settings") }</p>
 				</fieldset>
 				<div class="sm:col-span-2 space-y-3">
 					@sourceStatus(st)
