@@ -160,6 +160,7 @@ func (a *app) lookThrough(ctx context.Context, feed releases.Feed, last feedLook
 		}
 		scan, look.err = a.scanFeed(ctx, page, feed, last, alerting, choice.On, alertPages)
 		look.begun = scan.BegunLook
+		a.localizeAlerts(ctx, scan.found)
 	}
 	if !choice.Off { // a feed turned off is still read, so it alerts only for later releases once on
 		look.found = scan.found
@@ -176,6 +177,19 @@ func (a *app) lookThrough(ctx context.Context, feed releases.Feed, last feedLook
 		look.read, look.known = scan.Newest, scan.Known
 	}
 	return look
+}
+
+// localizeAlerts gives alerts found past a feed's newest page, which have the
+// backend's Russian posters, those of the reader's language.
+func (a *app) localizeAlerts(ctx context.Context, found []store.Update) {
+	var p tmdb.Page
+	for _, u := range found {
+		p.Items = append(p.Items, tmdb.MediaItem{ID: u.TMDBID, PosterPath: u.Poster})
+	}
+	p, _ = a.feeds.localizePosters(ctx, p)
+	for i, it := range p.Items {
+		found[i].Poster = it.PosterPath
+	}
 }
 
 // episodeCheckEvery is how often a user's followed series are looked up on

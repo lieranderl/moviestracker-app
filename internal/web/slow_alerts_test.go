@@ -281,7 +281,7 @@ func TestReleasesFoundDuringASlowLookBringTheirAlertsAfterIt(t *testing.T) {
 			t.Fatalf("the first page's bell shows %q, want the 1 unread alert: the followed movie is deeper", got)
 		}
 		feeds.set(slowFeeds{releases.NewMemory(newer), delay})
-		clock = clock.Add(10 * time.Minute) // past the feeds' cache
+		clock = clock.Add(40 * time.Minute) // past what is kept of the feeds
 		var last string
 		for range 13 {
 			last = bellCount(t, h, session)

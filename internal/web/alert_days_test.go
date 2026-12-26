@@ -176,7 +176,7 @@ func TestARunThatLandsDuringALookLosesNoAlert(t *testing.T) {
 			bellCount(t, d.h, d.session)
 			d.run(releases.Latest, c.written...)
 			for range 3 {
-				d.clock = d.clock.Add(10 * time.Minute) // past the feeds' cache
+				d.clock = d.clock.Add(40 * time.Minute) // past what is kept of the feeds
 				bellCount(t, d.h, d.session)
 			}
 			if got := d.alerted(t); got != c.want {
@@ -256,10 +256,33 @@ func TestTheBellReadsABusyDaysReleasesOnceForEverybody(t *testing.T) {
 	if got := pages(bells); got != 0 {
 		t.Errorf("ten more bells read %d backend pages, want none", got)
 	}
-	d.clock = d.clock.Add(10 * time.Minute) // past the feeds' cache
+	d.clock = d.clock.Add(10 * time.Minute) // past the home rows' cache
+	if got := pages(bells); got > 3 {
+		t.Errorf("ten bells ten minutes later read %d backend pages, want at most each feed's newest", got)
+	}
+	d.clock = d.clock.Add(30 * time.Minute)
 	// Each feed's newest page, and the busy day's five afresh.
 	if got := pages(bells); got > 3+5 {
 		t.Errorf("ten bells a while later read %d backend pages, want at most 8", got)
+	}
+}
+
+// The backend's posters are Russian. An alert keeps its poster, so one found
+// past the newest page needs the reader's as much as any other.
+func TestAnAlertOfABusyDayHasThePosterInTheReadersLanguage(t *testing.T) {
+	const dune = 438631 // the one TMDB, the external boundary, has a poster of here
+	for name, others := range map[string]int{"on the newest page": 3, "past the newest page": 45} {
+		t.Run(name, func(t *testing.T) {
+			d := newDays(t, dune)
+			found := dated(today, others)
+			found = append(found, releases.Release{ID: dune, Title: "Dune", PosterPath: "/ru.jpg", FoundAt: today})
+			d.run(releases.Latest, found, dated(today.AddDate(0, 0, -1), 5))
+			bellCount(t, d.h, d.session)
+			kept, _, err := d.users.Updates(context.Background(), "1098765", "")
+			if err != nil || len(kept) != 1 || kept[0].Poster != "/d.jpg" {
+				t.Errorf("alerts kept = %+v, %v, want Dune's with its English poster /d.jpg", kept, err)
+			}
+		})
 	}
 }
 

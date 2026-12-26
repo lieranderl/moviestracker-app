@@ -19,6 +19,11 @@ import (
 // releases a few times a day, and every home page shows three feeds.
 const feedTTL = 5 * time.Minute
 
+// deepTTL is how long the pages past a feed's newest are kept for the look
+// for alerts. On a day with more releases than a page holds every look reads
+// them, and the backend charges for each release it skips to get there.
+const deepTTL = 30 * time.Minute
+
 // releaseLists is TMDB's details with the backend's release feeds among its
 // lists, so the catalog's rows and browse pages show them like TMDB's.
 type releaseLists struct {
@@ -131,6 +136,9 @@ func (c *cachedFeeds) localizePosters(ctx context.Context, p tmdb.Page) (tmdb.Pa
 		case <-wait.C:
 			p.Items = items
 			return p, false
+		case <-ctx.Done():
+			p.Items = items
+			return p, false
 		}
 	}
 	p.Items = items
@@ -139,14 +147,14 @@ func (c *cachedFeeds) localizePosters(ctx context.Context, p tmdb.Page) (tmdb.Pa
 
 // deep is the feeds for a look past their newest pages, read page by page
 // from the first: each page is kept as long as the look, so none is older
-// than the one before it. Looks begun within feedTTL share one, so however
+// than the one before it. Looks begun within deepTTL share one, so however
 // many users ask, the backend is read once for all of them.
 func (c *cachedFeeds) deep() *cachedFeeds {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if now := c.now(); c.looked == nil || !now.Before(c.lookAgain) {
 		c.looked = newCachedFeeds(c.src, nil, func() time.Time { return now }) // its pages never expire
-		c.lookAgain = now.Add(feedTTL)
+		c.lookAgain = now.Add(deepTTL)
 	}
 	return c.looked
 }
