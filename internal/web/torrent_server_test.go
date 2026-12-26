@@ -32,7 +32,11 @@ func sendSignals(t *testing.T, h http.Handler, method, path, signals string, ses
 	t.Helper()
 	var body io.Reader = strings.NewReader(signals)
 	if method == http.MethodGet || method == http.MethodDelete {
-		path, body = path+"?datastar="+url.QueryEscape(signals), nil
+		sep := "?"
+		if strings.Contains(path, "?") {
+			sep = "&"
+		}
+		path, body = path+sep+"datastar="+url.QueryEscape(signals), nil
 	}
 	req := httptest.NewRequest(method, path, body)
 	req.Header.Set("Datastar-Request", "true")
