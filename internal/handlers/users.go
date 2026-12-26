@@ -203,15 +203,29 @@ func (s *Server) handleUserAction(w http.ResponseWriter, r *http.Request) {
 			s.patchUsers(w, r, me, failed("You cannot delete your own account; another administrator can."), nil)
 			return
 		}
+		// A library without its account may be all that is left of it: stay
+		// away from it.
+		if s.accounts.Lookup(username) == nil {
+			s.patchUsers(w, r, me, accountProblem(r.Context(), auth.ErrNoAccount), nil)
+			return
+		}
 		name := accountName(s.accounts, username)
+		// The library goes first: while some of it cannot be deleted, the
+		// account stays in the list, to try again.
+		if err := s.forgetAccount(r.Context(), username); err != nil {
+			slog.Error("deleting an account's library failed", "username", username, "error", err)
+			s.patchUsers(w, r, me, accountProblem(r.Context(), err), nil)
+			return
+		}
 		if err := s.accounts.Delete(username); err != nil {
 			s.patchUsers(w, r, me, accountProblem(r.Context(), err), nil)
 			return
 		}
 		s.sessions.EndSessionsOf(username)
+		// A request that was still running may have saved something since. The
+		// account is gone by now, so there is nothing to try again.
 		if err := s.forgetAccount(r.Context(), username); err != nil {
-			s.patchUsers(w, r, me, accountProblem(r.Context(), err), nil)
-			return
+			slog.Error("deleting what a deleted account saved last failed", "username", username, "error", err)
 		}
 		s.patchUsers(w, r, me, succeeded("%s's account is deleted.", name), nil)
 	default:

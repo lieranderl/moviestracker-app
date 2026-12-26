@@ -175,6 +175,40 @@ func TestDeletingAnAccountDeletesItsLibraryAndNobodyElses(t *testing.T) {
 	}
 }
 
+// The account is the way to try again, so it stays until its library is gone.
+func TestADeletionThatFailedCanBeTriedAgain(t *testing.T) {
+	dir := t.TempDir()
+	saveLibrary(t, dir, "anna")
+	l := newLocalIn(t, dir, withPeople(t, "anna"))
+	admin := l.admin(t)
+	putBack := unreadable(t, dir, "progress.json")
+	body := l.action(t, "/api/settings/users/anna/delete", `{}`, admin).Body.String()
+	if !strings.Contains(body, "could not be saved") || !strings.Contains(body, `data-user="anna"`) || l.accounts.Lookup("anna") == nil {
+		t.Errorf("anna's watch history could not be deleted, want that said and her account still there:\n%s", body)
+	}
+	putBack()
+	if body := l.action(t, "/api/settings/users/anna/delete", `{}`, admin).Body.String(); !strings.Contains(body, "account is deleted") || l.accounts.Lookup("anna") != nil {
+		t.Errorf("trying again did not delete anna's account:\n%s", body)
+	}
+	if kept := libraryKept(t, dir, "anna"); len(kept) > 0 {
+		t.Errorf("anna's account is deleted, but %q still keep what she saved", kept)
+	}
+}
+
+// A page opened before the settings file was lost still shows its accounts:
+// Delete there must not reach the libraries they left.
+func TestDeletingAnAccountThatDoesNotExistLeavesItsLibraryAlone(t *testing.T) {
+	dir := t.TempDir()
+	saveLibrary(t, dir, "anna")
+	l := newLocalIn(t, dir, withPeople(t))
+	if body := l.action(t, "/api/settings/users/anna/delete", `{}`, l.admin(t)).Body.String(); !strings.Contains(body, "No such account.") {
+		t.Errorf("deleting an account that does not exist:\n%s\nwant that said", body)
+	}
+	if kept := libraryKept(t, dir, "anna"); !slices.Equal(kept, libraryFiles) {
+		t.Errorf("anna's library is left in %q only, want %q", kept, libraryFiles)
+	}
+}
+
 // Versions before this one left a deleted account's library behind.
 func TestANewAccountDoesNotGetTheLibraryLeftByAnEarlierOne(t *testing.T) {
 	dir := t.TempDir()
