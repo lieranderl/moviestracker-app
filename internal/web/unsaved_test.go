@@ -252,6 +252,84 @@ func TestAddToListShowsTheListsAsKeptAfterAFailedChange(t *testing.T) {
 	}
 }
 
+// The control a user changed is replaced to show what is kept, and the
+// keyboard's focus goes with the old one: the new one takes it back, unless
+// the user has moved on.
+func TestAFailedChangeKeepsTheKeyboardWhereItWas(t *testing.T) {
+	const takesFocus = ` data-init="document.activeElement === document.body && el.focus()"`
+	const review, uid = "/api/titles/review?type=movie&id=438631", "1098765"
+	cfg := withTMDB(t, newGoogle(t).config())
+	users := store.NewMemory()
+	cfg.Store = readOnlyStore{users}
+	h := web.New(cfg)
+	cfg.Store = users
+	saving := web.New(cfg)
+	session := signIn(t, h)
+	var ids []string
+	for _, name := range []string{"Weekend", "Kids", "Gone"} {
+		l, err := users.CreateCustomList(context.Background(), uid, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, l.ID)
+	}
+	weekend, kids, gone := ids[0], ids[1], ids[2]
+	if err := users.RemoveCustomList(context.Background(), uid, gone); err != nil {
+		t.Fatal(err)
+	}
+	// focused is the one control of res that takes the focus.
+	focused := func(what string, res *httptest.ResponseRecorder) string {
+		t.Helper()
+		body := html.UnescapeString(res.Body.String())
+		var found []string
+		for _, input := range regexp.MustCompile(`<input[^>]*>`).FindAllString(body, -1) {
+			if strings.Contains(input, takesFocus) {
+				found = append(found, input)
+			}
+		}
+		if len(found) != 1 || strings.Count(body, "el.focus()") != 1 {
+			t.Errorf("%s: %d controls take the focus, want one:\n%s", what, len(found), body)
+			return ""
+		}
+		return found[0]
+	}
+	titles := func(list string) string { return "/api/lists/" + list + "/titles?type=movie&id=438631" }
+
+	for _, id := range []string{weekend, kids} {
+		if box := focused("ticking a list", send(t, h, http.MethodPost, titles(id), session)); !strings.Contains(box, `data-list="`+id+`"`) {
+			t.Errorf("ticking list %s moves the focus to %s", id, box)
+		}
+	}
+	first := regexp.MustCompile(`data-list="[^"]*"`).FindString(send(t, h, http.MethodGet, "/api/lists/title?type=movie&id=438631", session).Body.String())
+	if box := focused("ticking a list that is gone", send(t, saving, http.MethodPost, titles(gone), session)); first == "" || !strings.Contains(box, first) {
+		t.Errorf("ticking a list that is gone moves the focus to %s, want the first list, %s", box, first)
+	}
+
+	if star := focused("picking 6 with no rating kept", sendSignals(t, h, http.MethodPost, review, `{"reviewRating":6,"reviewNote":""}`, session)); !strings.Contains(star, `aria-label="1 of 10"`) {
+		t.Errorf("picking a star with none kept moves the focus to %s", star)
+	}
+	if err := users.SaveReview(context.Background(), uid, store.Review{Kind: "movie", TMDBID: 438631, Title: "Dune", Rating: 8}); err != nil {
+		t.Fatal(err)
+	}
+	if star := focused("picking 6 with 8 kept", sendSignals(t, h, http.MethodPost, review, `{"reviewRating":6,"reviewNote":""}`, session)); !strings.Contains(star, `aria-label="8 of 10" checked`) {
+		t.Errorf("picking a star with 8 kept moves the focus to %s", star)
+	}
+
+	// Nothing else moves the focus: not loading the controls, not a change
+	// that was saved, not a new list that was not made.
+	for what, res := range map[string]*httptest.ResponseRecorder{
+		"loading the lists":  send(t, h, http.MethodGet, "/api/lists/title?type=movie&id=438631", session),
+		"loading the rating": send(t, h, http.MethodGet, review, session),
+		"a saved tick":       send(t, saving, http.MethodPost, titles(weekend), session),
+		"a saved rating":     sendSignals(t, saving, http.MethodPost, review, `{"reviewRating":6,"reviewNote":""}`, session),
+		"a list not made":    sendSignals(t, web.New(tmdbDown(t, cfg)), http.MethodPost, "/api/lists?type=movie&id=438631", `{"listName":"New"}`, session),
+	} {
+		if body := res.Body.String(); res.Code != http.StatusOK || strings.Contains(body, "focus()") {
+			t.Errorf("%s = %d and moves the focus:\n%s", what, res.Code, body)
+		}
+	}
+}
+
 // A list made from a title's page is for that title: when the title cannot
 // be looked up there is no list either, however often the user tries.
 func TestNoListIsMadeWithoutTheTitleItIsFor(t *testing.T) {

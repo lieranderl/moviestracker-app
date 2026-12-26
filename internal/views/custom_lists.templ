@@ -24,7 +24,12 @@ type CustomListView struct {
 type PickerList struct {
 	ID, Name string
 	In       bool // the title is in it
+	Refocus  bool // its box was just replaced (refocus)
 }
+
+// refocus gives a control put in the place of another the focus that went
+// with the old one. A user who has moved on since keeps theirs.
+const refocus = `document.activeElement === document.body && el.focus()`
 
 func customListHref(id string) string { return "/lists/c/" + id }
 
@@ -79,6 +84,9 @@ templ ListPicker(kind string, id int, lists []PickerList) {
 						aria-checked={ boolAttr(l.In) }
 						checked?={ l.In }
 						data-on:change={ fmt.Sprintf("el.checked ? @post('%[1]s') : @delete('%[1]s')", listTitleURL(l.ID, kind, id)) }
+						if l.Refocus {
+							data-init={ refocus }
+						}
 					/>
 					<span class="truncate">{ l.Name }</span>
 				</label>

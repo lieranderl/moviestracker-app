@@ -63,7 +63,7 @@ func (rv *Reviews) handleReview(w http.ResponseWriter, r *http.Request) {
 func patchReview(w http.ResponseWriter, r *http.Request, kind string, id int, rv store.Review, saved bool) *datastar.ServerSentEventGenerator {
 	w.Header().Set("Cache-Control", "no-store")
 	sse := datastar.NewSSE(w, r)
-	if err := sse.PatchElementTempl(views.TitleReview(kind, id, rv.Rating, saved)); err != nil {
+	if err := sse.PatchElementTempl(views.TitleReview(kind, id, rv.Rating, saved, false)); err != nil {
 		slog.Warn("patching a review failed", "error", err)
 	}
 	return sse
@@ -145,7 +145,7 @@ func (rv *Reviews) patchUnsaved(w http.ResponseWriter, r *http.Request, uid, kin
 		}
 		return
 	}
-	if err := sse.PatchElementTempl(views.TitleReview(kind, id, kept.Rating, false), datastar.WithModeReplace()); err != nil {
+	if err := sse.PatchElementTempl(views.TitleReview(kind, id, kept.Rating, false, true), datastar.WithModeReplace()); err != nil {
 		slog.Warn("patching a review failed", "error", err)
 		return
 	}

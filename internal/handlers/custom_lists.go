@@ -260,11 +260,16 @@ func (cl *CustomLists) patchPicker(w http.ResponseWriter, r *http.Request, uid, 
 
 // resetPicker shows a title's Add to list menu as the lists are kept, after
 // a change that failed. It is a new menu: the click alone ticked the box,
-// which a morph leaves as it is. Lists that cannot be read leave the menu.
+// which a morph leaves as it is. The list changed takes the focus back, or
+// the first when it is gone. Lists that cannot be read leave the menu.
 func (cl *CustomLists) resetPicker(sse *datastar.ServerSentEventGenerator, r *http.Request, uid, kind string, id int) {
 	picks, err := cl.picks(r, uid, kind, id)
 	if err != nil {
 		return
+	}
+	if changed := r.PathValue("id"); changed != "" && len(picks) > 0 {
+		at := slices.IndexFunc(picks, func(l views.PickerList) bool { return l.ID == changed })
+		picks[max(at, 0)].Refocus = true
 	}
 	if err := sse.PatchElementTempl(views.ListPicker(kind, id, picks), datastar.WithModeReplace()); err != nil {
 		slog.Warn("patching the list picker failed", "error", err)

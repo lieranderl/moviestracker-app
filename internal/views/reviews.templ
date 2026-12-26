@@ -48,8 +48,10 @@ templ reviewSlot(kind string, id int) {
 }
 
 // TitleReview is the user's rating of a title, out of 10: picking a star
-// saves it, and marks the title watched. saved says it was just saved.
-templ TitleReview(kind string, id int, rating int, saved bool) {
+// saves it, and marks the title watched. saved says it was just saved;
+// replaced, that these stars take the place of others: the one kept, or else
+// the first, takes the focus back.
+templ TitleReview(kind string, id int, rating int, saved, replaced bool) {
 	<div id={ titleControlID(ctx, "title-review") } class="flex flex-wrap items-center gap-3">
 		<div class="rating rating-sm sm:rating-md" role="radiogroup" aria-label={ tr(ctx, "Your rating") }>
 			for n := 1; n <= 10; n++ {
@@ -60,6 +62,9 @@ templ TitleReview(kind string, id int, rating int, saved bool) {
 					aria-label={ trf(ctx, "%d of 10", n) }
 					checked?={ n == rating }
 					data-on:change={ fmt.Sprintf("%s = %d; %s", reviewRatingSignal(ctx), n, reviewPost(ctx, kind, id)) }
+					if replaced && n == max(rating, 1) {
+						data-init={ refocus }
+					}
 				/>
 			}
 		</div>
