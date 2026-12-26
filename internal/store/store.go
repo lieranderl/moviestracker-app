@@ -487,6 +487,16 @@ func newOptions(opts []Option) options {
 type AlertCheckpoints struct {
 	Library string
 	Feeds   map[string]time.Time
+	// Begun are the looks through a feed that were cut short, by feed.
+	Begun map[string]BegunLook
+}
+
+// BegunLook is where a look through a feed that was cut short goes on:
+// after its first Pages pages. Newest is the newest release it saw, which
+// the feed is looked through to once the look ends.
+type BegunLook struct {
+	Newest time.Time
+	Pages  int
 }
 
 // ErrTitleStateChanged says a title's state is no longer the one a change

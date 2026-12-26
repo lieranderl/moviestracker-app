@@ -1601,12 +1601,20 @@ func (f *Firestore) AlertCheckpoints(ctx context.Context, uid string) (AlertChec
 		return AlertCheckpoints{}, fmt.Errorf("read alert checkpoints: %w", err)
 	}
 	raw, _ := snap.Data()["alertCheckpoints"].(map[string]any)
-	c := AlertCheckpoints{Feeds: map[string]time.Time{}}
+	c := AlertCheckpoints{Feeds: map[string]time.Time{}, Begun: map[string]BegunLook{}}
 	c.Library, _ = raw["library"].(string)
 	feeds, _ := raw["feeds"].(map[string]any)
 	for feed, v := range feeds {
 		if at, ok := v.(time.Time); ok {
 			c.Feeds[feed] = at
+		}
+	}
+	begun, _ := raw["begun"].(map[string]any)
+	for feed, v := range begun {
+		look, _ := v.(map[string]any)
+		newest, _ := look["newest"].(time.Time)
+		if pages, _ := look["pages"].(int64); pages > 0 {
+			c.Begun[feed] = BegunLook{Newest: newest, Pages: int(pages)}
 		}
 	}
 	return c, nil
@@ -1618,8 +1626,12 @@ func (f *Firestore) SaveAlertCheckpoints(ctx context.Context, uid string, c Aler
 	for feed, at := range c.Feeds {
 		feeds[feed] = at.UTC()
 	}
+	begun := make(map[string]any, len(c.Begun))
+	for feed, look := range c.Begun {
+		begun[feed] = map[string]any{"newest": look.Newest.UTC(), "pages": look.Pages}
+	}
 	// Merging on the field replaces it whole, dropping feeds no longer kept.
-	data := map[string]any{"alertCheckpoints": map[string]any{"library": c.Library, "feeds": feeds}}
+	data := map[string]any{"alertCheckpoints": map[string]any{"library": c.Library, "feeds": feeds, "begun": begun}}
 	if err := f.accountSet(ctx, uid, f.userDoc(uid), data, firestore.Merge([]string{"alertCheckpoints"})); err != nil {
 		return fmt.Errorf("save alert checkpoints: %w", err)
 	}

@@ -749,7 +749,7 @@ func (m *Memory) AlertCheckpoints(_ context.Context, uid string) (AlertCheckpoin
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c := m.user(uid).checkpoints
-	c.Feeds = maps.Clone(c.Feeds)
+	c.Feeds, c.Begun = maps.Clone(c.Feeds), maps.Clone(c.Begun)
 	return c, nil
 }
 
@@ -760,7 +760,7 @@ func (m *Memory) SaveAlertCheckpoints(ctx context.Context, uid string, c AlertCh
 	if err := m.checkAccountSession(ctx, uid); err != nil {
 		return err
 	}
-	c.Feeds = maps.Clone(c.Feeds)
+	c.Feeds, c.Begun = maps.Clone(c.Feeds), maps.Clone(c.Begun)
 	m.user(uid).checkpoints = c
 	return nil
 }
