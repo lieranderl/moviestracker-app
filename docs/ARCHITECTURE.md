@@ -130,7 +130,7 @@ The project is layered:
 - `internal/sources`: builds the TMDB/JacRed/IMDb clients from the saved sources and checks new ones before saving
 - `internal/handlers`: routing, setup gate, request validation, middleware (host allowlist, CSRF), SSE admission control (ceiling 128 streams with 429 Retry-After), and health probes (`/healthz`, `/readyz`)
 - `internal/i18n`: interface languages (English, Russian), the request's language in its context, the Russian catalog and plural rules
-- `internal/tmdb`: resilient media catalog provider with coalesced caching (10m TTL), cold ceiling of 9 requests (7 hero slides), stale fallback, and an 8s deadline; movie, TV, season, person and search details fetched in one `append_to_response` call each through a bounded, coalescing TTL cache
+- `internal/tmdb`: resilient media catalog provider with coalesced caching (10m TTL), cold ceiling of 9 requests (7 hero slides), stale fallback (a trending list that fails is the one before, when there is one; TMDB is asked again after 5s), and an 8s deadline; movie, TV, season, person and search details fetched in one `append_to_response` call each through a bounded, coalescing TTL cache
 - `internal/jacred`: JacRed torrent search (jacred.su search API or jacred-fdb API, year filter, unsafe-link rejection, info-hash dedupe, 1h cache)
 - `internal/torrents`: the engine-neutral torrent model (`Engine`, `Torrent`, `File`, states) every shared feature uses
 - `internal/seedpipe`: seedpipe's client, its engine adapter and the managed seedpipe launcher

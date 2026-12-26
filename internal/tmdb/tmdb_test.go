@@ -3,6 +3,8 @@ package tmdb
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -352,6 +354,200 @@ func TestCatalogReturnsStaleSnapshotWhenRefreshFails(t *testing.T) {
 	}
 	if catalog.Hero[0].Title != "Movie" {
 		t.Fatalf("stale hero = %+v", catalog.Hero)
+	}
+}
+
+// trendingTMDB is a TMDB with one trending movie and one trending series,
+// named after how often it answered with that list; each list can fail.
+type trendingTMDB struct {
+	moviesDown, seriesDown atomic.Bool
+	movies, series         atomic.Int32 // answers
+	asked                  atomic.Int32 // requests for either list
+}
+
+// client is a Client of f whose clock reads now.
+func (f *trendingTMDB) client(t *testing.T, now *time.Time) *Client {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer := func(down *atomic.Bool, served *atomic.Int32, id int, name string) {
+			f.asked.Add(1)
+			if down.Load() {
+				http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"results":[{"id":%d,"title":"%s %d","backdrop_path":"/b.jpg"}]}`, id, name, served.Add(1))
+		}
+		switch r.URL.Path {
+		case "/3/trending/movie/week":
+			answer(&f.moviesDown, &f.movies, 1, "Movie")
+		case "/3/trending/tv/week":
+			answer(&f.seriesDown, &f.series, 2, "Series")
+		default:
+			_, _ = w.Write([]byte(`{"images":{"logos":[]},"videos":{"results":[]}}`))
+		}
+	}))
+	t.Cleanup(server.Close)
+	return NewClient("test-key", WithBaseURL(server.URL), WithHTTPClient(server.Client()), WithClock(func() time.Time { return *now }))
+}
+
+// shows reads the home catalog and checks the titles of its lists and
+// billboard, and whether it says that some are old.
+func shows(t *testing.T, client *Client, movies, series, hero string, stale bool) {
+	t.Helper()
+	catalog, err := client.GetCatalog(context.Background())
+	if err != nil {
+		t.Fatalf("GetCatalog(): %v", err)
+	}
+	titles := func(items []MediaItem) string {
+		var out []string
+		for _, item := range items {
+			out = append(out, item.Title)
+		}
+		return strings.Join(out, ", ")
+	}
+	if titles(catalog.Movies) != movies || titles(catalog.Series) != series || titles(catalog.Hero) != hero || catalog.Stale != stale {
+		t.Fatalf("movies %q, series %q, billboard %q, stale %t; want %q, %q, %q, %t",
+			titles(catalog.Movies), titles(catalog.Series), titles(catalog.Hero), catalog.Stale, movies, series, hero, stale)
+	}
+}
+
+func TestAListTMDBFailedToGiveIsAskedForAgainAfterAMoment(t *testing.T) {
+	now := time.Unix(1_000, 0)
+	var fake trendingTMDB
+	client := fake.client(t, &now)
+	fake.seriesDown.Store(true)
+
+	shows(t, client, "Movie 1", "", "Movie 1", false)
+	shows(t, client, "Movie 1", "", "Movie 1", false)
+	if got := fake.asked.Load(); got != 2 {
+		t.Errorf("two views at once asked TMDB for %d lists, want 2", got)
+	}
+
+	fake.seriesDown.Store(false)
+	now = now.Add(10 * time.Second)
+	shows(t, client, "Movie 2", "Series 1", "Movie 2, Series 1", false)
+	now = now.Add(9 * time.Minute)
+	shows(t, client, "Movie 2", "Series 1", "Movie 2, Series 1", false)
+}
+
+func TestAListTMDBFailsToGiveComesFromTheCatalogBefore(t *testing.T) {
+	now := time.Unix(1_000, 0)
+	var fake trendingTMDB
+	client := fake.client(t, &now)
+	shows(t, client, "Movie 1", "Series 1", "Movie 1, Series 1", false)
+
+	now = now.Add(11 * time.Minute)
+	fake.seriesDown.Store(true)
+	shows(t, client, "Movie 2", "Series 1", "Movie 2, Series 1", true)
+
+	now = now.Add(10 * time.Second)
+	fake.moviesDown.Store(true)
+	fake.seriesDown.Store(false)
+	shows(t, client, "Movie 2", "Series 2", "Movie 2, Series 2", true)
+
+	now = now.Add(10 * time.Second)
+	fake.moviesDown.Store(false)
+	shows(t, client, "Movie 3", "Series 3", "Movie 3, Series 3", false)
+}
+
+func TestATMDBThatIsDownIsNotAskedAtEveryView(t *testing.T) {
+	now := time.Unix(1_000, 0)
+	var fake trendingTMDB
+	client := fake.client(t, &now)
+	shows(t, client, "Movie 1", "Series 1", "Movie 1, Series 1", false)
+
+	now = now.Add(11 * time.Minute)
+	fake.moviesDown.Store(true)
+	fake.seriesDown.Store(true)
+	fake.asked.Store(0)
+	for range 3 {
+		shows(t, client, "Movie 1", "Series 1", "Movie 1, Series 1", true)
+	}
+	if got := fake.asked.Load(); got != 2 {
+		t.Errorf("three views at once asked a TMDB that is down for %d lists, want 2", got)
+	}
+
+	now = now.Add(10 * time.Second)
+	fake.moviesDown.Store(false)
+	fake.seriesDown.Store(false)
+	shows(t, client, "Movie 2", "Series 2", "Movie 2, Series 2", false)
+}
+
+func TestATMDBThatIsDownFromTheStartIsNotAskedAtEveryView(t *testing.T) {
+	now := time.Unix(1_000, 0)
+	var fake trendingTMDB
+	client := fake.client(t, &now)
+	fake.moviesDown.Store(true)
+	fake.seriesDown.Store(true)
+	for range 3 {
+		if catalog, err := client.GetCatalog(context.Background()); err == nil {
+			t.Fatalf("GetCatalog() = %+v, want an error", catalog)
+		}
+	}
+	if got := fake.asked.Load(); got != 2 {
+		t.Errorf("three views at once asked a TMDB that is down for %d lists, want 2", got)
+	}
+
+	now = now.Add(10 * time.Second)
+	fake.moviesDown.Store(false)
+	fake.seriesDown.Store(false)
+	shows(t, client, "Movie 1", "Series 1", "Movie 1, Series 1", false)
+}
+
+// readTransport calls read once the client has read the answer to a request
+// for path.
+type readTransport struct {
+	path string
+	read func()
+}
+
+type readBody struct {
+	io.ReadCloser
+	read func()
+}
+
+func (b readBody) Close() error { defer b.read(); return b.ReadCloser.Close() }
+
+func (r readTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err == nil && req.URL.Path == r.path {
+		resp.Body = readBody{resp.Body, r.read}
+	}
+	return resp, err
+}
+
+// A visitor who leaves before TMDB has given both lists says nothing about
+// TMDB: the next one gets both at once.
+func TestAVisitorWhoLeavesDoesNotCostTheNextOneAList(t *testing.T) {
+	for name, moviesCome := range map[string]bool{"with one list": true, "with neither list": false} {
+		t.Run(name, func(t *testing.T) {
+			ctx, leave := context.WithCancel(context.Background())
+			defer leave()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				movies := r.URL.Path == "/3/trending/movie/week"
+				if ctx.Err() == nil && (!movies || !moviesCome) {
+					if !moviesCome {
+						leave()
+					}
+					<-r.Context().Done() // slower than the first visitor waits
+					return
+				}
+				switch {
+				case movies:
+					_, _ = w.Write([]byte(`{"results":[{"id":1,"title":"Movie"}]}`))
+				case r.URL.Path == "/3/trending/tv/week":
+					_, _ = w.Write([]byte(`{"results":[{"id":2,"name":"Series"}]}`))
+				default:
+					_, _ = w.Write([]byte(`{}`))
+				}
+			}))
+			defer server.Close()
+			client := NewClient("test-key", WithBaseURL(server.URL),
+				WithHTTPClient(&http.Client{Transport: readTransport{"/3/trending/movie/week", leave}}))
+
+			_, _ = client.GetCatalog(ctx)
+			shows(t, client, "Movie", "Series", "Movie", false)
+		})
 	}
 }
 
