@@ -52,7 +52,7 @@ RUN SP_TARGET="$TARGETOS/$TARGETARCH" scripts/fetch-seedpipe.sh /out/bin/seedpip
 # packages (ci.yml), not GStreamer's codec libraries. tini forwards signals
 # and reaps. apt-get upgrade takes Debian security fixes released after the
 # pinned image (e.g. zlib CVE-2026-76844/85091 in 1.3.1-1+deb13u1).
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS base
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS base
 RUN apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
     apt-get install -y --no-install-recommends ca-certificates tini && \
