@@ -1282,6 +1282,8 @@ var ru = map[string]string{ // #nosec G101 -- interface texts about tokens and p
 	"will be removed from your servers, and this browser forgets its token. Its torrents stay on the server.":                           "будет удалён из ваших серверов, а этот браузер забудет его токен. Торренты останутся на сервере.",
 	"Moviestracker no longer works with TorrServer. Add a seedpipe server to keep streaming, then remove the TorrServer entries below.": "Moviestracker больше не работает с TorrServer. Добавьте сервер seedpipe, чтобы смотреть дальше, а затем удалите записи TorrServer ниже.",
 	"Not supported": "Не поддерживается",
+	"This seedpipe is out of date. Newer versions keep your place when playback breaks off and start some films sooner.": "Эта версия seedpipe устарела. Новые версии сохраняют место просмотра, если воспроизведение прервалось, и быстрее запускают некоторые фильмы.",
+	"Get the newest seedpipe": "Скачать новый seedpipe",
 	"HLS conversion is off, so videos play only in formats this browser supports. To play MKV files too, install GStreamer and start seedpipe 1.6 or newer with --web-hls.": "Конвертация в HLS выключена, поэтому видео идёт только в форматах, которые поддерживает этот браузер. Чтобы воспроизводить и файлы MKV, установите GStreamer и запустите seedpipe 1.6 или новее с --web-hls.",
 	"seedpipe's Docker image and its Android TV app cannot convert MKV files for browsers: that needs seedpipe installed on macOS, Windows or Linux.":                       "Образ seedpipe для Docker и приложение для Android TV не конвертируют файлы MKV для браузера: для этого нужен seedpipe, установленный на macOS, Windows или Linux.",
 	"%.1f Mbps":     "%.1f Мбит/с",

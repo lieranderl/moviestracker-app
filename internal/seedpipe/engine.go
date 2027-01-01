@@ -554,14 +554,19 @@ func (e *Engine) StreamRequest(ctx context.Context, hash string, n int, player *
 	return req, nil
 }
 
-// SaveResume keeps where file n (1-based) was left, in seedpipe.
-func (e *Engine) SaveResume(ctx context.Context, hash string, n int, at time.Duration) error {
+// SaveResume keeps where file n (1-based) was left, in seedpipe. With the
+// file's length (0 when unknown) seedpipe marks one left at its end watched.
+func (e *Engine) SaveResume(ctx context.Context, hash string, n int, at, length time.Duration) error {
 	c, err := e.client()
 	if err != nil {
 		return err
 	}
 	path := "/api/v1/torrents/" + url.PathEscape(hash) + "/files/" + strconv.Itoa(n-1) + "/resume"
-	_, err = c.sendJSON(ctx, http.MethodPut, path, map[string]int64{"position_ms": at.Milliseconds()})
+	body := map[string]int64{"position_ms": at.Milliseconds()}
+	if ms := length.Milliseconds(); ms > 0 {
+		body["duration_ms"] = ms
+	}
+	_, err = c.sendJSON(ctx, http.MethodPut, path, body)
 	return err
 }
 

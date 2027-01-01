@@ -56,9 +56,10 @@ type Engine interface {
 	// with the engine's credentials; Range and the other player headers are
 	// copied from player when given.
 	StreamRequest(ctx context.Context, hash string, file int, player *http.Request) (*http.Request, error)
-	// SaveResume records where a file was left, for the engine's other
-	// players; engines that keep no positions ignore it.
-	SaveResume(ctx context.Context, hash string, file int, at time.Duration) error
+	// SaveResume records where a file of the given length (0 when unknown)
+	// was left, for the engine's other players; engines that keep no
+	// positions ignore it.
+	SaveResume(ctx context.Context, hash string, file int, at, length time.Duration) error
 	// Resume is where the engine says a file was left; 0 when it keeps none.
 	Resume(ctx context.Context, hash string, file int) (time.Duration, error)
 }

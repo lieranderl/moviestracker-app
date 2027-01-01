@@ -109,7 +109,7 @@ func TestAWebTitlePageAsksWhereTheUserStopped(t *testing.T) {
 func TestTheWebPlayerSharesTimecodesWithTheUsersServer(t *testing.T) {
 	h, session, _ := torrentServers(t)
 	page := html.UnescapeString(getWith(t, h, "/torrents", session).Body.String())
-	for _, want := range []string{"tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time)", "tsTimecode($tsSelected, d.hash, d.index).then(at =>"} {
+	for _, want := range []string{"tsViewedSet($tsSelected, $activeHash, +$activeFileIndex, $_time, $_dur)", "tsTimecode($tsSelected, d.hash, d.index).then(at =>"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("player lacks %q", want)
 		}

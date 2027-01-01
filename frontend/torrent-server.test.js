@@ -248,10 +248,21 @@ test("a server is checked with its token for its version and HLS", async () => {
   const [target, init] = requests.mock.calls[0];
   expect(target.href).toBe(`${server}/api/v1/status`);
   expect(init.headers.Authorization).toBe("Bearer s3cret");
-  expect(events.at(-1)).toEqual({ checking: false, ok: true, version: "seedpipe 1.6.0", hls: true, hlsKnown: true, problem: "", status: 0 });
+  expect(events.at(-1)).toEqual({ checking: false, ok: true, version: "seedpipe 1.6.0", outdated: true, hls: true, hlsKnown: true, problem: "", status: 0 });
   serve(() => new Response("", { status: 401 }));
   await client.tsCheck(el, server);
   expect(events.at(-1)).toMatchObject({ ok: false, hlsKnown: false, problem: "login", status: 401 });
+});
+
+test("only a seedpipe release older than 1.9 is called outdated", async () => {
+  const { el, events } = heard("ts-status");
+  const outdated = async (version) => {
+    serve(() => Response.json({ version, hls: true }));
+    await client.tsCheck(el, server);
+    return events.at(-1).outdated;
+  };
+  for (const version of ["0.7.2", "1.5.2", "1.8.0"]) expect(await outdated(version)).toBe(true);
+  for (const version of ["1.9.0", "1.11.0", "2.0.0", "dev"]) expect(await outdated(version)).toBe(false);
 });
 
 test("a file-menu check reports readiness apart from the list's connection", async () => {
@@ -454,9 +465,9 @@ test("a file played as HLS hands the player a conversion of the chosen audio", a
 
 test("where a file was left is kept on the server for its other players", async () => {
   serve((_, init) => (init.method === "PUT" ? new Response(null, { status: 204 }) : Response.json([{ index: 1, resume_position_ms: 600900 }])));
-  await client.tsViewedSet(server, hash, 2, 754.6);
+  await client.tsViewedSet(server, hash, 2, 754.6, 5400);
   expect(requests.mock.calls[0][0].pathname).toBe(`${torrentPath}/files/1/resume`);
-  expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ position_ms: 754000 });
+  expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ position_ms: 754000, duration_ms: 5400000 });
   expect(await client.tsTimecode(server, hash, 2)).toBe(600);
   expect(await client.tsTimecode(server, hash, 1)).toBe(0);
 });
