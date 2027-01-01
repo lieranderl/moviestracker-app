@@ -177,6 +177,14 @@ func TestTheLocalPlayerTellsTheEngineWhereTheFileWasLeft(t *testing.T) {
 	}
 }
 
+func TestAFilmFinishedInTheLocalPlayerIsFinishedForTheEnginesOtherPlayers(t *testing.T) {
+	s, sp := progressServerViewed(t)
+	postProgress(t, s, `{"hash":"`+duneHash+`","index":2,"position":9340,"duration":9360.2}`, true)
+	if got := engineResume(t, sp, 2); got != 0 {
+		t.Errorf("the engine resumes the finished film at %v, want it finished", got)
+	}
+}
+
 func TestTheLocalPlayerResumesWhereAnotherPlayerOfTheEngineStopped(t *testing.T) {
 	if body := getResume(t, progressServer(t), 1); !strings.Contains(body, "Resume from 10:00") {
 		t.Errorf("resume = %s, want the engine's 10:00", body)
