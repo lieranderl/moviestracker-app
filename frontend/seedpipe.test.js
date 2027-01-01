@@ -37,7 +37,7 @@ afterEach(() => {
 test("a user's seedpipe answers with its version, asked with their browser-only token", async () => {
   seedpipe.saveToken(server, "s3cret");
   routes["GET /api/v1/status"] = () => json({ version: "0.2.0", torrents: 0 });
-  expect(await seedpipe.check(server)).toEqual({ version: "seedpipe 0.2.0", hls: false });
+  expect(await seedpipe.check(server)).toEqual({ version: "seedpipe 0.2.0", outdated: true, hls: false });
   expect(requests.mock.calls[0][1].headers.Authorization).toBe("Bearer s3cret");
 });
 
@@ -116,10 +116,23 @@ test("a file plays from a signed link seedpipe makes, valid for twelve hours", a
 
 test("where a file was left is kept in seedpipe, in milliseconds", async () => {
   routes[`PUT /api/v1/torrents/${hash}/files/1/resume`] = () => new Response(null, { status: 204 });
-  await seedpipe.saveResume(server, hash, 2, 61.7);
-  expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ position_ms: 61000 });
+  await seedpipe.saveResume(server, hash, 2, 61.7, 5400.5);
+  expect(JSON.parse(requests.mock.calls[0][1].body)).toEqual({ position_ms: 61000, duration_ms: 5400500 });
   routes[`GET /api/v1/torrents/${hash}/files`] = () => json([{ index: 1, resume_position_ms: 61500 }]);
   expect(await seedpipe.resumeAt(server, hash, 2)).toBe(61);
+});
+
+test("a position is kept without a length the player does not know", async () => {
+  routes[`PUT /api/v1/torrents/${hash}/files/1/resume`] = () => new Response(null, { status: 204 });
+  for (const length of [undefined, 0, NaN, Infinity]) {
+    await seedpipe.saveResume(server, hash, 2, 61.7, length);
+    expect(JSON.parse(requests.mock.calls.at(-1)[1].body)).toEqual({ position_ms: 61000 });
+  }
+});
+
+test("a file another player finished is not resumed near its end", async () => {
+  routes[`GET /api/v1/torrents/${hash}/files`] = () => json([{ index: 1, resume_position_ms: 5300000, resume_finished: true }]);
+  expect(await seedpipe.resumeAt(server, hash, 2)).toBe(0);
 });
 
 test("a torrent's playlist is seedpipe's signed one, asked for without playing a file", async () => {
@@ -151,7 +164,7 @@ test("a seedpipe without a token, reached by a host name, is not reported as ref
 
 test("a seedpipe that converts Matroska for desktop browsers says so", async () => {
   routes["GET /api/v1/status"] = () => json({ version: "0.7.0", hls: true });
-  expect(await seedpipe.check(server)).toEqual({ version: "seedpipe 0.7.0", hls: true });
+  expect(await seedpipe.check(server)).toEqual({ version: "seedpipe 0.7.0", outdated: true, hls: true });
 });
 
 test("a file's tracks are asked for by seedpipe's file number", async () => {

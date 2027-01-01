@@ -59,7 +59,7 @@ func (p *Progress) MarkFinishedEpisodesIn(e *Episodes) { p.episodes = e }
 // Timecodes keeps where files were left in a torrent engine, for its other
 // players (torrents.Engine is one).
 type Timecodes interface {
-	SaveResume(ctx context.Context, hash string, file int, at time.Duration) error
+	SaveResume(ctx context.Context, hash string, file int, at, length time.Duration) error
 	Resume(ctx context.Context, hash string, file int) (time.Duration, error)
 }
 
@@ -450,7 +450,7 @@ func (p *Progress) handleSave(w http.ResponseWriter, r *http.Request) {
 		episodeErr = p.episodes.markFinished(ctx, uid, rec)
 	}
 	if p.timecodes != nil {
-		if err := p.timecodes().SaveResume(ctx, data.Hash, data.Index, time.Duration(math.Floor(data.Position))*time.Second); err != nil {
+		if err := p.timecodes().SaveResume(ctx, data.Hash, data.Index, time.Duration(math.Floor(data.Position))*time.Second, rec.Duration); err != nil {
 			slog.Warn("telling the engine the timecode failed", "error", logError(err))
 		}
 	}

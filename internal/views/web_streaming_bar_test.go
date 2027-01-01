@@ -45,6 +45,7 @@ func TestAConnectedStreamingPageOpensOnItsTorrents(t *testing.T) {
 		`data-show="$tsSelected === 'http://localhost:7373'"`, "Home",
 		`data-show="$tsSelected === 'https://tv.example:7374'"`, "TV box",
 		"Checking…", "Connected",
+		`data-show="$tsStatus.ok && $tsStatus.outdated"`, "This seedpipe is out of date.", `href="https://github.com/lieranderl/seedpipe/releases/latest"`,
 		`aria-controls="ts-manage"`, `data-attr:aria-expanded="($_tsManageOpen || $tsAddOpen) ? 'true' : 'false'"`,
 		// Closing the servers closes the add form too, which also unfolds them.
 		`const open = $_tsManageOpen || $tsAddOpen; $_tsManageOpen = !open; if (open) { $tsAddOpen = false }`,

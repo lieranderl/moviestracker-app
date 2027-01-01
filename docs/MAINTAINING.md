@@ -117,7 +117,8 @@ and serves, and that the user store works with Firestore's emulator.
   with the page) and a Favourites page (`/favorites`); titles and posters
   are taken from TMDB when a title is added.
 - **Title sources:** movie and TV pages search JacRed through the backend
-  with `MT_WEB_JACRED_KEY` (`JACRED_APIKEY`, pinned secret version 1). The
+  with `MT_WEB_JACRED_KEY` (`JACRED_APIKEY` in Secret Manager, pinned to
+  version 2; [rotating the key](#rotating-the-jacred-key) moves the pin). The
   runtime account has access to this secret only. Search reuses the local
   app's season, quality/HDR, tracker, voice and sort controls. The browser
   sends a chosen release straight to the user's selected seedpipe with
@@ -200,11 +201,46 @@ They live in the `release` environment, which only `v*` tags can use, so
 pull requests and branches never see them. Set them with
 `scripts/github-setup.sh` (from the git-ignored `.tmdb-shared-key` and
 `.jacred-shared-key`) or `gh secret set MT_SHARED_TMDB_KEY --env release`
-and `gh secret set JACRED_APIKEY --env release`. To rotate the JacRed key,
-create a new one for the project at jacred.su, update the secret, release,
-then revoke the old one. To rotate it,
-create a new read-only token for the Moviestracker TMDB account, update the
-secret, release, then revoke the old token.
+and `gh secret set JACRED_APIKEY --env release`.
+
+To rotate the TMDB token, create a new read-only token for the Moviestracker
+TMDB account, update the secret, release, then revoke the old token.
+
+### Rotating the JacRed key
+
+The key is kept in two places: GitHub's `release` environment, for releases,
+and Google Cloud's Secret Manager, for the website. Both secrets are named
+`JACRED_APIKEY`. The website is pinned to one version of its secret, so a new
+version is not used until the service is pointed at it, and disabling the
+pinned version makes every later deployment fail.
+
+1. Create a new key for the project at jacred.su and put it in
+   `.jacred-shared-key` (git-ignored). Keep the old key active.
+2. Website: add the key as a new secret version, and note the number it prints:
+
+   ```bash
+   tr -d '[:space:]' <.jacred-shared-key | gcloud secrets versions add JACRED_APIKEY \
+     --project moviestracker-f07e2 --data-file=-
+   ```
+
+3. Point the service at that version (`<N>`), without moving traffic:
+
+   ```bash
+   gcloud run services update moviestracker-web --project moviestracker-f07e2 \
+     --region europe-west1 --update-secrets=MT_WEB_JACRED_KEY=JACRED_APIKEY:<N> --no-traffic
+   ```
+
+4. Deploy with `gh workflow run web.yml --ref main`, which checks the new revision
+   and moves traffic to it. Once it passes, search for a title on
+   moviestracker.net, and update the version number under
+   [Web app on Cloud Run](#web-app-on-cloud-run).
+5. Releases: `gh secret set JACRED_APIKEY --env release <.jacred-shared-key`,
+   then publish a release.
+6. Only then disable the old secret version
+   (`gcloud secrets versions disable <old> --secret JACRED_APIKEY --project moviestracker-f07e2`)
+   and revoke the old key at jacred.su. Website revisions pinned to the old
+   version can no longer be rolled back to, and installed copies that have not
+   been updated lose the built-in key.
 
 The `pins` environment, which only `main` can use, holds the pins app that
 opens the weekly pin updates, commits rebuilt assets to Dependabot's Bun

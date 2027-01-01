@@ -353,11 +353,11 @@ func TestAFileStreamsFromSeedpipeWithTheToken(t *testing.T) {
 func TestSeedpipeKeepsWhereAFileWasLeft(t *testing.T) {
 	f := newFake(t)
 	eng := engineFor(t, f)
-	if err := eng.SaveResume(context.Background(), bunnyHash, 2, 90*time.Second); err != nil {
+	if err := eng.SaveResume(context.Background(), bunnyHash, 2, 90*time.Second, 2*time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	r, body := f.last()
-	if r.Method != http.MethodPut || r.URL.Path != "/api/v1/torrents/"+bunnyHash+"/files/1/resume" || body != `{"position_ms":90000}` {
+	if r.Method != http.MethodPut || r.URL.Path != "/api/v1/torrents/"+bunnyHash+"/files/1/resume" || body != `{"duration_ms":7200000,"position_ms":90000}` {
 		t.Errorf("%s %s %s", r.Method, r.URL.Path, body)
 	}
 	at, err := eng.Resume(context.Background(), bunnyHash, 2)
