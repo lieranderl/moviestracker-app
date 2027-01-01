@@ -98,13 +98,24 @@ const call = async (url, path, { method = "GET", body, json, read = (res) => res
 
 const hashPath = (hash) => `api/v1/torrents/${encodeURIComponent(hash)}`;
 
-// check is seedpipe's version, and whether it converts Matroska files to HLS
-// for desktop browsers: { version, hls } or a problem.
+// isOutdated says a seedpipe release is older than 1.9: those take a
+// conversion that broke off for the film's end (before 1.8) or call a film
+// that plays well too slow. Builds without a release number are left alone.
+const isOutdated = (version) => {
+  const release = /^(\d+)\.(\d+)\.\d+/.exec(version);
+  if (!release) return false;
+  const [major, minor] = release.slice(1).map(Number);
+  return major < 1 || (major === 1 && minor < 9);
+};
+
+// check is seedpipe's version, whether an update is advised, and whether it
+// converts Matroska files to HLS for desktop browsers: { version, outdated,
+// hls } or a problem.
 export const check = async (url, signal) => {
   const res = await call(url, "api/v1/status", { signal });
   if (res.problem) return res;
   const version = typeof res.value?.version === "string" ? res.value.version : "";
-  return version ? { version: `seedpipe ${version}`, hls: res.value.hls === true } : { problem: "status", status: res.status };
+  return version ? { version: `seedpipe ${version}`, outdated: isOutdated(version), hls: res.value.hls === true } : { problem: "status", status: res.status };
 };
 
 // filesCache keeps each torrent's files by address and hash: a torrent's
@@ -254,15 +265,22 @@ export const playlist = async (url, hash) => {
   return link ? call(url, link, { read: (list) => list.text() }) : { problem: "status", status: res.status };
 };
 
-// saveResume tells seedpipe where a file was left, in seconds.
-export const saveResume = (url, hash, index, seconds) =>
-  call(url, `${hashPath(hash)}/files/${index - 1}/resume`, { method: "PUT", json: { position_ms: Math.floor(seconds) * 1000 }, read: () => null });
+// saveResume tells seedpipe where a file was left, in seconds. With the
+// file's length, when the player knows it, seedpipe marks one left at its end
+// watched.
+export const saveResume = (url, hash, index, seconds, length) => {
+  const json = { position_ms: Math.floor(seconds) * 1000 };
+  const ms = Math.round(length * 1000);
+  if (Number.isSafeInteger(ms) && ms > 0) json.duration_ms = ms;
+  return call(url, `${hashPath(hash)}/files/${index - 1}/resume`, { method: "PUT", json, read: () => null });
+};
 
 // resumeAt is where seedpipe says a file was left, in whole seconds (0 if
-// nowhere).
+// nowhere, or played to its end).
 export const resumeAt = async (url, hash, index) => {
   const res = await call(url, `${hashPath(hash)}/files`);
-  const ms = Array.isArray(res.value) ? res.value.find((f) => f?.index === index - 1)?.resume_position_ms : 0;
+  const file = Array.isArray(res.value) ? res.value.find((f) => f?.index === index - 1) : null;
+  const ms = file?.resume_finished === true ? 0 : file?.resume_position_ms;
   return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : 0;
 };
 

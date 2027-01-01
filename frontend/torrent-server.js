@@ -54,11 +54,11 @@ const begin = (el, requests = latest) => {
 
 // status is a full ts-status detail: Datastar merges an object assigned to a
 // signal, so every field is always sent.
-const status = (fields) => ({ checking: false, ok: false, version: "", hls: false, hlsKnown: false, problem: "", status: 0, ...fields });
+const status = (fields) => ({ checking: false, ok: false, version: "", outdated: false, hls: false, hlsKnown: false, problem: "", status: 0, ...fields });
 const problemOf = (result) => ({ problem: result.problem || "", status: result.status || 0 });
 
 // tsCheck asks the server at url for its version and whether it converts to
-// HLS, then fires ts-status on el: { ok, version, hls, hlsKnown } or
+// HLS, then fires ts-status on el: { ok, version, outdated, hls, hlsKnown } or
 // { ok: false, problem, status }. A newer check on el discards this one.
 // Another event name keeps the file menu's readiness apart.
 //
@@ -73,7 +73,7 @@ window.tsCheck = async (el, url, event = "ts-status") => {
   tell(el, event, status({ checking: true }));
   const res = await seedpipe.check(url, signal);
   if (signal.aborted) return;
-  tell(el, event, res.problem ? status(problemOf(res)) : status({ ok: true, version: res.version, hls: res.hls === true, hlsKnown: true }));
+  tell(el, event, res.problem ? status(problemOf(res)) : status({ ok: true, version: res.version, outdated: res.outdated === true, hls: res.hls === true, hlsKnown: true }));
 };
 
 // shown is the list each element last reported, so an unchanged list is not
@@ -300,8 +300,8 @@ window.tsFindFile = async (url, hash, number, path) => {
 
 // The server keeps where each file was left for its other players. Both
 // calls are best effort.
-window.tsViewedSet = (url, hash, index, seconds) =>
-  fileOK(url, hash, index) && seconds >= 0 ? seedpipe.saveResume(url, hash, index, seconds) : Promise.resolve();
+window.tsViewedSet = (url, hash, index, seconds, length) =>
+  fileOK(url, hash, index) && seconds >= 0 ? seedpipe.saveResume(url, hash, index, seconds, length) : Promise.resolve();
 
 window.tsTimecode = async (url, hash, index) => (fileOK(url, hash, index) ? seedpipe.resumeAt(url, hash, index) : 0);
 

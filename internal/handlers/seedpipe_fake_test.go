@@ -407,9 +407,14 @@ func (d *SeedpipeDouble) torrent(w http.ResponseWriter, r *http.Request, path []
 		}
 		var body struct {
 			PositionMS int64 `json:"position_ms"`
+			DurationMS int64 `json:"duration_ms"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		t.Files[n].ResumeMS, t.Files[n].Finished = body.PositionMS, false
+		// seedpipe drops the mark of a film in its last 2% or last minute.
+		if d := body.DurationMS; d > 0 && (body.PositionMS*100 >= d*98 || d-body.PositionMS <= 60_000) {
+			t.Files[n].ResumeMS = 0
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		http.NotFound(w, r)
